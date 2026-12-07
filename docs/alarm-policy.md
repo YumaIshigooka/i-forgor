@@ -1,0 +1,369 @@
+# Alarm & snooze policy
+
+**Status:** Accepted · applies to every alarm-related PR
+**Last updated:** 2026-12-07
+
+This is the contract for how a scheduled dose becomes a ring, a snooze, a
+notification, or history. The logic will be implemented as pure Kotlin
+(`AlarmPolicy`) and tested case by case, so the Android glue (AlarmManager,
+services, notifications) stays thin.
+
+Any PR that changes alarm, snooze, missed-dose, boot or notification behaviour
+**must**:
+
+1. list the case IDs from [§7](#7-test-matrix) that it implements or changes,
+2. name its tests after those IDs (e.g. `` `A1 on-time dose rings` ``),
+3. update this document in the same PR if the contract changes.
+
+---
+
+## 1. Scope
+
+In scope: due detection, grace window, supersession, manual snooze, automatic
+snooze, missed doses, boot/process-death recovery, deduplication, simultaneous
+doses, notification actions.
+
+Out of scope (v1): multi-day backfill of missed doses, cloud sync, medical
+advice, per-pill grace windows, OEM-specific battery-manager onboarding. See
+[§10](#10-open-questions).
+
+## 2. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Occurrence** | The instant a rule is scheduled for on a local date. |
+| **Dose** | An occurrence plus state (pending, ringing, taken, skipped, missed). |
+| **Due** | `scheduledAt <= now` (for a snoozed dose, `snoozedUntil <= now`). |
+| **Grace** | Window after `scheduledAt` in which a normal dose may still ring. Default 60 min. |
+| **Supersede** | A newer due dose cancels an older pending reminder. |
+| **Manual snooze** | The user chose a delay or a target time. |
+| **Auto snooze** | The ring timed out with no interaction. |
+| **Missed** | Terminal state: never rings again. |
+
+## 3. Invariants
+
+1. **At most one active ring.** A second alarm while one is ringing merges into
+   the active ring; it never starts a second sound or full-screen screen.
+2. **Missed is terminal.** A dose that has been downgraded to a notification
+   never rings again — not on reboot, not on a timezone change, not on retry.
+3. **A snoozed dose always rings again**, unless it is superseded. It is never
+   silently discarded.
+4. **The app never decides for the user.** Only user actions produce TAKEN or
+   SKIPPED. The app only produces PENDING, RINGING (transient) or MISSED.
+5. **History is immutable.** Editing a rule never rewrites past doses.
+6. **Alarm decisions are pure.** `AlarmPolicy` takes data + `now` + settings and
+   returns an action; it has no Android, no clock and no I/O.
+7. **Deduplication is structural.** One dose per `(ruleId, localDate)`;
+   duplicate broadcasts and boot catch-up are no-ops.
+
+## 4. Rules
+
+### R1 — Initial due
+
+A normal dose (not snoozed) is ringable when:
+
+```
+scheduledAt <= now  and  now - scheduledAt <= grace
+```
+
+- Grace is **inclusive**: `lateBy == grace` rings.
+- Beyond grace → `MISSED` + notification; no ring.
+- A disabled rule, or a date outside `startDate..endDate`, is never due.
+
+### R2 — Supersession
+
+When a dose becomes due (`scheduledAt <= now`), it supersedes every older dose
+that is still pending or snoozed, **regardless of that older dose's snooze
+time**.
+
+- The older dose is cancelled (ring stopped, snooze alarm cancelled), marked
+  `MISSED`, and a missed notification is posted.
+- The newer dose then rings according to its own state: R1 if it is a normal
+  dose, R4 if it is itself snoozed.
+- This applies even if the newer dose is itself beyond grace: in that case no
+  dose rings and all due doses are missed.
+- Comparison is by `scheduledAt`. Two doses with the same `scheduledAt` do not
+  supersede each other; they form one ring group (R3).
+
+### R3 — Ring groups
+
+Doses with the same `scheduledAt` (same local date and time) ring together:
+
+- one sound, one full-screen screen or notification,
+- the ring screen lists every dose in the group with its own action.
+
+The policy returns a **group**, not a single dose.
+
+### R4 — Manual snooze
+
+Triggered by "Snooze 10 min" (default, configurable) or "Snooze until…".
+
+- Target must be strictly after `now`; otherwise reject it.
+- Re-rings at exactly the chosen time.
+- **No cap** and no backoff.
+- **Resets `autoSnoozeCount` to 0.**
+- Does not count as an automatic attempt.
+- Still subject to supersession (R2).
+- If the target crosses a later dose, the UI warns that the later dose will
+  replace this reminder; the policy then applies R2 at that later dose.
+
+### R5 — Automatic snooze
+
+Triggered by the ring timing out with no interaction.
+
+The ring sounds for `ringTimeoutSeconds` (default **15 min**, configurable
+10–30) before the timeout. The total reminder window is the ring time plus the
+snooze ladder; with the defaults below it spans roughly **3 h 45 min** from the
+scheduled time.
+
+| Timeout | Next auto-snooze |
+|---|---|
+| 1 | +10 min |
+| 2 | +20 min |
+| 3 | +40 min |
+| 4 | +80 min |
+| 5 | no ring → `MISSED` + notification |
+
+- Delay is measured from the timeout, not from `scheduledAt`.
+- `autoSnoozeCount` is persisted per dose.
+- At 4 attempts the sequence ends; the 5th timeout converts to a notification.
+- After the cap the dose never rings again.
+- Manual snoozes do not consume automatic attempts.
+
+**Why 15 min?** Platform alarm defaults for continuous ringing cluster at
+5–15 min (Pixel Clock silences after 10 by default; iOS totals ~15 min in short
+bursts with auto-snoozes). A 30-minute continuous ring sits at the extreme end
+and is disruptive; the snooze ladder, not the ring length, is what covers a long
+interruption.
+
+### R6 — Missed doses
+
+- Terminal, never rings.
+- Notification offers **Taken late** and **Skip**; acting on it writes TAKEN or
+  SKIPPED and dismisses the notification.
+- Dismissing the notification without acting leaves the dose `MISSED`; it is
+  **not re-posted** on boot or app start.
+- Multiple missed doses are grouped into one summary notification where
+  practical.
+
+### R7 — Boot and process death
+
+On boot, app update, time set, or timezone change:
+
+1. Read all non-terminal doses and all enabled rules.
+2. For each rule, `Schedule.previousOccurrence(now)` identifies the most recent
+   expected occurrence. If a dose row already exists, do nothing.
+3. Apply R1/R2 to the resulting due set: newest due wins; older due doses become
+   missed.
+4. Restore any `snoozedUntil` in the future by re-arming its alarm.
+5. A `snoozedUntil` in the past is due; it rings per R4 unless superseded.
+6. Re-arm the next occurrence for every rule.
+
+Every step is idempotent.
+
+### R8 — Rule lifecycle
+
+- Disabled or deleted rule: cancel its alarms and outstanding snoozes; do not
+  create new doses.
+- Editing a rule's time: future occurrences use the new time. Doses that are
+  already terminal keep their `scheduledAt` (history is immutable); a pending
+  dose for today follows O1.
+
+### R9 — Deduplication
+
+- Unique `(ruleId, localDate)`.
+- A duplicate alarm broadcast, or a boot catch-up racing a fire, must not create
+  a second dose or a second ring; it is a no-op.
+
+### R10 — Notification boundary
+
+- Ringing notification: ongoing, high importance, actions Taken / Snooze /
+  Snooze until…; non-dismissible while ringing.
+- Missed notification: normal importance, dismissible, actions Taken late /
+  Skip; never re-posts.
+- Notification actions call the same policy decisions as the ring screen.
+
+## 5. State machine
+
+```
+               ┌──────── manual/auto snooze ────────┐
+               ▼                                    │
+PENDING ──ring──▶ RINGING ──taken──────▶ TAKEN      │
+   │                  ├─────skip───────▶ SKIPPED    │
+   │                  └──timeout───────▶ PENDING ───┘
+   │                                      (auto cap → MISSED)
+   │
+   ├── beyond grace ────────────────────▶ MISSED ──▶ TAKEN / SKIPPED
+   └── superseded by a newer due dose ──▶ MISSED
+```
+
+`MISSED` has no outgoing edge to `PENDING` or `RINGING`.
+
+## 6. Data model
+
+```kotlin
+enum class DoseStatus { PENDING, TAKEN, SKIPPED, MISSED }
+
+data class Dose(
+    val id: Long,
+    val ruleId: Long,
+    val pillId: Long,
+    val localDate: LocalDate,
+    val scheduledAt: Instant,
+    val status: DoseStatus,
+    val actedAt: Instant?,
+    val snoozedUntil: Instant?,   // null unless snoozed
+    val autoSnoozeCount: Int,     // 0..4, reset by manual snooze
+    val snoozeCount: Int,         // total, for history
+)
+```
+
+`AlarmSettings` (global for v1):
+
+| Setting | Default |
+|---|---|
+| `graceMinutes` | 60 |
+| `ringTimeoutSeconds` | 900 |
+| `defaultSnoozeMinutes` | 10 |
+| `autoSnoozeBaseMinutes` | 10 |
+| `autoSnoozeMax` | 4 |
+
+Storage: one row per `(ruleId, localDate)`, unique index. `snoozedUntil` and
+`autoSnoozeCount` must survive process death and reboot.
+
+## 7. Test matrix
+
+Every case below becomes a JVM test against `AlarmPolicy`, except H (Android
+wiring, instrumentation/manual). Tests are named after the ID.
+
+### A — Due, grace, supersession
+
+| ID | Given / when | Then |
+|---|---|---|
+| A1 | dose due now | rings |
+| A2 | 7 min late, grace 60 | rings |
+| A3 | `lateBy == grace` | rings (inclusive) |
+| A4 | `lateBy == grace + 1` | missed, no ring |
+| A5 | 4 h late, no newer dose | missed, no ring |
+| A6 | 4 h late, newer dose also due | newer rings, older missed |
+| A7 | two doses, same `scheduledAt` | one ring group |
+| A8 | older dose snoozed, newer dose becomes due | snooze cancelled, older missed, newer rings |
+
+### B — Manual snooze
+
+| ID | Given / when | Then |
+|---|---|---|
+| B1 | snooze 10 min | rings at +10 |
+| B2 | snooze until 14:00 | rings at 14:00 |
+| B3 | snooze until a past time | rejected |
+| B4 | 10 manual snoozes in a row | still rings; never capped |
+| B5 | manual snooze after 3 auto-snoozes | `autoSnoozeCount` resets to 0 |
+| B6 | timeout after a manual snooze | auto sequence starts at +10 |
+| B7 | manual snooze while ringing | ring stops, alarm scheduled |
+
+### C — Automatic snooze
+
+| ID | Given / when | Then |
+|---|---|---|
+| C1 | first timeout | +10 |
+| C2 | timeouts 2–4 | +20, +40, +80 |
+| C3 | fifth timeout | `MISSED`, notification |
+| C4 | after the cap | never rings again |
+| C5 | intervals | measured from timeout, not `scheduledAt` |
+| C6 | manual snoozes interleaved | do not consume automatic attempts |
+
+### D — Missed terminal
+
+| ID | Given / when | Then |
+|---|---|---|
+| D1 | missed dose on boot | no ring |
+| D2 | missed dose on boot | notification not re-posted |
+| D3 | user taps Taken late | TAKEN, notification dismissed |
+| D4 | user taps Skip | SKIPPED, notification dismissed |
+| D5 | notification dismissed without acting | stays MISSED, no re-post |
+
+### E — Boot / process death
+
+| ID | Given / when | Then |
+|---|---|---|
+| E1 | boot, due within grace, no row | rings |
+| E2 | boot, due beyond grace, no row | missed |
+| E3 | boot, dose row already exists | no-op |
+| E4 | boot, `snoozedUntil` in the future | re-armed |
+| E5 | boot, `snoozedUntil` in the past, no newer dose | rings |
+| E6 | two boots in a row | no duplicate doses or rings |
+
+### F — Rule lifecycle
+
+| ID | Given / when | Then |
+|---|---|---|
+| F1 | rule disabled | alarms cancelled, no ring |
+| F2 | pill/rule deleted | alarms and snoozes cancelled |
+| F3 | rule time edited with a pending dose | see open question O1 |
+
+### G — Races and duplicates
+
+| ID | Given / when | Then |
+|---|---|---|
+| G1 | duplicate alarm broadcast | one ring, one row |
+| G2 | snooze alarm and boot catch-up race | idempotent |
+| G3 | timezone change | rescheduled, no double fire |
+
+### H — Android wiring (not pure)
+
+| ID | Given / when | Then |
+|---|---|---|
+| H1 | notification action | same decision as ring screen |
+| H2 | ring timeout | audio stopped, wakelock released, then auto-snooze |
+| H3 | second alarm while ringing | merged into the active ring |
+| H4 | per-pill ring style | full-screen vs notification |
+| H5 | several missed doses | one grouped notification |
+
+## 8. PR plan
+
+| PR | Scope | Must cover |
+|---|---|---|
+| Persistence | schema, DAO/repository, unique index, snooze fields | P1–P6 |
+| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B7, C1–C6, D1–D5, E1–E6, F1–F3, G1–G3 |
+| Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
+| Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
+
+Persistence-specific cases:
+
+| ID | Case |
+|---|---|
+| P1 | pill + rules + day overrides round-trip |
+| P2 | unique `(ruleId, localDate)` rejects duplicates |
+| P3 | `snoozedUntil` / `autoSnoozeCount` round-trip |
+| P4 | deleting a rule keeps dose history |
+| P5 | `savePill` is transactional (pill + rules + overrides) |
+| P6 | schema version 1 migration entry point |
+
+## 9. Definition of done for an alarm PR
+
+- [ ] Every implemented case has a test whose name starts with its ID.
+- [ ] The PR description lists the case IDs and any IDs intentionally not covered.
+- [ ] No policy logic lives in `BroadcastReceiver`, `Service` or `Activity`.
+- [ ] This document is updated if a rule or boundary changed.
+- [ ] `./gradlew lintDebug testDebugUnitTest assembleDebug` passes.
+
+## 10. Open questions
+
+| ID | Question | Proposed default |
+|---|---|---|
+| O1 | Rule time edited while a dose is pending today | Cancel the pending dose and recompute from the new time; no missed notification |
+| O2 | Disabled/deleted rule with an outstanding pending dose | Cancel silently; leave any existing history row untouched |
+| O3 | Multi-day phone-off gap | No backfill in v1; show the gap honestly. Revisit with history UX |
+| O4 | Two pills at the same time, actions | One ring group; the ring screen gives each pill its own Taken action |
+| O5 | Force-stop by the user | Android cancels alarms; nothing can ring until the app runs again. Document, do not work around |
+
+## 11. References
+
+- Alarms and exact alarms — https://developer.android.com/develop/background-work/services/alarms
+- Doze and app standby — https://developer.android.com/training/monitoring-device-state/doze-standby
+- Notifications — https://developer.android.com/develop/ui/views/notifications
+- Boot completed — https://developer.android.com/reference/android/content/Intent#ACTION_BOOT_COMPLETED
+- Prior art / review guidance: `android-workmanager-notifications` skill from
+  https://github.com/krutikJain/android-agent-skills
+- Ring-duration defaults — https://alarmify.com/fr/how-to/how-long-should-alarm-ring/
+  and https://www.itechguides.com/22-new-tricks-for-your-google-pixel-clock-app/
