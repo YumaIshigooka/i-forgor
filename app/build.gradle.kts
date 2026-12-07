@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.potato.iforgor"
+    namespace = "es.ishigooka.iforgor"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.potato.iforgor"
+        applicationId = "es.ishigooka.iforgor"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

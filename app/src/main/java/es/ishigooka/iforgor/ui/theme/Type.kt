@@ -1,4 +1,4 @@
-package com.potato.iforgor.ui.theme
+package es.ishigooka.iforgor.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle

@@ -1,4 +1,4 @@
-package com.potato.iforgor.ui.theme
+package es.ishigooka.iforgor.ui.theme
 
 import android.app.Activity
 import android.os.Build

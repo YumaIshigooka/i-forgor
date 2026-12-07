@@ -1,4 +1,4 @@
-package com.potato.iforgor
+package es.ishigooka.iforgor
 
 import org.junit.Test
 
