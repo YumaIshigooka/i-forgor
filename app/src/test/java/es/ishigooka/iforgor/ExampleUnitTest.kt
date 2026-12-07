@@ -1,4 +1,4 @@
-package com.example.myapplication
+package es.ishigooka.iforgor
 
 import org.junit.Test
 

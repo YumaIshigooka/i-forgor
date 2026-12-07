@@ -13,3 +13,12 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local toolchain (headless builds in this environment)
+.android-sdk/
+.home/
+.tools/
+.tmp/
+
+# Third-party reference skills, pulled locally — not ours, never pushed
+.skills/

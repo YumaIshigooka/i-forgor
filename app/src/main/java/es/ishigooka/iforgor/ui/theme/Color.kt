@@ -1,4 +1,4 @@
-package com.example.myapplication.ui.theme
+package es.ishigooka.iforgor.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

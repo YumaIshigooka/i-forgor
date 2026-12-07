@@ -4,14 +4,14 @@ plugins {
 }
 
 android {
-    namespace = "com.example.myapplication"
+    namespace = "es.ishigooka.iforgor"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.myapplication"
-        minSdk = 24
+        applicationId = "es.ishigooka.iforgor"
+        minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
