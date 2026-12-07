@@ -111,20 +111,30 @@ Triggered by "Snooze 10 min" (default, configurable) or "Snooze until…".
 
 Triggered by the ring timing out with no interaction.
 
+The ring sounds for `ringTimeoutSeconds` (default **15 min**, configurable
+10–30) before the timeout. The total reminder window is the ring time plus the
+snooze ladder; with the defaults below it spans roughly **3 h 45 min** from the
+scheduled time.
+
 | Timeout | Next auto-snooze |
 |---|---|
 | 1 | +10 min |
 | 2 | +20 min |
 | 3 | +40 min |
 | 4 | +80 min |
-| 5 | +160 min |
-| 6 | no ring → `MISSED` + notification |
+| 5 | no ring → `MISSED` + notification |
 
 - Delay is measured from the timeout, not from `scheduledAt`.
 - `autoSnoozeCount` is persisted per dose.
-- At 5 attempts the sequence ends; the 6th timeout converts to a notification.
+- At 4 attempts the sequence ends; the 5th timeout converts to a notification.
 - After the cap the dose never rings again.
 - Manual snoozes do not consume automatic attempts.
+
+**Why 15 min?** Platform alarm defaults for continuous ringing cluster at
+5–15 min (Pixel Clock silences after 10 by default; iOS totals ~15 min in short
+bursts with auto-snoozes). A 30-minute continuous ring sits at the extreme end
+and is disruptive; the snooze ladder, not the ring length, is what covers a long
+interruption.
 
 ### R6 — Missed doses
 
@@ -203,7 +213,7 @@ data class Dose(
     val status: DoseStatus,
     val actedAt: Instant?,
     val snoozedUntil: Instant?,   // null unless snoozed
-    val autoSnoozeCount: Int,     // 0..5, reset by manual snooze
+    val autoSnoozeCount: Int,     // 0..4, reset by manual snooze
     val snoozeCount: Int,         // total, for history
 )
 ```
@@ -213,10 +223,10 @@ data class Dose(
 | Setting | Default |
 |---|---|
 | `graceMinutes` | 60 |
-| `ringTimeoutSeconds` | 120 |
+| `ringTimeoutSeconds` | 900 |
 | `defaultSnoozeMinutes` | 10 |
 | `autoSnoozeBaseMinutes` | 10 |
-| `autoSnoozeMax` | 5 |
+| `autoSnoozeMax` | 4 |
 
 Storage: one row per `(ruleId, localDate)`, unique index. `snoozedUntil` and
 `autoSnoozeCount` must survive process death and reboot.
@@ -256,8 +266,8 @@ wiring, instrumentation/manual). Tests are named after the ID.
 | ID | Given / when | Then |
 |---|---|---|
 | C1 | first timeout | +10 |
-| C2 | timeouts 2–5 | +20, +40, +80, +160 |
-| C3 | sixth timeout | `MISSED`, notification |
+| C2 | timeouts 2–4 | +20, +40, +80 |
+| C3 | fifth timeout | `MISSED`, notification |
 | C4 | after the cap | never rings again |
 | C5 | intervals | measured from timeout, not `scheduledAt` |
 | C6 | manual snoozes interleaved | do not consume automatic attempts |
@@ -355,3 +365,5 @@ Persistence-specific cases:
 - Boot completed — https://developer.android.com/reference/android/content/Intent#ACTION_BOOT_COMPLETED
 - Prior art / review guidance: `android-workmanager-notifications` skill from
   https://github.com/krutikJain/android-agent-skills
+- Ring-duration defaults — https://alarmify.com/fr/how-to/how-long-should-alarm-ring/
+  and https://www.itechguides.com/22-new-tricks-for-your-google-pixel-clock-app/
