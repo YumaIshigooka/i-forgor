@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.data
 import android.content.ContentValues
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import androidx.core.database.sqlite.transaction
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
@@ -13,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Instant
@@ -29,31 +32,46 @@ data class Snapshot(
 /**
  * Single source of truth for the UI and the alarm pipeline.
  *
- * Writes are transactional and refresh [snapshot] afterwards. There is no
- * reactive DB layer; the data is small and explicit refresh is predictable.
+ * All database access is serialized by [mutex], and the snapshot is refreshed
+ * after every write while that lock is held, so readers never see a torn
+ * snapshot or an older one published after a newer one.
+ *
+ * Multi-step writes use explicit transactions. Single-row writes use
+ * conditional SQL so a stale caller cannot rewrite terminal history.
  */
 class PillsRepository(private val helper: Db) {
+
+    private val mutex = Mutex()
 
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
 
     fun current(): Snapshot = _snapshot.value
 
-    suspend fun refresh() = withContext(Dispatchers.IO) { reload() }
+    private val userActionFrom: Set<DoseStatus> =
+        setOf(DoseStatus.PENDING, DoseStatus.MISSED)
 
-    private fun reload() {
+    private val missedFrom: Set<DoseStatus> = setOf(DoseStatus.PENDING)
+
+    suspend fun refresh() = locked { reloadLocked() }
+
+    private suspend fun <T> locked(block: () -> T): T =
+        withContext(Dispatchers.IO) { mutex.withLock { block() } }
+
+    private fun reloadLocked() {
         _snapshot.value = readAll()
     }
 
     // ---------------------------------------------------------------- pills
 
     /**
-     * Inserts or updates a pill and its rules in one transaction.
+     * Inserts or updates a pill and replaces its rules.
      *
-     * Removed rules and rules whose schedule changed lose their PENDING doses
-     * (O1/O2 in docs/alarm-policy.md). TAKEN/SKIPPED/MISSED history is kept.
+     * [rules] is the complete set for this pill: removed rules and rules whose
+     * schedule changed lose their `PENDING` doses (O1/O2). Terminal history is
+     * never touched. Returns the pill id.
      */
-    suspend fun savePill(pill: Pill, rules: List<AlarmRule>): Long = withContext(Dispatchers.IO) {
+    suspend fun savePill(pill: Pill, rules: List<AlarmRule>): Long = locked {
         val db = helper.writableDatabase
         val pillId = db.transaction {
             val id = upsertPill(db, pill)
@@ -89,157 +107,217 @@ class PillsRepository(private val helper: Db) {
 
             id
         }
-        reload()
+        reloadLocked()
         pillId
     }
 
-    suspend fun deletePill(pillId: Long) = withContext(Dispatchers.IO) {
+    /** Deletes a pill and its rules; `PENDING` doses go, terminal history stays. */
+    suspend fun deletePill(pillId: Long) = locked {
         val db = helper.writableDatabase
         db.transaction {
             deletePendingDoses(db, "pill_id = ?", arrayOf(pillId.toString()))
             db.delete("pills", "id = ?", arrayOf(pillId.toString()))
         }
-        reload()
+        reloadLocked()
     }
 
     // ---------------------------------------------------------------- doses
 
     /**
-     * Returns the dose for this rule/date, creating a PENDING row if absent.
-     * The (rule_id, local_date) unique index makes this idempotent.
+     * Returns the dose for this rule/date, creating a `PENDING` row if absent.
+     *
+     * Returns null if the rule no longer exists, so a caller racing a rule
+     * deletion cannot create an orphan dose. The unique `(rule_id, local_date)`
+     * index makes the insert idempotent.
      */
-    suspend fun ensureDose(rule: AlarmRule, scheduledAt: Instant, zone: ZoneId): Dose =
-        withContext(Dispatchers.IO) {
+    suspend fun ensureDose(rule: AlarmRule, scheduledAt: Instant, zone: ZoneId): Dose? =
+        locked {
             val db = helper.writableDatabase
             val date = scheduledAt.atZone(zone).toLocalDate()
-            queryDose(db, rule.id, date)?.let { return@withContext it }
-
-            val values = ContentValues().apply {
-                put("rule_id", rule.id)
-                put("pill_id", rule.pillId)
-                put("local_date", date.toString())
-                put("scheduled_at", scheduledAt.toEpochMilli())
-                put("status", DoseStatus.PENDING.name)
-                put("auto_snooze_count", 0)
-                put("snooze_count", 0)
-            }
-            val id = db.insertWithOnConflict(
-                "doses",
-                null,
-                values,
-                SQLiteDatabase.CONFLICT_IGNORE,
-            )
-            val dose = if (id != -1L) {
-                Dose(
-                    id = id,
-                    ruleId = rule.id,
-                    pillId = rule.pillId,
-                    localDate = date,
-                    scheduledAt = scheduledAt,
-                )
+            val dose = if (!ruleExists(db, rule.id)) {
+                null
             } else {
-                // A concurrent insert won the race; the row is there now.
-                queryDose(db, rule.id, date) ?: error("dose missing after conflict")
+                queryDose(db, rule.id, date)
+                    ?: insertDose(db, rule, scheduledAt, date)
             }
-            reload()
+            if (dose != null) reloadLocked()
             dose
         }
 
-    suspend fun markTaken(doseId: Long, at: Instant = Instant.now()) =
-        setStatus(doseId, DoseStatus.TAKEN, at)
-
-    suspend fun markSkipped(doseId: Long, at: Instant = Instant.now()) =
-        setStatus(doseId, DoseStatus.SKIPPED, at)
-
-    suspend fun markMissed(doseId: Long, at: Instant = Instant.now()) =
-        setStatus(doseId, DoseStatus.MISSED, at)
-
-    private suspend fun setStatus(doseId: Long, status: DoseStatus, at: Instant) =
-        withContext(Dispatchers.IO) {
-            helper.writableDatabase.update(
-                "doses",
-                ContentValues().apply {
-                    put("status", status.name)
-                    put("acted_at", at.toEpochMilli())
-                    putNull("snoozed_until")
-                },
-                "id = ?",
-                arrayOf(doseId.toString()),
-            )
-            reload()
-        }
+    /**
+     * Marks a dose taken. Allowed from `PENDING` or `MISSED` (taken late).
+     * Returns false when the dose is unknown or already terminal.
+     */
+    suspend fun markTaken(doseId: Long, at: Instant = Instant.now()): Boolean =
+        setStatus(doseId, DoseStatus.TAKEN, at, userActionFrom)
 
     /**
-     * Snoozes a dose. [auto] is true for timeout-driven snoozes: those advance
-     * [Dose.autoSnoozeCount]. Manual snoozes reset it to zero.
+     * Marks a dose skipped. Allowed from `PENDING` or `MISSED` (skipped late).
+     * Returns false when the dose is unknown or already terminal.
+     */
+    suspend fun markSkipped(doseId: Long, at: Instant = Instant.now()): Boolean =
+        setStatus(doseId, DoseStatus.SKIPPED, at, userActionFrom)
+
+    /**
+     * Marks a pending dose missed. Returns false when it is already terminal.
+     */
+    suspend fun markMissed(doseId: Long, at: Instant = Instant.now()): Boolean =
+        setStatus(doseId, DoseStatus.MISSED, at, missedFrom)
+
+    private suspend fun setStatus(
+        doseId: Long,
+        status: DoseStatus,
+        at: Instant,
+        from: Set<DoseStatus>,
+    ): Boolean = locked {
+        val db = helper.writableDatabase
+        val placeholders = from.joinToString(", ") { "?" }
+        val sql = "UPDATE doses SET status = ?, acted_at = ?, snoozed_until = NULL " +
+            "WHERE id = ? AND status IN ($placeholders)"
+        val updated = db.compileStatement(sql).use { statement ->
+            statement.bindString(1, status.name)
+            statement.bindLong(2, at.toEpochMilli())
+            statement.bindLong(3, doseId)
+            from.forEachIndexed { index, allowed ->
+                statement.bindString(4 + index, allowed.name)
+            }
+            statement.executeUpdateDelete()
+        }
+        if (updated > 0) reloadLocked()
+        updated > 0
+    }
+
+    /**
+     * Snoozes a `PENDING` dose.
+     *
+     * [auto] is true for timeout-driven snoozes: `autoSnoozeCount` is
+     * incremented atomically. A manual snooze resets it to zero. The update is
+     * a single conditional statement, so a concurrent `markTaken` or a stale
+     * snooze cannot be overwritten or resurrect a terminal dose.
+     *
+     * @throws IllegalArgumentException if [until] is not after [now].
+     * @return false when the dose is unknown or no longer `PENDING`.
      */
     suspend fun snooze(
         doseId: Long,
         until: Instant,
         auto: Boolean,
         now: Instant = Instant.now(),
-    ) = withContext(Dispatchers.IO) {
+    ): Boolean = locked {
         require(until.isAfter(now)) { "snooze target must be in the future" }
         val db = helper.writableDatabase
-        val dose = queryDose(db, doseId) ?: return@withContext
-        db.update(
-            "doses",
-            ContentValues().apply {
-                put("status", DoseStatus.PENDING.name)
-                put("snoozed_until", until.toEpochMilli())
-                put("auto_snooze_count", if (auto) dose.autoSnoozeCount + 1 else 0)
-                put("snooze_count", dose.snoozeCount + 1)
-                putNull("acted_at")
-            },
-            "id = ?",
-            arrayOf(doseId.toString()),
-        )
-        reload()
+        val sql = """
+            UPDATE doses SET
+                status = ?,
+                snoozed_until = ?,
+                auto_snooze_count = CASE WHEN ? = 1
+                    THEN auto_snooze_count + 1 ELSE 0 END,
+                snooze_count = snooze_count + 1,
+                acted_at = NULL
+            WHERE id = ? AND status = ?
+        """.trimIndent()
+        val updated = db.compileStatement(sql).use { statement ->
+            statement.bindString(1, DoseStatus.PENDING.name)
+            statement.bindLong(2, until.toEpochMilli())
+            statement.bindLong(3, if (auto) 1L else 0L)
+            statement.bindLong(4, doseId)
+            statement.bindString(5, DoseStatus.PENDING.name)
+            statement.executeUpdateDelete()
+        }
+        if (updated > 0) reloadLocked()
+        updated > 0
     }
 
-    suspend fun clearSnooze(doseId: Long) = withContext(Dispatchers.IO) {
-        helper.writableDatabase.update(
-            "doses",
-            ContentValues().apply { putNull("snoozed_until") },
-            "id = ?",
-            arrayOf(doseId.toString()),
-        )
-        reload()
+    /** Clears a pending dose's snooze time; false if it is no longer pending. */
+    suspend fun clearSnooze(doseId: Long): Boolean = locked {
+        val db = helper.writableDatabase
+        val updated = db.compileStatement(
+            "UPDATE doses SET snoozed_until = NULL WHERE id = ? AND status = ?",
+        ).use { statement ->
+            statement.bindLong(1, doseId)
+            statement.bindString(2, DoseStatus.PENDING.name)
+            statement.executeUpdateDelete()
+        }
+        if (updated > 0) reloadLocked()
+        updated > 0
     }
 
-    suspend fun pendingDoses(): List<Dose> = withContext(Dispatchers.IO) {
+    /** Pending doses in scheduled order. */
+    suspend fun pendingDoses(): List<Dose> = locked {
         helper.readableDatabase.rawQuery(
             "SELECT * FROM doses WHERE status = ? ORDER BY scheduled_at",
             arrayOf(DoseStatus.PENDING.name),
-        ).use { c -> c.readDoses() }
+        ).use { cursor -> cursor.readDoses() }
     }
 
-    suspend fun dosesBetween(from: LocalDate, to: LocalDate): List<Dose> =
-        withContext(Dispatchers.IO) {
-            helper.readableDatabase.rawQuery(
-                "SELECT * FROM doses WHERE local_date BETWEEN ? AND ? ORDER BY scheduled_at",
-                arrayOf(from.toString(), to.toString()),
-            ).use { c -> c.readDoses() }
-        }
+    /** Doses with a local date in [[from], [to]], inclusive. */
+    suspend fun dosesBetween(from: LocalDate, to: LocalDate): List<Dose> = locked {
+        helper.readableDatabase.rawQuery(
+            "SELECT * FROM doses WHERE local_date BETWEEN ? AND ? ORDER BY scheduled_at",
+            arrayOf(from.toString(), to.toString()),
+        ).use { cursor -> cursor.readDoses() }
+    }
 
     // --------------------------------------------------------------- reads
 
     private fun readAll(): Snapshot {
-        val db = helper.readableDatabase
-        val overrides = readOverrides(db)
-        val pills = db.rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
-            .use { c -> buildList { while (c.moveToNext()) add(c.toPill()) } }
-        val rules = db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { c ->
-            buildList {
-                while (c.moveToNext()) {
-                    val id = c.getLong(c.getColumnIndexOrThrow("id"))
-                    add(c.toAlarmRule(overrides[id].orEmpty()))
+        val db = helper.writableDatabase
+        return db.transaction(exclusive = false) {
+            val overrides = readOverrides(db)
+            val pills = db.rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
+                .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toPill()) } }
+            val rules = db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                        add(cursor.toAlarmRule(overrides[id].orEmpty()))
+                    }
                 }
             }
+            val doses = db.rawQuery("SELECT * FROM doses ORDER BY scheduled_at DESC", null)
+                .use { cursor -> cursor.readDoses() }
+            Snapshot(pills = pills, rules = rules, doses = doses)
         }
-        val doses = db.rawQuery("SELECT * FROM doses ORDER BY scheduled_at DESC", null)
-            .use { c -> c.readDoses() }
-        return Snapshot(pills = pills, rules = rules, doses = doses)
+    }
+
+    private fun ruleExists(db: SQLiteDatabase, ruleId: Long): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM alarm_rules WHERE id = ?",
+            arrayOf(ruleId.toString()),
+        ).use { cursor -> cursor.moveToFirst() }
+
+    private fun insertDose(
+        db: SQLiteDatabase,
+        rule: AlarmRule,
+        scheduledAt: Instant,
+        date: LocalDate,
+    ): Dose {
+        val values = ContentValues().apply {
+            put("rule_id", rule.id)
+            put("pill_id", rule.pillId)
+            put("local_date", date.toString())
+            put("scheduled_at", scheduledAt.toEpochMilli())
+            put("status", DoseStatus.PENDING.name)
+            put("auto_snooze_count", 0)
+            put("snooze_count", 0)
+        }
+        val id = db.insertWithOnConflict(
+            "doses",
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_IGNORE,
+        )
+        if (id != -1L) {
+            return Dose(
+                id = id,
+                ruleId = rule.id,
+                pillId = rule.pillId,
+                localDate = date,
+                scheduledAt = scheduledAt,
+            )
+        }
+        return queryDose(db, rule.id, date)
+            ?: throw SQLiteException("Failed to insert dose for rule ${rule.id} on $date")
     }
 
     private fun readRulesForPill(db: SQLiteDatabase, pillId: Long): List<AlarmRule> {
@@ -247,11 +325,11 @@ class PillsRepository(private val helper: Db) {
         return db.rawQuery(
             "SELECT * FROM alarm_rules WHERE pill_id = ? ORDER BY id",
             arrayOf(pillId.toString()),
-        ).use { c ->
+        ).use { cursor ->
             buildList {
-                while (c.moveToNext()) {
-                    val id = c.getLong(c.getColumnIndexOrThrow("id"))
-                    add(c.toAlarmRule(overrides[id].orEmpty()))
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                    add(cursor.toAlarmRule(overrides[id].orEmpty()))
                 }
             }
         }
@@ -259,7 +337,7 @@ class PillsRepository(private val helper: Db) {
 
     private fun readOverrides(db: SQLiteDatabase): Map<Long, Map<DayOfWeek, LocalTime>> =
         db.rawQuery("SELECT rule_id, day_of_week, minutes FROM day_overrides", null)
-            .use { c -> c.readOverrides() }
+            .use { cursor -> cursor.readOverrides() }
 
     private fun readOverridesForPill(
         db: SQLiteDatabase,
@@ -273,7 +351,7 @@ class PillsRepository(private val helper: Db) {
             WHERE r.pill_id = ?
             """.trimIndent(),
             arrayOf(pillId.toString()),
-        ).use { c -> c.readOverrides() }
+        ).use { cursor -> cursor.readOverrides() }
 
     private fun Cursor.readOverrides(): Map<Long, Map<DayOfWeek, LocalTime>> {
         val result = mutableMapOf<Long, MutableMap<DayOfWeek, LocalTime>>()
@@ -287,13 +365,13 @@ class PillsRepository(private val helper: Db) {
 
     private fun queryDose(db: SQLiteDatabase, doseId: Long): Dose? =
         db.rawQuery("SELECT * FROM doses WHERE id = ?", arrayOf(doseId.toString()))
-            .use { c -> if (c.moveToFirst()) c.toDose() else null }
+            .use { cursor -> if (cursor.moveToFirst()) cursor.toDose() else null }
 
     private fun queryDose(db: SQLiteDatabase, ruleId: Long, date: LocalDate): Dose? =
         db.rawQuery(
             "SELECT * FROM doses WHERE rule_id = ? AND local_date = ?",
             arrayOf(ruleId.toString(), date.toString()),
-        ).use { c -> if (c.moveToFirst()) c.toDose() else null }
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.toDose() else null }
 
     // -------------------------------------------------------------- writes
 
@@ -330,12 +408,7 @@ class PillsRepository(private val helper: Db) {
         return if (rule.id == 0L) {
             db.insertOrThrow("alarm_rules", null, values)
         } else {
-            val updated = db.update(
-                "alarm_rules",
-                values,
-                "id = ?",
-                arrayOf(rule.id.toString()),
-            )
+            val updated = db.update("alarm_rules", values, "id = ?", arrayOf(rule.id.toString()))
             require(updated == 1) { "alarm rule ${rule.id} not found" }
             rule.id
         }

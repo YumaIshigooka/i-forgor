@@ -18,7 +18,7 @@ deliberately deviates:
 The original reason was build simplicity (no KSP version coupling). The cost is
 real: no compile-time query checking and no schema export. If the data model
 grows beyond a handful of tables, migrating to Room is the sane move. The
-`P1–P10` tests are the safety net until then.
+`P1–P19` tests are the safety net until then.
 
 ## Schema (v1)
 
@@ -57,11 +57,27 @@ Key decisions:
 - Multi-step writes (`savePill`, `deletePill`) use
   `SQLiteDatabase.transaction { }` (KTX). A failed rule update rolls back the
   whole pill save; P5 covers it.
+- Every repository operation is serialized by a `Mutex`, and `readAll` runs in
+  a non-exclusive transaction, so the published snapshot is never torn or
+  overwritten by an older read.
 - Foreign keys are enabled in `onConfigure`.
 - **WAL is enabled** in the helper constructor via
   `setWriteAheadLoggingEnabled(true)`, as the SQLite performance guide
   recommends (do not run `PRAGMA journal_mode=WAL` by hand).
 - Cursors are always closed with `use`.
+
+## State transitions
+
+The repository enforces the policy's terminal states:
+
+- `PENDING` → `TAKEN`, `SKIPPED`, `MISSED`, or snooze
+- `MISSED` → `TAKEN` or `SKIPPED` (late actions)
+- `TAKEN` / `SKIPPED` are terminal
+
+Action methods return `Boolean`: false for unknown rows or disallowed
+transitions. `snooze` also returns false once the dose is no longer `PENDING`.
+This prevents a stale snooze or a duplicated notification action from
+rewriting history.
 
 ## Migrations
 
@@ -93,7 +109,7 @@ schema migration.
 ## Testing
 
 - Robolectric + in-memory SQLite (`Db(context, name = null)`), SDK 26.
-- `P1–P10` cover round-trips, uniqueness, snooze fields, transactional
+- `P1–P19` cover round-trips, uniqueness, snooze fields, transactional
   rollback, schema version, rule edits, pill deletion, settings, and the
   fail-loudly upgrade.
 - Tests run in CI; no emulator is required for the data layer.
