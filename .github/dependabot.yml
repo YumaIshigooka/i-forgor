@@ -1,0 +1,64 @@
+# Dependabot version updates for the Gradle build.
+#
+# Scope: this only opens pull requests. It does NOT auto-merge anything —
+# merging stays manual, and CI is the gate. See the PR description for how
+# auto-merge would be added for a single group if we ever want it.
+#
+# Deliberately grouped: one PR per family instead of one per artifact.
+# Major-version bumps are left out of the groups, so they arrive as separate
+# PRs for a deliberate look.
+
+version: 2
+
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Madrid"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "build"
+    groups:
+      # core-ktx, lifecycle, activity, ... but not Compose or test libraries.
+      androidx-runtime:
+        patterns:
+          - "androidx.*"
+        exclude-patterns:
+          - "androidx.compose*"
+          - "androidx.test*"
+        update-types:
+          - "minor"
+          - "patch"
+
+      # The Compose BOM pins every Compose artifact, so it moves as one PR.
+      # Compose updates may require a compileSdk bump; review them by hand.
+      compose:
+        patterns:
+          - "androidx.compose*"
+        update-types:
+          - "minor"
+          - "patch"
+
+      # Junit4, androidx.test.ext:junit, espresso.
+      test-libraries:
+        patterns:
+          - "junit*"
+          - "androidx.test*"
+        update-types:
+          - "minor"
+          - "patch"
+
+      # AGP and the Kotlin/Compose compiler plugin. Minor/patch only; a major
+      # AGP or Kotlin jump needs the compatibility tables, not a bot.
+      build-plugins:
+        patterns:
+          - "com.android*"
+          - "org.jetbrains.kotlin*"
+        update-types:
+          - "minor"
+          - "patch"
