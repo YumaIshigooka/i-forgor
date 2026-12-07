@@ -1,0 +1,114 @@
+# Persistence
+
+How the app stores pills, schedules, doses and settings, and why.
+
+## Why hand-written SQLite instead of Room
+
+Room is Google's recommended default for Android databases, and this project
+deliberately deviates:
+
+| | Room | This project |
+|---|---|---|
+| Codegen | KSP/kapt | none |
+| Schema | entities + exported JSON | DDL in `Db.kt` |
+| Queries | compile-time checked | hand-written SQL, covered by tests |
+| Migrations | `Migration` objects, auto-migrations | manual |
+| APK/build | adds processor + generated code | no processor |
+
+The original reason was build simplicity (no KSP version coupling). The cost is
+real: no compile-time query checking and no schema export. If the data model
+grows beyond a handful of tables, migrating to Room is the sane move. The
+`P1–P10` tests are the safety net until then.
+
+## Schema (v1)
+
+```
+pills(id, name, strength, notes, color_argb, stock_count, units_per_dose,
+      sound_path, ring_style, active, created_at)
+alarm_rules(id, pill_id → pills ON DELETE CASCADE, default_minutes,
+            enabled, start_date, end_date)
+day_overrides(rule_id → alarm_rules ON DELETE CASCADE, day_of_week, minutes)
+doses(id, rule_id, pill_id, local_date, scheduled_at, status, acted_at,
+      snoozed_until, auto_snooze_count, snooze_count)
+```
+
+Key decisions:
+
+- **`doses` has no foreign key to rules or pills.** History must survive
+  deleting a pill; terminal doses keep their `scheduled_at` and `pill_id`.
+- **`UNIQUE(rule_id, local_date)`** makes `ensureDose` idempotent: a late alarm
+  and a boot catch-up cannot create two rows for one occurrence.
+- **`status` is TEXT with a CHECK**, because readable rows matter more than a
+  few bytes here.
+- **Times are local `LocalTime` → minutes**, dates are ISO `TEXT`, instants are
+  epoch millis. This keeps DST semantics in the domain, not the database.
+- **CHECK constraints** on minute-of-day, day-of-week and counters catch bad
+  writes at the storage boundary.
+
+## Indexes
+
+- `UNIQUE(rule_id, local_date)` — dose lookup and idempotency.
+- `idx_doses_local_date` — history range queries.
+- `idx_doses_pill_date` — per-pill history.
+- `idx_doses_status_scheduled` — pending-dose scan and ordering.
+
+## Transactions and WAL
+
+- Multi-step writes (`savePill`, `deletePill`) use
+  `SQLiteDatabase.transaction { }` (KTX). A failed rule update rolls back the
+  whole pill save; P5 covers it.
+- Foreign keys are enabled in `onConfigure`.
+- **WAL is enabled** in the helper constructor via
+  `setWriteAheadLoggingEnabled(true)`, as the SQLite performance guide
+  recommends (do not run `PRAGMA journal_mode=WAL` by hand).
+- Cursors are always closed with `use`.
+
+## Migrations
+
+Schema v1 is the first version. `onUpgrade` **fails loudly** instead of dropping
+tables: a destructive fallback would silently erase dose history. Before
+shipping v2, add explicit `Migrator` steps and a test that opens a real v1
+database and upgrades it. Do not replace this with a "drop and recreate".
+
+## Backups
+
+`android:allowBackup="false"`, and both `backup_rules.xml` and
+`data_extraction_rules.xml` exclude the database, preferences and files for
+cloud backup **and** device-to-device transfer. Health data should leave the
+device only through an explicit user action (export/import, a later PR).
+
+`allowBackup=false` alone is not enough: on Android 12+ some manufacturers still
+perform D2D transfers, which is why the extraction rules exclude everything.
+
+## Settings
+
+`AlarmSettings` (grace, ring timeout, snooze defaults) lives in
+`SharedPreferences` and is clamped on read.
+
+DataStore is the modern recommendation for typed preferences, but this is five
+integers with no async or migration needs; SharedPreferences is supported and
+adds no dependency or coroutine surface. Revisit if settings grow or need
+schema migration.
+
+## Testing
+
+- Robolectric + in-memory SQLite (`Db(context, name = null)`), SDK 26.
+- `P1–P10` cover round-trips, uniqueness, snooze fields, transactional
+  rollback, schema version, rule edits, pill deletion, settings, and the
+  fail-loudly upgrade.
+- Tests run in CI; no emulator is required for the data layer.
+
+## References
+
+- SQLite performance best practices (WAL, indexes, transactions) —
+  https://developer.android.com/topic/performance/sqlite-performance-best-practices
+- `SQLiteOpenHelper` —
+  https://developer.android.com/reference/android/database/sqlite/SQLiteOpenHelper
+- Save data using SQLite —
+  https://developer.android.com/training/data-storage/sqlite
+- Auto Backup (including the `allowBackup=false` D2D caveat) —
+  https://developer.android.com/identity/data/autobackup
+- Room (the recommended default we deviate from) —
+  https://developer.android.com/training/data-storage/room
+- DataStore (the modern preferences layer) —
+  https://developer.android.com/topic/libraries/architecture/datastore
