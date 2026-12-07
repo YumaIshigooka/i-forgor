@@ -34,6 +34,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    lint {
+        // Errors fail the build; warnings stay visible without blocking.
+        abortOnError = true
+        warningsAsErrors = false
+    }
 }
 
 dependencies {
