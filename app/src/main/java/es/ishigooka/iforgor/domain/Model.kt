@@ -56,5 +56,7 @@ data class Dose(
     val scheduledAt: Instant,
     val status: DoseStatus = DoseStatus.PENDING,
     val actedAt: Instant? = null,
+    val snoozedUntil: Instant? = null,
+    val autoSnoozeCount: Int = 0,
     val snoozeCount: Int = 0,
 )
