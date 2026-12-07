@@ -1,4 +1,4 @@
-package com.example.myapplication
+package com.potato.iforgor
 
 import org.junit.Test
 
