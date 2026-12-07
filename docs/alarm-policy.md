@@ -25,7 +25,7 @@ doses, notification actions.
 
 Out of scope (v1): multi-day backfill of missed doses, cloud sync, medical
 advice, per-pill grace windows, OEM-specific battery-manager onboarding. See
-[§10](#10-open-questions).
+[§10](#10-decisions-and-open-questions).
 
 ## 2. Glossary
 
@@ -163,11 +163,12 @@ Every step is idempotent.
 
 ### R8 — Rule lifecycle
 
-- Disabled or deleted rule: cancel its alarms and outstanding snoozes; do not
-  create new doses.
-- Editing a rule's time: future occurrences use the new time. Doses that are
-  already terminal keep their `scheduledAt` (history is immutable); a pending
-  dose for today follows O1.
+- Disabled or deleted rule: cancel its alarms and outstanding snoozes, and
+  delete its `PENDING` dose rows. Terminal history is kept.
+- Editing a rule's time: future occurrences use the new time. Delete the
+  rule's `PENDING` dose rows so the schedule is recomputed; terminal history
+  keeps its `scheduledAt`. No missed notification is posted for a cancelled
+  pending dose.
 
 ### R9 — Deduplication
 
@@ -229,7 +230,8 @@ data class Dose(
 | `autoSnoozeMax` | 4 |
 
 Storage: one row per `(ruleId, localDate)`, unique index. `snoozedUntil` and
-`autoSnoozeCount` must survive process death and reboot.
+`autoSnoozeCount` must survive process death and reboot. Schema, indexes,
+migration and backup policy: [persistence.md](persistence.md).
 
 ## 7. Test matrix
 
@@ -299,7 +301,7 @@ wiring, instrumentation/manual). Tests are named after the ID.
 |---|---|---|
 | F1 | rule disabled | alarms cancelled, no ring |
 | F2 | pill/rule deleted | alarms and snoozes cancelled |
-| F3 | rule time edited with a pending dose | see open question O1 |
+| F3 | rule time edited with a pending dose | see R8 |
 
 ### G — Races and duplicates
 
@@ -323,7 +325,9 @@ wiring, instrumentation/manual). Tests are named after the ID.
 
 | PR | Scope | Must cover |
 |---|---|---|
-| Persistence | schema, DAO/repository, unique index, snooze fields | P1–P6 |
+| Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10 |
+| Persistence: repository | pills/rules/doses, transactions, snooze fields | P1–P5, P7, P8 |
+| Persistence: settings | typed alarm settings | P9 |
 | `AlarmPolicy` | pure logic + tests | A1–A8, B1–B7, C1–C6, D1–D5, E1–E6, F1–F3, G1–G3 |
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
@@ -338,6 +342,10 @@ Persistence-specific cases:
 | P4 | deleting a rule keeps dose history |
 | P5 | `savePill` is transactional (pill + rules + overrides) |
 | P6 | schema version 1 migration entry point |
+| P7 | rule time edit drops `PENDING` doses, keeps terminal history |
+| P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history |
+| P9 | settings round-trip and survive a new instance |
+| P10 | schema upgrade fails loudly instead of dropping data |
 
 ## 9. Definition of done for an alarm PR
 
@@ -347,12 +355,12 @@ Persistence-specific cases:
 - [ ] This document is updated if a rule or boundary changed.
 - [ ] `./gradlew lintDebug testDebugUnitTest assembleDebug` passes.
 
-## 10. Open questions
+## 10. Decisions and open questions
 
-| ID | Question | Proposed default |
+| ID | Question | Decision / proposal |
 |---|---|---|
-| O1 | Rule time edited while a dose is pending today | Cancel the pending dose and recompute from the new time; no missed notification |
-| O2 | Disabled/deleted rule with an outstanding pending dose | Cancel silently; leave any existing history row untouched |
+| O1 | Rule time edited while a dose is pending | **Resolved:** delete that rule's `PENDING` rows, keep terminal history, no missed notification (R8) |
+| O2 | Disabled/deleted rule with an outstanding pending dose | **Resolved:** delete `PENDING` rows, keep terminal history (R8) |
 | O3 | Multi-day phone-off gap | No backfill in v1; show the gap honestly. Revisit with history UX |
 | O4 | Two pills at the same time, actions | One ring group; the ring screen gives each pill its own Taken action |
 | O5 | Force-stop by the user | Android cancels alarms; nothing can ring until the app runs again. Document, do not work around |
