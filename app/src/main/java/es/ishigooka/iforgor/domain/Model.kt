@@ -1,0 +1,60 @@
+package es.ishigooka.iforgor.domain
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** How an alarm presents itself when it fires. */
+enum class RingStyle { FULL_SCREEN, NOTIFICATION }
+
+enum class DoseStatus { PENDING, TAKEN, SKIPPED, MISSED }
+
+/**
+ * A medication the user takes. [soundPath] and [ringStyle] are per-pill
+ * overrides; null means "use the global default".
+ */
+data class Pill(
+    val id: Long = 0L,
+    val name: String,
+    val strength: String? = null,
+    val notes: String? = null,
+    val colorArgb: Int = DEFAULT_COLOR,
+    val stockCount: Int? = null,
+    val unitsPerDose: Int = 1,
+    val soundPath: String? = null,
+    val ringStyle: RingStyle? = null,
+    val active: Boolean = true,
+) {
+    companion object {
+        const val DEFAULT_COLOR: Int = 0xFF6750A4.toInt()
+    }
+}
+
+/**
+ * One daily alarm for a pill: a default time, plus an optional per-weekday
+ * override. Days without an override fall back to [defaultTime] — that is the
+ * whole "different schedule for certain days" feature, with no weekend
+ * special-case.
+ */
+data class AlarmRule(
+    val id: Long = 0L,
+    val pillId: Long = 0L,
+    val defaultTime: LocalTime = LocalTime.of(8, 0),
+    val overrides: Map<DayOfWeek, LocalTime> = emptyMap(),
+    val enabled: Boolean = true,
+    val startDate: LocalDate? = null,
+    val endDate: LocalDate? = null,
+)
+
+/** A single expected dose occurrence and what the user did about it. */
+data class Dose(
+    val id: Long = 0L,
+    val ruleId: Long,
+    val pillId: Long,
+    val localDate: LocalDate,
+    val scheduledAt: Instant,
+    val status: DoseStatus = DoseStatus.PENDING,
+    val actedAt: Instant? = null,
+    val snoozeCount: Int = 0,
+)

@@ -1,0 +1,156 @@
+package es.ishigooka.iforgor.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/**
+ * The schedule engine is the only genuinely tricky logic in the app, so it is
+ * tested as pure functions: no Android, no clock, no database.
+ *
+ * Europe/Madrid is a useful test zone: it observes DST, and the spring-forward
+ * gap falls at 02:00-03:00 — right where a nightly medication might sit.
+ */
+class ScheduleTest {
+
+    private val zone: ZoneId = ZoneId.of("Europe/Madrid")
+
+    private fun rule(
+        time: String = "08:00",
+        overrides: Map<DayOfWeek, String> = emptyMap(),
+        enabled: Boolean = true,
+        startDate: LocalDate? = null,
+        endDate: LocalDate? = null,
+    ) = AlarmRule(
+        defaultTime = LocalTime.parse(time),
+        overrides = overrides.mapValues { LocalTime.parse(it.value) },
+        enabled = enabled,
+        startDate = startDate,
+        endDate = endDate,
+    )
+
+    private fun at(iso: String): Instant = Instant.parse(iso)
+
+    // 2026-12-07 is a Monday. Madrid is UTC+1 in winter, so 08:00 local = 07:00Z.
+
+    @Test
+    fun `next occurrence is later today when the time has not passed`() {
+        assertEquals(
+            at("2026-12-07T07:00:00Z"),
+            Schedule.nextOccurrence(rule(), at("2026-12-07T06:30:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `occurrence exactly at the reference instant is skipped`() {
+        assertEquals(
+            at("2026-12-08T07:00:00Z"),
+            Schedule.nextOccurrence(rule(), at("2026-12-07T07:00:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `per-day override applies to that weekday and default to the rest`() {
+        val saturdayLater = rule(overrides = mapOf(DayOfWeek.SATURDAY to "10:00"))
+
+        // Saturday 2026-12-12: 10:00 local = 09:00Z.
+        assertEquals(
+            at("2026-12-12T09:00:00Z"),
+            Schedule.nextOccurrence(saturdayLater, at("2026-12-12T06:30:00Z"), zone),
+        )
+        // Friday 2026-12-11: still the 08:00 default = 07:00Z.
+        assertEquals(
+            at("2026-12-11T07:00:00Z"),
+            Schedule.nextOccurrence(saturdayLater, at("2026-12-11T06:30:00Z"), zone),
+        )
+        // Sunday 2026-12-13: back to the default.
+        assertEquals(
+            at("2026-12-13T07:00:00Z"),
+            Schedule.nextOccurrence(saturdayLater, at("2026-12-13T06:30:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `an override can target any weekday, not only the weekend`() {
+        val wednesday = rule(overrides = mapOf(DayOfWeek.WEDNESDAY to "09:30"))
+        // Wednesday 2026-12-09: 09:30 local = 08:30Z.
+        assertEquals(
+            at("2026-12-09T08:30:00Z"),
+            Schedule.nextOccurrence(wednesday, at("2026-12-09T07:00:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `days without an override fall back to the default time`() {
+        val r = rule(time = "08:00", overrides = mapOf(DayOfWeek.SATURDAY to "10:00"))
+        assertEquals(LocalTime.parse("08:00"), Schedule.effectiveTime(r, DayOfWeek.MONDAY))
+        assertEquals(LocalTime.parse("10:00"), Schedule.effectiveTime(r, DayOfWeek.SATURDAY))
+    }
+
+    @Test
+    fun `a local time inside the spring-forward gap moves to the first valid instant`() {
+        // 2026-03-29: 02:00 CET jumps to 03:00 CEST, so 02:30 does not exist.
+        val nightly = rule(time = "02:30")
+        val occurrence = requireNotNull(
+            Schedule.occurrenceOn(nightly, LocalDate.of(2026, 3, 29), zone),
+        )
+        assertEquals(at("2026-03-29T01:30:00Z"), occurrence)
+        // ...and it is 03:30 local, not 02:30.
+        assertEquals(LocalTime.parse("03:30"), occurrence.atZone(zone).toLocalTime())
+    }
+
+    @Test
+    fun `a local time inside the fall-back overlap fires once, on the earlier offset`() {
+        // 2026-10-25: 03:00 CEST falls back to 02:00 CET, so 02:30 happens twice.
+        val occurrence = requireNotNull(
+            Schedule.occurrenceOn(rule(time = "02:30"), LocalDate.of(2026, 10, 25), zone),
+        )
+        assertEquals(at("2026-10-25T00:30:00Z"), occurrence)
+    }
+
+    @Test
+    fun `a disabled rule never fires`() {
+        assertNull(
+            Schedule.nextOccurrence(rule(enabled = false), at("2026-12-07T00:00:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `nothing is scheduled after the end date`() {
+        val course = rule(endDate = LocalDate.of(2026, 12, 7))
+        // Today's 08:00 has already passed, and the course ends today.
+        assertNull(Schedule.nextOccurrence(course, at("2026-12-07T07:00:00Z"), zone))
+    }
+
+    @Test
+    fun `a future start date is respected without scanning day by day`() {
+        val course = rule(startDate = LocalDate.of(2026, 12, 20))
+        assertEquals(
+            at("2026-12-20T07:00:00Z"),
+            Schedule.nextOccurrence(course, at("2026-12-07T00:00:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `the previous occurrence is found for late alarms and boot catch-up`() {
+        // It is 08:30 local; the last scheduled dose was today at 08:00.
+        assertEquals(
+            at("2026-12-07T07:00:00Z"),
+            Schedule.previousOccurrence(rule(), at("2026-12-07T07:30:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `the week wraps from Sunday back to Monday`() {
+        // Sunday 2026-12-13 09:00 local; next is Monday 08:00.
+        assertEquals(
+            at("2026-12-14T07:00:00Z"),
+            Schedule.nextOccurrence(rule(), at("2026-12-13T08:00:00Z"), zone),
+        )
+    }
+}
