@@ -326,7 +326,7 @@ wiring, instrumentation/manual). Tests are named after the ID.
 | PR | Scope | Must cover |
 |---|---|---|
 | Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10 |
-| Persistence: repository | pills/rules/doses, transactions, snooze fields | P1–P5, P7, P8 |
+| Persistence: repository | pills/rules/doses, transactions, snooze fields | P1–P5, P7, P8, P11 |
 | Persistence: settings | typed alarm settings | P9 |
 | `AlarmPolicy` | pure logic + tests | A1–A8, B1–B7, C1–C6, D1–D5, E1–E6, F1–F3, G1–G3 |
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
@@ -346,6 +346,7 @@ Persistence-specific cases:
 | P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history |
 | P9 | settings round-trip and survive a new instance |
 | P10 | schema upgrade fails loudly instead of dropping data |
+| P11 | SQL metacharacters in user text are stored as data |
 
 ## 9. Definition of done for an alarm PR
 

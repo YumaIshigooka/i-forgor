@@ -181,4 +181,20 @@ class PillsRepositoryTest {
         assertTrue(snapshot.doses.none { it.id == pending.id })
     }
 
+
+    @Test
+    fun `P11 SQL metacharacters in user text are stored as data`() = runBlocking {
+        val name = "St. John's wort'; DROP TABLE pills;--"
+        val pillId = repo.savePill(pill(name), emptyList())
+        repo.refresh()
+
+        assertEquals(1, repo.snapshot.value.pills.size)
+        assertEquals(name, repo.snapshot.value.pills.single().name)
+        assertEquals(pillId, repo.snapshot.value.pills.single().id)
+
+        // The table is still there and usable after the attempted injection.
+        repo.savePill(pill("Ibuprofen"), emptyList())
+        repo.refresh()
+        assertEquals(2, repo.snapshot.value.pills.size)
+    }
 }
