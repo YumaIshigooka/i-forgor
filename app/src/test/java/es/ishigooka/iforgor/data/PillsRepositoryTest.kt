@@ -4,10 +4,13 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import androidx.test.core.app.ApplicationProvider
+import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
+import es.ishigooka.iforgor.domain.TimeoutDecision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -426,5 +429,30 @@ class PillsRepositoryTest {
         assertEquals(1, stored.snoozeCount)
         assertEquals(DoseStatus.PENDING, stored.status)
         assertFalse(repo.rescheduleDose(999_999, moved))
+    }
+
+    @Test
+    fun `P22 AutoSnooze feeds the repository compare-and-set`() = runBlocking {
+        val (_, rule) = savePillWithRule()
+        val dose = requireNotNull(repo.ensureDose(rule, at, zone))
+        val timeoutAt = at.plusSeconds(600)
+        val decision = AlarmPolicy.onTimeout(dose, timeoutAt, AlarmSettings())
+        assertTrue(decision is TimeoutDecision.AutoSnooze)
+        decision as TimeoutDecision.AutoSnooze
+
+        assertTrue(
+            repo.snooze(
+                dose.id,
+                decision.until,
+                auto = true,
+                expectedAutoSnoozeCount = decision.observedAutoSnoozeCount,
+                now = timeoutAt,
+            ),
+        )
+        repo.refresh()
+
+        val stored = repo.snapshot.value.doses.single()
+        assertEquals(decision.newAutoSnoozeCount, stored.autoSnoozeCount)
+        assertEquals(decision.until, stored.snoozedUntil)
     }
 }

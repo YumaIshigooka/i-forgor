@@ -219,11 +219,24 @@ class AlarmPolicyTest {
     @Test
     fun `B4 ten manual snoozes in a row are never capped`() {
         val now = at("2026-12-07T07:00:00Z")
+        var current = dose()
         val decisions = (1..10).map { index ->
-            AlarmPolicy.onManualSnooze(dose(), now.plusSeconds(60L * index), now)
+            val decision = AlarmPolicy.onManualSnooze(
+                current,
+                now.plusSeconds(60L * index),
+                now,
+            )
+            if (decision is SnoozeDecision.Accepted) {
+                current = current.copy(
+                    snoozeCount = current.snoozeCount + 1,
+                    autoSnoozeCount = 0,
+                )
+            }
+            decision
         }
 
         assertTrue(decisions.all { it is SnoozeDecision.Accepted })
+        assertEquals(10, current.snoozeCount)
     }
 
     @Test
@@ -259,7 +272,7 @@ class AlarmPolicyTest {
         val now = at("2026-12-07T07:10:00Z")
         val decision = AlarmPolicy.onTimeout(dose(autoSnoozeCount = 0), now, defaults)
 
-        assertEquals(TimeoutDecision.AutoSnooze(now.plusSeconds(600), 1), decision)
+        assertEquals(TimeoutDecision.AutoSnooze(now.plusSeconds(600), 0, 1), decision)
     }
 
     @Test
@@ -267,15 +280,15 @@ class AlarmPolicyTest {
         val now = at("2026-12-07T07:10:00Z")
 
         assertEquals(
-            TimeoutDecision.AutoSnooze(now.plusSeconds(20 * 60), 2),
+            TimeoutDecision.AutoSnooze(now.plusSeconds(20 * 60), 1, 2),
             AlarmPolicy.onTimeout(dose(autoSnoozeCount = 1), now, defaults),
         )
         assertEquals(
-            TimeoutDecision.AutoSnooze(now.plusSeconds(40 * 60), 3),
+            TimeoutDecision.AutoSnooze(now.plusSeconds(40 * 60), 2, 3),
             AlarmPolicy.onTimeout(dose(autoSnoozeCount = 2), now, defaults),
         )
         assertEquals(
-            TimeoutDecision.AutoSnooze(now.plusSeconds(80 * 60), 4),
+            TimeoutDecision.AutoSnooze(now.plusSeconds(80 * 60), 3, 4),
             AlarmPolicy.onTimeout(dose(autoSnoozeCount = 3), now, defaults),
         )
     }
@@ -313,19 +326,24 @@ class AlarmPolicyTest {
     @Test
     fun `C6 manual snoozes do not consume automatic attempts`() {
         val now = at("2026-12-07T07:10:00Z")
-        val manual = AlarmPolicy.onManualSnooze(
-            dose(autoSnoozeCount = 3),
-            now.plusSeconds(600),
-            now,
-        )
+        var current = dose(autoSnoozeCount = 3)
+
+        val manual = AlarmPolicy.onManualSnooze(current, now.plusSeconds(600), now)
         assertTrue(manual is SnoozeDecision.Accepted)
 
         // The repository resets the count to 0 when applying the manual snooze.
-        val first = AlarmPolicy.onTimeout(dose(autoSnoozeCount = 0), now, defaults)
-        val second = AlarmPolicy.onTimeout(dose(autoSnoozeCount = 1), now, defaults)
+        current = current.copy(autoSnoozeCount = 0, snoozeCount = 1)
+        val first = AlarmPolicy.onTimeout(current, now, defaults) as TimeoutDecision.AutoSnooze
+        assertEquals(now.plusSeconds(600), first.until)
+        assertEquals(0, first.observedAutoSnoozeCount)
+        assertEquals(1, first.newAutoSnoozeCount)
 
-        assertEquals(now.plusSeconds(600), (first as TimeoutDecision.AutoSnooze).until)
-        assertEquals(now.plusSeconds(1200), (second as TimeoutDecision.AutoSnooze).until)
+        current = current.copy(autoSnoozeCount = 1, snoozeCount = 2)
+        val second = AlarmPolicy.onTimeout(current, now.plusSeconds(600), defaults)
+            as TimeoutDecision.AutoSnooze
+        assertEquals(now.plusSeconds(1800), second.until)
+        assertEquals(1, second.observedAutoSnoozeCount)
+        assertEquals(2, second.newAutoSnoozeCount)
     }
 
     @Test
@@ -362,6 +380,14 @@ class AlarmPolicyTest {
     }
 
     // ---------------------------------------------------------------- D
+
+    @Test
+    fun `C10 a timeout before the first due time is ignored`() {
+        assertEquals(
+            TimeoutDecision.Ignored,
+            AlarmPolicy.onTimeout(dose(), at("2026-12-07T06:00:00Z"), defaults),
+        )
+    }
 
     @Test
     fun `D1 a missed dose on boot does not ring`() {
@@ -527,6 +553,30 @@ class AlarmPolicyTest {
         assertEquals(listOf(d), p.ring?.doses)
     }
 
+    @Test
+    fun `E10 a leap-day occurrence rings`() {
+        val d = dose(
+            date = LocalDate.of(2028, 2, 29),
+            scheduledAt = at("2028-02-29T07:00:00Z"),
+        )
+        val p = plan(at("2028-02-29T07:05:00Z"), listOf(d))
+
+        assertEquals(listOf(d), p.ring?.doses)
+    }
+
+    @Test
+    fun `E11 a year-boundary occurrence rings`() {
+        val r = rule(time = "23:59")
+        val d = dose(
+            rule = r,
+            date = LocalDate.of(2026, 12, 31),
+            scheduledAt = at("2026-12-31T22:59:00Z"),
+        )
+        val p = plan(at("2026-12-31T23:00:00Z"), listOf(d), listOf(r))
+
+        assertEquals(listOf(d), p.ring?.doses)
+    }
+
     // ---------------------------------------------------------------- F
 
     @Test
@@ -626,7 +676,7 @@ class AlarmPolicyTest {
         )
         val utc = ZoneId.of("UTC")
 
-        val movedToUtc = AlarmPolicy.evaluate(now, utc, defaults, listOf(rule()), listOf(madridDose))
+        val movedToUtc = AlarmPolicy.evaluate(now, utc, defaults, listOf(rule()), listOf(madridDose), emptySet())
         assertEquals(
             listOf(RescheduledDose(madridDose, at("2026-12-07T08:00:00Z"))),
             movedToUtc.rescheduled,
@@ -637,13 +687,13 @@ class AlarmPolicyTest {
             listOf(madridDose.copy(scheduledAt = at("2026-12-07T08:00:00Z"))),
             movedToUtc.rearm.snoozes,
         )
-        assertEquals(at("2026-12-07T08:00:00Z"), movedToUtc.rearm.next.single().scheduledAt)
+        assertEquals(at("2026-12-08T08:00:00Z"), movedToUtc.rearm.next.single().scheduledAt)
 
         val utcDose = dose(
             scheduledAt = at("2026-12-07T08:00:00Z"),
             snoozedUntil = at("2026-12-07T09:00:00Z"),
         )
-        val movedToMadrid = AlarmPolicy.evaluate(now, zone, defaults, listOf(rule()), listOf(utcDose))
+        val movedToMadrid = AlarmPolicy.evaluate(now, zone, defaults, listOf(rule()), listOf(utcDose), emptySet())
         assertEquals(
             listOf(RescheduledDose(utcDose, at("2026-12-07T07:00:00Z"))),
             movedToMadrid.rescheduled,
@@ -660,10 +710,50 @@ class AlarmPolicyTest {
             defaults,
             listOf(rule()),
             listOf(madridDose),
+            emptySet(),
         )
         assertEquals(
             listOf(madridDose.copy(scheduledAt = at("2026-12-07T08:00:00Z"))),
             due.ring?.doses,
+        )
+        assertEquals(at("2026-12-08T08:00:00Z"), due.rearm.next.single().scheduledAt)
+
+        // West travel advances scheduledAt past the snooze target: the target
+        // still rings, and the new occurrence is not armed a second time.
+        val westDose = dose(
+            scheduledAt = at("2026-12-07T07:00:00Z"),
+            snoozedUntil = at("2026-12-07T07:30:00Z"),
+        )
+        val west = AlarmPolicy.evaluate(
+            at("2026-12-07T07:40:00Z"),
+            utc,
+            defaults,
+            listOf(rule()),
+            listOf(westDose),
+            emptySet(),
+        )
+        assertEquals(
+            listOf(RescheduledDose(westDose, at("2026-12-07T08:00:00Z"))),
+            west.rescheduled,
+        )
+        assertEquals(
+            listOf(westDose.copy(scheduledAt = at("2026-12-07T08:00:00Z"))),
+            west.ring?.doses,
+        )
+        assertTrue(west.rearm.snoozes.isEmpty())
+        assertEquals(at("2026-12-08T08:00:00Z"), west.rearm.next.single().scheduledAt)
+
+        // A timeout or manual snooze at 07:45 is after the 07:30 ring.
+        assertEquals(
+            TimeoutDecision.AutoSnooze(at("2026-12-07T07:55:00Z"), 0, 1),
+            AlarmPolicy.onTimeout(westDose, at("2026-12-07T07:45:00Z"), defaults),
+        )
+        assertTrue(
+            AlarmPolicy.onManualSnooze(
+                westDose,
+                at("2026-12-07T08:00:00Z"),
+                at("2026-12-07T07:45:00Z"),
+            ) is SnoozeDecision.Accepted,
         )
     }
 
@@ -671,7 +761,14 @@ class AlarmPolicyTest {
 
     @Test
     fun `an empty input produces an empty plan`() {
-        val p = AlarmPolicy.evaluate(at("2026-12-07T07:00:00Z"), zone, defaults, emptyList(), emptyList())
+        val p = AlarmPolicy.evaluate(
+            at("2026-12-07T07:00:00Z"),
+            zone,
+            defaults,
+            emptyList(),
+            emptyList(),
+            emptySet(),
+        )
 
         assertNull(p.ring)
         assertTrue(p.missed.isEmpty())

@@ -262,7 +262,9 @@ migration and backup policy: [persistence.md](persistence.md).
 
 The runtime passes `changedRuleIds` for rules whose schedule the user edited;
 those rows become `stale` (R8). A `scheduledAt` mismatch not in that set is a
-zone move and becomes `rescheduled` (G3).
+zone move and becomes `rescheduled` (G3). `rescheduled` is a data update, not
+an alarm; `rearm.next` is the alarm. The runtime must not arm the same
+occurrence twice.
 
 ## 7. Test matrix
 
@@ -301,45 +303,53 @@ runtime owner. Tests are named after the ID.
 |---|---|---|
 | C1 | first timeout | +10 |
 | C2 | timeouts 2–4 | +20, +40, +80 |
-| C3 | fifth timeout | `MISSED`, notification |
+| C3 | fifth timeout | `MISSED`; notification is runtime |
 | C4 | after the cap | never rings again |
 | C5 | intervals | measured from timeout, not `scheduledAt` |
 | C6 | manual snoozes interleaved | do not consume automatic attempts |
+| C7 | timeout while `snoozedUntil` is still future | ignored, no double-snooze |
+| C8 | `autoSnoozeCount` above the cap | `MISSED`, never rings |
+| C9 | timeout on a terminal dose | ignored |
 
 ### D — Missed terminal
 
 | ID | Given / when | Then |
 |---|---|---|
 | D1 | missed dose on boot | no ring |
-| D2 | missed dose on boot | notification not re-posted |
-| D3 | user taps Taken late | TAKEN, notification dismissed |
-| D4 | user taps Skip | SKIPPED, notification dismissed |
-| D5 | notification dismissed without acting | stays MISSED, no re-post |
+| D2 | missed dose on boot | policy reports no new missed; notification is runtime |
+| D3 | user taps Taken late | policy `Apply`; TAKEN + dismissal are runtime |
+| D4 | user taps Skip | policy `Apply`; SKIPPED + dismissal are runtime |
+| D5 | notification dismissed without acting | policy `Ignore`; stays MISSED, no re-post (runtime) |
 
 ### E — Boot / process death
 
 | ID | Given / when | Then |
 |---|---|---|
-| E1 | boot, due within grace, no row | rings |
-| E2 | boot, due beyond grace, no row | missed |
-| E3 | boot, dose row already exists | no-op |
+| E1 | boot, runtime ensured the due row, within grace | policy rings |
+| E2 | boot, runtime ensured the due row, beyond grace | policy misses |
+| E3 | boot, dose row already exists | one ring group, no duplicate decision |
 | E4 | boot, `snoozedUntil` in the future | re-armed |
 | E5 | boot, `snoozedUntil` in the past, no newer dose | rings |
-| E6 | two boots in a row | no duplicate doses or rings |
+| E6 | two boots in a row | no duplicate ring |
+| E7 | DST spring-forward gap | rings at the shifted instant |
+| E8 | DST fall-back overlap | rings once at the earlier offset |
+| E9 | midnight occurrence | rings at the start of the day |
+| E10 | leap-day occurrence | rings |
+| E11 | year-boundary occurrence | rings |
 
 ### F — Rule lifecycle
 
 | ID | Given / when | Then |
 |---|---|---|
-| F1 | rule disabled | alarms cancelled, no ring |
-| F2 | pill/rule deleted | alarms and snoozes cancelled |
+| F1 | rule disabled | policy marks stale; alarm cancellation is runtime/repository |
+| F2 | pill/rule deleted | policy marks stale; alarm/snooze cancellation is runtime/repository |
 | F3 | rule time edited with a pending dose | old row is `stale`; no ring, no missed notification (R8) |
 
 ### G — Races and duplicates
 
 | ID | Given / when | Then |
 |---|---|---|
-| G1 | duplicate alarm broadcast | one ring, one row |
+| G1 | duplicate alarm broadcast | one ring group; row uniqueness is P2 |
 | G2 | snooze alarm and boot catch-up race | idempotent |
 | G3 | timezone change | pending rows are `rescheduled` (snooze/count preserved); no double fire |
 
@@ -358,9 +368,9 @@ runtime owner. Tests are named after the ID.
 | PR | Scope | Must cover |
 |---|---|---|
 | Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10 |
-| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P19 |
+| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P22 |
 | Persistence: settings | typed alarm settings | P9 |
-| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C9, D1–D5, E1–E9, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
+| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C9, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
@@ -389,6 +399,7 @@ Persistence-specific cases:
 | P19 | concurrent snoozes do not lose increments |
 | P20 | auto snooze is compare-and-set on the observed count |
 | P21 | rescheduling preserves status, snooze and counts |
+| P22 | an `AutoSnooze` decision feeds the repository compare-and-set |
 
 ## 9. Definition of done for an alarm PR
 

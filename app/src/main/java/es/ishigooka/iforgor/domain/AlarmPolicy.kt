@@ -53,7 +53,9 @@ data class Rearm(
  * - [rescheduled]: `PENDING` doses whose rule still exists but whose
  *   occurrence moved (timezone change). They are evaluated at the new
  *   instant; the runtime should update `scheduled_at`.
- * - [rearm]: next occurrences and future snooze alarms.
+ * - [rearm]: next occurrences and future snooze alarms. `rescheduled` is a
+ *   data update, not an alarm; if it shares an instant with `rearm.next`, the
+ *   occurrence is the same and must be armed once.
  */
 data class AlarmPlan(
     val ring: RingGroup?,
@@ -65,10 +67,15 @@ data class AlarmPlan(
 
 sealed interface TimeoutDecision {
     /**
-     * @property attempt 1-based attempt number; the repository persists it as
-     * the new `autoSnoozeCount`.
+     * @property observedAutoSnoozeCount the count the caller observed; pass it
+     * to the repository's compare-and-set.
+     * @property newAutoSnoozeCount the count to persist after the snooze.
      */
-    data class AutoSnooze(val until: Instant, val attempt: Int) : TimeoutDecision
+    data class AutoSnooze(
+        val until: Instant,
+        val observedAutoSnoozeCount: Int,
+        val newAutoSnoozeCount: Int,
+    ) : TimeoutDecision
 
     data class Miss(val dose: Dose) : TimeoutDecision
 
@@ -119,7 +126,7 @@ object AlarmPolicy {
         settings: AlarmSettings,
         rules: List<AlarmRule>,
         doses: List<Dose>,
-        changedRuleIds: Set<Long> = emptySet(),
+        changedRuleIds: Set<Long>,
     ): AlarmPlan {
         val rulesById = rules.associateBy { it.id }
         val stale = mutableListOf<Dose>()
@@ -151,7 +158,7 @@ object AlarmPolicy {
             active += updated
         }
 
-        val due = active.filter { it.scheduledAt <= now }
+        val due = active.filter { it.scheduledAt <= now || dueAt(it) <= now }
         val newest = due.maxOfOrNull { it.scheduledAt }
         val missed = mutableListOf<Dose>()
 
@@ -167,10 +174,20 @@ object AlarmPolicy {
             if (ringable.isEmpty()) null else RingGroup(newest, ringable)
         }
 
+        // A future, non-snoozed dose is itself the next alarm; a due or
+        // snoozed dose is covered by the ring/snooze plan, so the next
+        // occurrence must move past it.
+        val coveredByRule = active
+            .filter { it.scheduledAt <= now || it.snoozedUntil != null }
+            .groupBy { it.ruleId }
         val next = rules
             .filter { it.enabled }
             .mapNotNull { rule ->
-                Schedule.nextOccurrence(rule, now, zone)?.let { instant ->
+                val coveredUntil = coveredByRule[rule.id]
+                    ?.maxOfOrNull { it.scheduledAt }
+                    ?.let { maxOf(now, it) }
+                    ?: now
+                Schedule.nextOccurrence(rule, coveredUntil, zone)?.let { instant ->
                     Occurrence(
                         rule = rule,
                         localDate = instant.atZone(zone).toLocalDate(),
@@ -192,6 +209,9 @@ object AlarmPolicy {
             rearm = Rearm(next = next, snoozes = snoozes),
         )
     }
+
+    /** For a snoozed dose the user's chosen time wins over `scheduledAt`. */
+    private fun dueAt(dose: Dose): Instant = dose.snoozedUntil ?: dose.scheduledAt
 
     private fun isRingable(dose: Dose, now: Instant, settings: AlarmSettings): Boolean {
         if (dose.autoSnoozeCount > settings.autoSnoozeMax) return false
@@ -218,8 +238,9 @@ object AlarmPolicy {
      * again.
      *
      * Ignores a terminal dose, a dose whose `snoozedUntil` is still in the
-     * future (a duplicate timeout), and a timeout that arrives before
-     * `scheduledAt`.
+     * future (a duplicate timeout), and a timeout that arrives before the
+     * effective due time (`snoozedUntil` when snoozed, otherwise
+     * `scheduledAt`).
      */
     fun onTimeout(
         dose: Dose,
@@ -228,7 +249,7 @@ object AlarmPolicy {
     ): TimeoutDecision {
         if (dose.status != DoseStatus.PENDING) return TimeoutDecision.Ignored
         if (dose.snoozedUntil?.isAfter(now) == true) return TimeoutDecision.Ignored
-        if (now.isBefore(dose.scheduledAt)) return TimeoutDecision.Ignored
+        if (now.isBefore(dueAt(dose))) return TimeoutDecision.Ignored
         if (dose.autoSnoozeCount >= settings.autoSnoozeMax) {
             return TimeoutDecision.Miss(dose)
         }
@@ -236,7 +257,8 @@ object AlarmPolicy {
             (1L shl dose.autoSnoozeCount)
         return TimeoutDecision.AutoSnooze(
             until = now.plus(Duration.ofMinutes(delayMinutes)),
-            attempt = dose.autoSnoozeCount + 1,
+            observedAutoSnoozeCount = dose.autoSnoozeCount,
+            newAutoSnoozeCount = dose.autoSnoozeCount + 1,
         )
     }
 
@@ -246,7 +268,7 @@ object AlarmPolicy {
      * [SnoozeDecision.Accepted].
      *
      * Rejects a non-`PENDING` dose, a target that is not strictly after
-     * [now], and a dose that has not reached its first `scheduledAt` (the
+     * [now], and a dose that has not reached its effective due time (the
      * manual snooze UI is ring-driven).
      */
     fun onManualSnooze(
@@ -255,7 +277,7 @@ object AlarmPolicy {
         now: Instant,
     ): SnoozeDecision {
         if (dose.status != DoseStatus.PENDING) return SnoozeDecision.Rejected
-        if (now.isBefore(dose.scheduledAt)) return SnoozeDecision.Rejected
+        if (now.isBefore(dueAt(dose))) return SnoozeDecision.Rejected
         if (!until.isAfter(now)) return SnoozeDecision.Rejected
         return SnoozeDecision.Accepted(until)
     }

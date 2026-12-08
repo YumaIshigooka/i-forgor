@@ -18,7 +18,7 @@ deliberately deviates:
 The original reason was build simplicity (no KSP version coupling). The cost is
 real: no compile-time query checking and no schema export. If the data model
 grows beyond a handful of tables, migrating to Room is the sane move. The
-`P1–P21` tests are the safety net until then.
+`P1–P22` tests are the safety net until then.
 
 ## Schema (v1)
 
@@ -109,7 +109,7 @@ schema migration.
 ## Testing
 
 - Robolectric + in-memory SQLite (`Db(context, name = null)`), SDK 26.
-- `P1–P21` cover round-trips, uniqueness, snooze fields, transactional
+- `P1–P22` cover round-trips, uniqueness, snooze fields, transactional
   rollback, schema version, rule edits, pill deletion, settings, and the
   fail-loudly upgrade.
 - Tests run in CI; no emulator is required for the data layer.
