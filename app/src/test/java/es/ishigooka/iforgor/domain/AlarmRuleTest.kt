@@ -6,7 +6,6 @@ import java.time.DayOfWeek
 import java.time.LocalTime
 
 class AlarmRuleTest {
-
     @Test
     fun `P26 rule times must be minute precision`() {
         assertThrows(IllegalArgumentException::class.java) {

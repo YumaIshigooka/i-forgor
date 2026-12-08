@@ -103,6 +103,7 @@ Triggered by "Snooze 10 min" (default, configurable) or "Snooze until…".
 - **No cap** and no backoff.
 - **Resets `autoSnoozeCount` to 0.**
 - Does not count as an automatic attempt.
+- A target before the dose's effective due time is rejected.
 - Still subject to supersession (R2).
 - If the target crosses a later dose, the UI warns that the later dose will
   replace this reminder; the policy then applies R2 at that later dose.
@@ -145,8 +146,9 @@ interruption.
   SKIPPED and dismisses the notification.
 - Dismissing the notification without acting leaves the dose `MISSED`; it is
   **not re-posted** on boot or app start.
-- Multiple missed doses are grouped into one summary notification where
-  practical.
+- Multiple missed doses use one notification per dose with a shared notification
+  group and per-dose actions; a single summary with bulk actions is deliberately
+  not used because it could rewrite history. A compact summary is deferred.
 
 ### R7 — Boot and process death
 
@@ -192,8 +194,11 @@ Every step is idempotent.
 
 ### R10 — Notification boundary
 
-- Ringing notification: ongoing, high importance, actions Taken / Snooze /
-  Snooze until…; non-dismissible while ringing.
+- Ringing notification: ongoing, high importance, actions Taken / Snooze
+  (default duration) / Skip. Android 14+ allows the user to swipe ongoing
+  notifications; the delete intent treats that as a timeout (auto-snooze or
+  missed), so audio cannot keep running without a state change. The "Snooze
+  until…" picker is ring-screen UI and is not implemented yet.
 - Missed notification: normal importance, dismissible, actions Taken late /
   Skip; never re-posts.
 - Notification actions call the same policy decisions as the ring screen.
@@ -228,7 +233,7 @@ data class Dose(
     val status: DoseStatus,
     val actedAt: Instant?,
     val snoozedUntil: Instant?,   // null unless snoozed
-    val autoSnoozeCount: Int,     // 0..4, reset by manual snooze
+    val autoSnoozeCount: Int,     // policy cap (default 4), reset by manual snooze
     val snoozeCount: Int,         // total, for history
 )
 ```
@@ -260,11 +265,16 @@ migration and backup policy: [persistence.md](persistence.md).
 | `rearm.next` | next occurrence per enabled rule |
 | `rearm.snoozes` | future `snoozedUntil` rows, excluding anything missed |
 
-The runtime passes `changedRuleIds` for rules whose schedule the user edited;
-those rows become `stale` (R8). A `scheduledAt` mismatch not in that set is a
-zone move and becomes `rescheduled` (G3). `rescheduled` is a data update, not
-an alarm; `rearm.next` is the alarm. The runtime must not arm the same
-occurrence twice.
+A `scheduledAt` mismatch not in `changedRuleIds` is a zone move and becomes
+`rescheduled` (G3). The current runtime passes an empty `changedRuleIds`: the
+repository deletes `PENDING` rows on a schedule edit, and `onAlarm` ignores an
+alarm whose `scheduledAt` no longer matches the rule. The policy branch remains
+for callers that have an explicit edit signal. `rescheduled` is a data update,
+not an alarm; `rearm.next` is the alarm.
+
+When `Snapshot.corruptRows > 0`, the runtime skips destructive `stale` cleanup:
+a missing rule may be a corrupt rule, so its pending doses are left in place
+and surfaced through the count instead of being silently deleted.
 
 ## 7. Test matrix
 
@@ -282,6 +292,7 @@ runtime owner. Tests are named after the ID.
 | A4 | `lateBy == grace + 1` | missed, no ring |
 | A5 | 4 h late, no newer dose | missed, no ring |
 | A6 | 4 h late, newer dose also due | newer rings, older missed |
+| A6b | both due doses are beyond grace | no ring, both missed |
 | A7 | two doses, same `scheduledAt` | one ring group |
 | A8 | older dose snoozed, newer dose becomes due | snooze cancelled, older missed, newer rings |
 
@@ -356,24 +367,32 @@ runtime owner. Tests are named after the ID.
 
 ### H — Android wiring (not pure)
 
+The foundation lives in `app/src/main/java/es/ishigooka/iforgor/alarm/`.
+Device/instrumentation verification is still pending; do not read the H rows as
+unit-tested. The manual matrix is
+[`docs/runtime-verification.md`](runtime-verification.md); it has not been run
+on a device yet, and H1–H5 are explicitly deferred to the device-verification
+follow-up described there.
+
 | ID | Given / when | Then |
 |---|---|---|
 | H1 | notification action | same decision as ring screen |
-| H2 | ring timeout | audio stopped, wakelock released, then auto-snooze |
+| H2 | ring timeout | audio stopped, partial wakelock released, then auto-snooze |
 | H3 | second alarm while ringing | merged into the active ring |
 | H4 | per-pill ring style | full-screen vs notification |
-| H5 | several missed doses | one grouped notification |
+| H5 | several missed doses | visually grouped, per-dose notifications with per-dose Taken late/Skip; no bulk action |
+| H6 | boot/permission fallback (no FGS) | dismissible notification with actions and an AlarmManager timeout that auto-snoozes or marks missed |
 
 ## 8. PR plan
 
 | PR | Scope | Must cover |
 |---|---|---|
-| Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10 |
-| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P24 |
+| Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10, P27 |
+| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P24, P28, P29, P31 |
 | Persistence: settings | typed alarm settings | P9, P25 |
 | `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
-| Domain invariants | minute precision and model guards | P26 |
-| Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
+| Domain invariants | minute precision and model guards | P26, P30 |
+| Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H6 foundation; device verification is a follow-up PR (`docs/runtime-verification.md`) |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
 Persistence-specific cases:
@@ -385,7 +404,7 @@ Persistence-specific cases:
 | P3 | `snoozedUntil` / `autoSnoozeCount` round-trip |
 | P4 | deleting a rule keeps dose history |
 | P5 | `savePill` is transactional (pill + rules + overrides) |
-| P6 | schema version 1 migration entry point |
+| P6 | schema version 2 is reported by the helper |
 | P7 | rule time edit drops `PENDING` doses, keeps terminal history |
 | P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history |
 | P9 | settings round-trip and survive a new instance |
@@ -406,10 +425,15 @@ Persistence-specific cases:
 | P24 | duplicate rule ids are rejected |
 | P25 | settings bounds are shared and corrupted values clamp |
 | P26 | rule times must be minute precision |
+| P27 | schema v1 to v2 adds the scheduled index |
+| P28 | corrupt rows are skipped and counted |
+| P29 | `ensureDoses` materializes a batch in one pass |
+| P30 | pill and dose invariants |
+| P31 | `deletePendingDose` removes only pending rows |
 
 ## 9. Definition of done for an alarm PR
 
-- [ ] Every implemented case has a test whose name starts with its ID.
+- [ ] Every implemented **pure/persistence** case has a test whose name starts with its ID. H1–H5 are device-verified in the follow-up PR, not claimed by this foundation PR.
 - [ ] The PR description lists the case IDs and any IDs intentionally not covered.
 - [ ] No policy logic lives in `BroadcastReceiver`, `Service` or `Activity`.
 - [ ] This document is updated if a rule or boundary changed.

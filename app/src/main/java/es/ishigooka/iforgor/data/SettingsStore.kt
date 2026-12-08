@@ -11,10 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * Global alarm settings backed by SharedPreferences. Values are clamped on
  * read so a corrupted or out-of-range preference cannot break scheduling.
  */
-class SettingsStore(context: Context) {
-
-    private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+class SettingsStore(
+    context: Context,
+) {
+    private val prefs =
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AlarmSettings> = _settings.asStateFlow()
@@ -30,18 +32,29 @@ class SettingsStore(context: Context) {
         _settings.value = value
     }
 
-    private fun read(): AlarmSettings = AlarmSettings(
-        graceMinutes = prefs.getInt(KEY_GRACE, 60)
-            .coerceIn(AlarmSettings.GRACE_MINUTES),
-        ringTimeoutSeconds = prefs.getInt(KEY_RING_TIMEOUT, 900)
-            .coerceIn(AlarmSettings.RING_TIMEOUT_SECONDS),
-        defaultSnoozeMinutes = prefs.getInt(KEY_SNOOZE, 10)
-            .coerceIn(AlarmSettings.DEFAULT_SNOOZE_MINUTES),
-        autoSnoozeBaseMinutes = prefs.getInt(KEY_AUTO_BASE, 10)
-            .coerceIn(AlarmSettings.AUTO_SNOOZE_BASE_MINUTES),
-        autoSnoozeMax = prefs.getInt(KEY_AUTO_MAX, 4)
-            .coerceIn(AlarmSettings.AUTO_SNOOZE_MAX),
-    )
+    private fun read(): AlarmSettings =
+        AlarmSettings(
+            graceMinutes =
+                prefs
+                    .getInt(KEY_GRACE, 60)
+                    .coerceIn(AlarmSettings.GRACE_MINUTES),
+            ringTimeoutSeconds =
+                prefs
+                    .getInt(KEY_RING_TIMEOUT, 900)
+                    .coerceIn(AlarmSettings.RING_TIMEOUT_SECONDS),
+            defaultSnoozeMinutes =
+                prefs
+                    .getInt(KEY_SNOOZE, 10)
+                    .coerceIn(AlarmSettings.DEFAULT_SNOOZE_MINUTES),
+            autoSnoozeBaseMinutes =
+                prefs
+                    .getInt(KEY_AUTO_BASE, 10)
+                    .coerceIn(AlarmSettings.AUTO_SNOOZE_BASE_MINUTES),
+            autoSnoozeMax =
+                prefs
+                    .getInt(KEY_AUTO_MAX, 4)
+                    .coerceIn(AlarmSettings.AUTO_SNOOZE_MAX),
+        )
 
     companion object {
         private const val PREFS_NAME = "alarm_settings"

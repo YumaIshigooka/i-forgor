@@ -18,9 +18,9 @@ deliberately deviates:
 The original reason was build simplicity (no KSP version coupling). The cost is
 real: no compile-time query checking and no schema export. If the data model
 grows beyond a handful of tables, migrating to Room is the sane move. The
-`P1–P26` tests are the safety net until then.
+`P1–P31` tests are the safety net until then.
 
-## Schema (v1)
+## Schema (v2)
 
 ```
 pills(id, name, strength, notes, color_argb, stock_count, units_per_dose,
@@ -51,6 +51,7 @@ Key decisions:
 - `idx_doses_local_date` — history range queries.
 - `idx_doses_pill_date` — per-pill history.
 - `idx_doses_status_scheduled` — pending-dose scan and ordering.
+- `idx_doses_scheduled` — full history ordering and boot scans.
 
 ## Transactions and WAL
 
@@ -79,12 +80,24 @@ transitions. `snooze` also returns false once the dose is no longer `PENDING`.
 This prevents a stale snooze or a duplicated notification action from
 rewriting history.
 
+## Snapshot resilience and retention
+
+`readAll` skips a corrupt pill/rule/dose row instead of throwing from inside the
+repository lock; `Snapshot.corruptRows` records how many were skipped (P28).
+`ensureDoses` materializes a boot batch with one snapshot refresh (P29).
+
+v2 still keeps the full dose history and reloads the whole snapshot after a
+write. That is deliberate for now, but it is a performance debt: the
+`scheduled_at` index supports the sort, and a targeted refresh/retention
+window is the next persistence change before history grows.
+
 ## Migrations
 
-Schema v1 is the first version. `onUpgrade` **fails loudly** instead of dropping
-tables: a destructive fallback would silently erase dose history. Before
-shipping v2, add explicit `Migrator` steps and a test that opens a real v1
-database and upgrades it. Do not replace this with a "drop and recreate".
+v2 adds `idx_doses_scheduled`; the v1 → v2 upgrade only creates that index, and
+`P27` opens a v1-versioned database file and upgrades it. The fixture is minimal (the index only needs `doses`), so it proves the migration path, not full-schema equality. Unknown upgrade paths still
+fail loudly (P10) instead of dropping tables: a destructive fallback would
+silently erase dose history. Future table/column changes need explicit steps and
+the same real-v1 test pattern; do not replace this with a "drop and recreate".
 
 ## Backups
 
@@ -109,7 +122,7 @@ schema migration.
 ## Testing
 
 - Robolectric + in-memory SQLite (`Db(context, name = null)`), SDK 26.
-- `P1–P26` cover round-trips, uniqueness, snooze fields, transactional
+- `P1–P31` cover round-trips, uniqueness, snooze fields, transactional
   rollback, schema version, rule edits, pill deletion, settings, and the
   fail-loudly upgrade.
 - Tests run in CI; no emulator is required for the data layer.

@@ -81,7 +81,7 @@ Use this when writing tests for a new function:
 - [ ] Each new or changed public function has at least one failure/boundary test.
 - [ ] Unit and persistence tests pass in CI; device checks are run separately.
 - [ ] Device-only behaviour is labelled as such, not claimed as unit coverage.
-- [ ] `./gradlew lintDebug testDebugUnitTest assembleDebug` passes.
+- [ ] `./gradlew spotlessCheck lintDebug testDebugUnitTest assembleDebug assembleRelease` passes.
 
 ## References
 

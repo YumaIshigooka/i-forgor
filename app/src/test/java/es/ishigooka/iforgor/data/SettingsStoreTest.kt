@@ -13,7 +13,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class SettingsStoreTest {
-
     @Test
     fun `P9 settings round-trip and survive a new instance`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -21,13 +20,14 @@ class SettingsStoreTest {
         val store = SettingsStore(context)
         assertEquals(AlarmSettings(), store.settings.value)
 
-        val custom = AlarmSettings(
-            graceMinutes = 30,
-            ringTimeoutSeconds = 600,
-            defaultSnoozeMinutes = 15,
-            autoSnoozeBaseMinutes = 10,
-            autoSnoozeMax = 3,
-        )
+        val custom =
+            AlarmSettings(
+                graceMinutes = 30,
+                ringTimeoutSeconds = 600,
+                defaultSnoozeMinutes = 15,
+                autoSnoozeBaseMinutes = 10,
+                autoSnoozeMax = 3,
+            )
         store.update(custom)
         assertEquals(custom, store.settings.value)
 
@@ -40,7 +40,8 @@ class SettingsStoreTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteSharedPreferences("alarm_settings")
         try {
-            context.getSharedPreferences("alarm_settings", Context.MODE_PRIVATE)
+            context
+                .getSharedPreferences("alarm_settings", Context.MODE_PRIVATE)
                 .edit()
                 .putInt("grace_minutes", 999)
                 .putInt("ring_timeout_seconds", 7200)

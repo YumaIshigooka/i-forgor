@@ -15,7 +15,6 @@ class Db(
     context: Context,
     name: String? = DB_NAME,
 ) : SQLiteOpenHelper(context, name, null, VERSION) {
-
     init {
         // Recommended by the SQLite performance guide; applies before the DB opens.
         setWriteAheadLoggingEnabled(true)
@@ -33,18 +32,27 @@ class Db(
         db.execSQL(CREATE_DOSES_DATE_INDEX)
         db.execSQL(CREATE_DOSES_PILL_INDEX)
         db.execSQL(CREATE_DOSES_STATUS_INDEX)
+        db.execSQL(CREATE_DOSES_SCHEDULED_INDEX)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v1 is the first schema, so there is nothing to migrate yet. Failing
-        // loudly is deliberate: a destructive fallback would silently delete
-        // the user's dose history. Add real migrations before the next version.
-        error("No migration from schema v$oldVersion to v$newVersion")
+    override fun onUpgrade(
+        db: SQLiteDatabase,
+        oldVersion: Int,
+        newVersion: Int,
+    ) {
+        var version = oldVersion
+        if (version < 2) {
+            db.execSQL(CREATE_DOSES_SCHEDULED_INDEX)
+            version = 2
+        }
+        check(version == newVersion) {
+            "No migration from schema v$oldVersion to v$newVersion"
+        }
     }
 
     companion object {
         const val DB_NAME = "iforgor.db"
-        const val VERSION = 1
+        const val VERSION = 2
 
         private const val CREATE_PILLS = """
             CREATE TABLE pills (
@@ -114,5 +122,8 @@ class Db(
 
         private const val CREATE_DOSES_STATUS_INDEX =
             "CREATE INDEX idx_doses_status_scheduled ON doses(status, scheduled_at)"
+
+        private const val CREATE_DOSES_SCHEDULED_INDEX =
+            "CREATE INDEX idx_doses_scheduled ON doses(scheduled_at)"
     }
 }

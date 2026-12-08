@@ -17,12 +17,13 @@ import java.time.ZonedDateTime
  * therefore moves the alarm the way a human expects ("08:00 wherever I am").
  */
 object Schedule {
-
     /** Enough days to cover a full week plus the current day. */
     private const val SEARCH_DAYS = 8
 
-    fun effectiveTime(rule: AlarmRule, day: DayOfWeek): LocalTime =
-        rule.overrides[day] ?: rule.defaultTime
+    fun effectiveTime(
+        rule: AlarmRule,
+        day: DayOfWeek,
+    ): LocalTime = rule.overrides[day] ?: rule.defaultTime
 
     /**
      * The instant this rule fires on [date], or null if the rule is disabled
@@ -33,7 +34,11 @@ object Schedule {
      * clocks jump. An ambiguous time (fall-back overlap) resolves to the
      * earlier offset, so the alarm fires once, not twice.
      */
-    fun occurrenceOn(rule: AlarmRule, date: LocalDate, zone: ZoneId): Instant? {
+    fun occurrenceOn(
+        rule: AlarmRule,
+        date: LocalDate,
+        zone: ZoneId,
+    ): Instant? {
         if (!rule.enabled) return null
         if (rule.startDate != null && date.isBefore(rule.startDate)) return null
         if (rule.endDate != null && date.isAfter(rule.endDate)) return null
@@ -41,7 +46,11 @@ object Schedule {
     }
 
     /** First occurrence strictly after [after], or null if the rule has ended. */
-    fun nextOccurrence(rule: AlarmRule, after: Instant, zone: ZoneId): Instant? {
+    fun nextOccurrence(
+        rule: AlarmRule,
+        after: Instant,
+        zone: ZoneId,
+    ): Instant? {
         if (!rule.enabled) return null
         var date = after.atZone(zone).toLocalDate()
         if (rule.startDate != null && date.isBefore(rule.startDate)) date = rule.startDate
@@ -62,7 +71,11 @@ object Schedule {
      * the window returns null even if it exists (for example, a course that
      * ended more than a week ago).
      */
-    fun previousOccurrence(rule: AlarmRule, before: Instant, zone: ZoneId): Instant? {
+    fun previousOccurrence(
+        rule: AlarmRule,
+        before: Instant,
+        zone: ZoneId,
+    ): Instant? {
         if (!rule.enabled) return null
         var date = before.atZone(zone).toLocalDate()
         repeat(SEARCH_DAYS) {

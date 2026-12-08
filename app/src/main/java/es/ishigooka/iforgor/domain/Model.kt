@@ -26,6 +26,12 @@ data class Pill(
     val ringStyle: RingStyle? = null,
     val active: Boolean = true,
 ) {
+    init {
+        require(name.isNotBlank()) { "pill name must not be blank" }
+        require(unitsPerDose > 0) { "unitsPerDose must be > 0" }
+        require(stockCount == null || stockCount >= 0) { "stockCount must be >= 0" }
+    }
+
     companion object {
         const val DEFAULT_COLOR: Int = 0xFF6750A4.toInt()
     }
@@ -60,7 +66,8 @@ data class AlarmRule(
  * A single expected dose occurrence and what the user did about it.
  *
  * [snoozedUntil] is set only while the dose is PENDING. [autoSnoozeCount] is
- * policy-enforced (0..4); persistence stores whatever the policy writes.
+ * policy-enforced (default cap 4, configurable up to 10); persistence stores
+ * whatever the policy writes.
  */
 data class Dose(
     val id: Long = 0L,
@@ -73,4 +80,15 @@ data class Dose(
     val snoozedUntil: Instant? = null,
     val autoSnoozeCount: Int = 0,
     val snoozeCount: Int = 0,
-)
+) {
+    init {
+        require(autoSnoozeCount >= 0) { "autoSnoozeCount must be >= 0" }
+        require(snoozeCount >= 0) { "snoozeCount must be >= 0" }
+        require(actedAt == null || status != DoseStatus.PENDING) {
+            "a PENDING dose cannot have actedAt"
+        }
+        require(snoozedUntil == null || status == DoseStatus.PENDING) {
+            "only a PENDING dose can be snoozed"
+        }
+    }
+}

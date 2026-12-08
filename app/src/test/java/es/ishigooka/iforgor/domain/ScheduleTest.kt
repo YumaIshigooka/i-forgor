@@ -17,7 +17,6 @@ import java.time.ZoneId
  * gap falls at 02:00-03:00 — right where a nightly medication might sit.
  */
 class ScheduleTest {
-
     private val zone: ZoneId = ZoneId.of("Europe/Madrid")
 
     private fun rule(
@@ -96,9 +95,10 @@ class ScheduleTest {
     fun `a local time inside the spring-forward gap moves to the first valid instant`() {
         // 2026-03-29: 02:00 CET jumps to 03:00 CEST, so 02:30 does not exist.
         val nightly = rule(time = "02:30")
-        val occurrence = requireNotNull(
-            Schedule.occurrenceOn(nightly, LocalDate.of(2026, 3, 29), zone),
-        )
+        val occurrence =
+            requireNotNull(
+                Schedule.occurrenceOn(nightly, LocalDate.of(2026, 3, 29), zone),
+            )
         assertEquals(at("2026-03-29T01:30:00Z"), occurrence)
         // ...and it is 03:30 local, not 02:30.
         assertEquals(LocalTime.parse("03:30"), occurrence.atZone(zone).toLocalTime())
@@ -107,9 +107,10 @@ class ScheduleTest {
     @Test
     fun `a local time inside the fall-back overlap fires once, on the earlier offset`() {
         // 2026-10-25: 03:00 CEST falls back to 02:00 CET, so 02:30 happens twice.
-        val occurrence = requireNotNull(
-            Schedule.occurrenceOn(rule(time = "02:30"), LocalDate.of(2026, 10, 25), zone),
-        )
+        val occurrence =
+            requireNotNull(
+                Schedule.occurrenceOn(rule(time = "02:30"), LocalDate.of(2026, 10, 25), zone),
+            )
         assertEquals(at("2026-10-25T00:30:00Z"), occurrence)
     }
 
@@ -158,10 +159,11 @@ class ScheduleTest {
 
     @Test
     fun `a single-day course fires once`() {
-        val course = rule(
-            startDate = LocalDate.of(2026, 12, 7),
-            endDate = LocalDate.of(2026, 12, 7),
-        )
+        val course =
+            rule(
+                startDate = LocalDate.of(2026, 12, 7),
+                endDate = LocalDate.of(2026, 12, 7),
+            )
         assertEquals(
             at("2026-12-07T07:00:00Z"),
             Schedule.nextOccurrence(course, at("2026-12-07T06:30:00Z"), zone),
@@ -171,24 +173,26 @@ class ScheduleTest {
 
     @Test
     fun `an inverted start and end date never fires`() {
-        val broken = rule(
-            startDate = LocalDate.of(2026, 12, 10),
-            endDate = LocalDate.of(2026, 12, 9),
-        )
+        val broken =
+            rule(
+                startDate = LocalDate.of(2026, 12, 10),
+                endDate = LocalDate.of(2026, 12, 9),
+            )
         assertNull(Schedule.nextOccurrence(broken, at("2026-12-01T00:00:00Z"), zone))
     }
 
     @Test
     fun `all seven overrides replace the default`() {
-        val overrides = mapOf(
-            DayOfWeek.MONDAY to "09:00",
-            DayOfWeek.TUESDAY to "09:10",
-            DayOfWeek.WEDNESDAY to "09:20",
-            DayOfWeek.THURSDAY to "09:30",
-            DayOfWeek.FRIDAY to "09:40",
-            DayOfWeek.SATURDAY to "09:50",
-            DayOfWeek.SUNDAY to "10:00",
-        )
+        val overrides =
+            mapOf(
+                DayOfWeek.MONDAY to "09:00",
+                DayOfWeek.TUESDAY to "09:10",
+                DayOfWeek.WEDNESDAY to "09:20",
+                DayOfWeek.THURSDAY to "09:30",
+                DayOfWeek.FRIDAY to "09:40",
+                DayOfWeek.SATURDAY to "09:50",
+                DayOfWeek.SUNDAY to "10:00",
+            )
         val r = rule(time = "08:00", overrides = overrides)
 
         overrides.forEach { (day, time) ->
@@ -267,7 +271,6 @@ class ScheduleTest {
         assertNull(Schedule.previousOccurrence(course, at("2026-12-07T00:00:00Z"), zone))
     }
 
-
     @Test
     fun `previous occurrence only looks back eight days`() {
         val course = rule(endDate = LocalDate.of(2026, 12, 7))
@@ -296,10 +299,11 @@ class ScheduleTest {
 
     @Test
     fun `a leap day works as a course window`() {
-        val course = rule(
-            startDate = LocalDate.of(2028, 2, 29),
-            endDate = LocalDate.of(2028, 2, 29),
-        )
+        val course =
+            rule(
+                startDate = LocalDate.of(2028, 2, 29),
+                endDate = LocalDate.of(2028, 2, 29),
+            )
         assertEquals(
             at("2028-02-29T07:00:00Z"),
             Schedule.nextOccurrence(course, at("2028-02-28T07:00:00Z"), zone),
