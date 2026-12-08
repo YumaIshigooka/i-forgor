@@ -26,6 +26,12 @@ data class Pill(
     val ringStyle: RingStyle? = null,
     val active: Boolean = true,
 ) {
+    init {
+        require(name.isNotBlank()) { "pill name must not be blank" }
+        require(unitsPerDose > 0) { "unitsPerDose must be > 0" }
+        require(stockCount == null || stockCount >= 0) { "stockCount must be >= 0" }
+    }
+
     companion object {
         const val DEFAULT_COLOR: Int = 0xFF6750A4.toInt()
     }
@@ -73,4 +79,15 @@ data class Dose(
     val snoozedUntil: Instant? = null,
     val autoSnoozeCount: Int = 0,
     val snoozeCount: Int = 0,
-)
+) {
+    init {
+        require(autoSnoozeCount >= 0) { "autoSnoozeCount must be >= 0" }
+        require(snoozeCount >= 0) { "snoozeCount must be >= 0" }
+        require(actedAt == null || status != DoseStatus.PENDING) {
+            "a PENDING dose cannot have actedAt"
+        }
+        require(snoozedUntil == null || status == DoseStatus.PENDING) {
+            "only a PENDING dose can be snoozed"
+        }
+    }
+}

@@ -178,7 +178,7 @@ class PillsRepositoryTest {
                 )
             val missing = AlarmRule(id = 999_999L, defaultTime = LocalTime.of(10, 0))
 
-            assertThrows(IllegalArgumentException::class.java) {
+            assertThrows(NoSuchElementException::class.java) {
                 runBlocking { repo.savePill(pill(), listOf(valid, missing)) }
             }
             repo.refresh()

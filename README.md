@@ -1,1 +1,61 @@
-# i-forgor
+# I Forgor
+
+A small, offline, no-ads pill reminder for Android.
+
+## Status
+
+**Pre-alpha.** The foundation is implemented and tested:
+
+- domain model and a DST-safe schedule engine,
+- SQLite persistence with a rule/dose state machine,
+- pure alarm/snooze/missed decisions (`AlarmPolicy`),
+- a contract and test matrix in [`docs/alarm-policy.md`](docs/alarm-policy.md).
+
+Not built yet: `AlarmManager`/boot/ring/notification wiring, the UI, and the
+widget. The app currently opens to a placeholder screen.
+
+## Principles
+
+- **Offline by default.** No `INTERNET` permission, no analytics, no network SDKs.
+- **Your data stays on the phone.** Cloud backup and device-to-device transfer
+  are opted out; export/import is a planned explicit feature.
+- **No ads.**
+- **No background polling.** Alarms are exact, one per rule; nothing runs when
+  the device is idle.
+- **Small dependency surface.** Hand-written SQLite instead of Room; see
+  [`docs/persistence.md`](docs/persistence.md) for the trade-off.
+
+## Build
+
+Requirements:
+
+- JDK 25
+- Android SDK 37.1 / build-tools 37.0.0
+
+```bash
+./gradlew spotlessCheck lintDebug testDebugUnitTest assembleDebug
+./gradlew assembleRelease   # unsigned; signing is not configured yet
+```
+
+The release APK is written to `app/build/outputs/apk/release/`. CI also builds
+it and uploads the unsigned artifact.
+
+## Architecture
+
+| Layer | Responsibility |
+|---|---|
+| `domain/` | pure models, schedule math, alarm policy; no Android, no clock |
+| `data/` | SQLite schema and repository; transactions, state machine, snapshot |
+| `ui/` | Compose theme; screens are not wired yet |
+| `docs/` | the alarm contract, persistence decisions and testing standard |
+
+## Documentation
+
+- [Alarm and snooze policy](docs/alarm-policy.md) — R1–R10, state machine, A–H cases.
+- [Persistence](docs/persistence.md) — schema, migrations, backups, retention debt.
+- [Testing standard](docs/testing.md) — what a PR is expected to cover.
+
+## License
+
+No license has been chosen yet. The repository is private and pre-alpha; a
+license will be added before any distribution.

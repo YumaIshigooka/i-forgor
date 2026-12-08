@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">I Forgor</string>
+    <string name="app_status">Pre-alpha: alarms are not wired yet</string>
 </resources>

@@ -22,3 +22,8 @@ local.properties
 
 # Third-party reference skills, pulled locally — not ours, never pushed
 .skills/
+
+# IDE state is local; only shared code styles stay tracked.
+.idea/*
+!.idea/codeStyles/
+!.idea/codeStyles/**

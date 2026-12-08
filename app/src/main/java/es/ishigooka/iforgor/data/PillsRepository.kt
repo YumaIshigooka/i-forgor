@@ -104,8 +104,12 @@ class PillsRepository(
                             "rule ${rule.id} is labelled for pill ${rule.pillId}, not $id"
                         }
                         if (rule.id != 0L) {
-                            require(ruleOwner(db, rule.id) == id) {
-                                "rule ${rule.id} is not owned by pill $id"
+                            val owner = ruleOwner(db, rule.id)
+                            if (owner == null) {
+                                throw NoSuchElementException("alarm rule ${rule.id} not found")
+                            }
+                            require(owner == id) {
+                                "rule ${rule.id} is owned by pill $owner, not $id"
                             }
                         }
                     }
@@ -559,7 +563,7 @@ class PillsRepository(
             db.insertOrThrow("pills", null, values)
         } else {
             val updated = db.update("pills", values, "id = ?", arrayOf(pill.id.toString()))
-            require(updated == 1) { "pill ${pill.id} not found" }
+            check(updated == 1) { "pill ${pill.id} not found" }
             pill.id
         }
     }
@@ -581,7 +585,7 @@ class PillsRepository(
             db.insertOrThrow("alarm_rules", null, values)
         } else {
             val updated = db.update("alarm_rules", values, "id = ?", arrayOf(rule.id.toString()))
-            require(updated == 1) { "alarm rule ${rule.id} not found" }
+            check(updated == 1) { "alarm rule ${rule.id} not found" }
             rule.id
         }
     }
