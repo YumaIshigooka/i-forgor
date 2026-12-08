@@ -285,7 +285,7 @@ object AlarmPolicy {
     /**
      * Validates a notification/ring-screen action (D3–D5).
      *
-     * `MISSED` may still be taken or skipped late; `TAKEN`/`SKIPPED` are
+     * `PENDING` and `MISSED` may be taken or skipped; `TAKEN`/`SKIPPED` are
      * terminal. Dismissing a missed notification is a no-op and never
      * re-posts it.
      */
