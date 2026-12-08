@@ -27,6 +27,13 @@ data class Snapshot(
     val pills: List<Pill> = emptyList(),
     val rules: List<AlarmRule> = emptyList(),
     val doses: List<Dose> = emptyList(),
+    val corruptRows: Int = 0,
+)
+
+/** One rule occurrence to materialize in a batch. */
+data class EnsureDoseRequest(
+    val rule: AlarmRule,
+    val scheduledAt: Instant,
 )
 
 /**
@@ -163,19 +170,32 @@ class PillsRepository(
         rule: AlarmRule,
         scheduledAt: Instant,
         zone: ZoneId,
-    ): Dose? =
+    ): Dose? = ensureDoses(listOf(EnsureDoseRequest(rule, scheduledAt)), zone).single()
+
+    /**
+     * Materializes several occurrences and refreshes the snapshot once instead
+     * of once per dose. The boot pipeline should use this form.
+     */
+    suspend fun ensureDoses(
+        requests: List<EnsureDoseRequest>,
+        zone: ZoneId,
+    ): List<Dose?> =
         locked {
+            if (requests.isEmpty()) return@locked emptyList()
             val db = helper.writableDatabase
-            val date = scheduledAt.atZone(zone).toLocalDate()
-            val dose =
-                if (!ruleExists(db, rule.id)) {
-                    null
-                } else {
-                    queryDose(db, rule.id, date)
-                        ?: insertDose(db, rule, scheduledAt, date)
+            val doses =
+                requests.map { request ->
+                    val rule = request.rule
+                    val date = request.scheduledAt.atZone(zone).toLocalDate()
+                    if (!ruleExists(db, rule.id)) {
+                        null
+                    } else {
+                        queryDose(db, rule.id, date)
+                            ?: insertDose(db, rule, request.scheduledAt, date)
+                    }
                 }
-            if (dose != null) reloadLocked()
-            dose
+            reloadLocked()
+            doses
         }
 
     /**
@@ -358,25 +378,35 @@ class PillsRepository(
     private fun readAll(): Snapshot {
         val db = helper.writableDatabase
         return db.transaction(exclusive = false) {
+            var corrupt = 0
             val overrides = readOverrides(db)
             val pills =
                 db
                     .rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
-                    .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toPill()) } }
+                    .use { cursor ->
+                        buildList {
+                            while (cursor.moveToNext()) {
+                                runCatching { add(cursor.toPill()) }
+                                    .onFailure { corrupt++ }
+                            }
+                        }
+                    }
             val rules =
                 db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { cursor ->
                     buildList {
                         while (cursor.moveToNext()) {
-                            val id = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                            add(cursor.toAlarmRule(overrides[id].orEmpty()))
+                            runCatching {
+                                val id = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                                add(cursor.toAlarmRule(overrides[id].orEmpty()))
+                            }.onFailure { corrupt++ }
                         }
                     }
                 }
             val doses =
                 db
                     .rawQuery("SELECT * FROM doses ORDER BY scheduled_at DESC", null)
-                    .use { cursor -> cursor.readDoses() }
-            Snapshot(pills = pills, rules = rules, doses = doses)
+                    .use { cursor -> cursor.readDoses { corrupt++ } }
+            Snapshot(pills = pills, rules = rules, doses = doses, corruptRows = corrupt)
         }
     }
 
@@ -478,9 +508,11 @@ class PillsRepository(
     private fun Cursor.readOverrides(): Map<Long, Map<DayOfWeek, LocalTime>> {
         val result = mutableMapOf<Long, MutableMap<DayOfWeek, LocalTime>>()
         while (moveToNext()) {
-            val ruleId = getLong(0)
-            val day = DayOfWeek.of(getInt(1))
-            result.getOrPut(ruleId) { mutableMapOf() }[day] = fromMinutes(getInt(2))
+            runCatching {
+                val ruleId = getLong(0)
+                val day = DayOfWeek.of(getInt(1))
+                result.getOrPut(ruleId) { mutableMapOf() }[day] = fromMinutes(getInt(2))
+            }
         }
         return result
     }
@@ -584,7 +616,11 @@ class PillsRepository(
             stockCount = getIntOrNull("stock_count"),
             unitsPerDose = getInt(getColumnIndexOrThrow("units_per_dose")),
             soundPath = getStringOrNull("sound_path"),
-            ringStyle = getStringOrNull("ring_style")?.let(RingStyle::valueOf),
+            ringStyle =
+                getStringOrNull("ring_style")?.let { raw ->
+                    RingStyle.entries.firstOrNull { it.name == raw }
+                        ?: error("Unknown ring style: $raw")
+                },
             active = getInt(getColumnIndexOrThrow("active")) != 0,
         )
 
@@ -606,14 +642,23 @@ class PillsRepository(
             pillId = getLong(getColumnIndexOrThrow("pill_id")),
             localDate = LocalDate.parse(getString(getColumnIndexOrThrow("local_date"))),
             scheduledAt = Instant.ofEpochMilli(getLong(getColumnIndexOrThrow("scheduled_at"))),
-            status = DoseStatus.valueOf(getString(getColumnIndexOrThrow("status"))),
+            status =
+                getString(getColumnIndexOrThrow("status")).let { raw ->
+                    DoseStatus.entries.firstOrNull { it.name == raw }
+                        ?: error("Unknown dose status: $raw")
+                },
             actedAt = getLongOrNull("acted_at")?.let(Instant::ofEpochMilli),
             snoozedUntil = getLongOrNull("snoozed_until")?.let(Instant::ofEpochMilli),
             autoSnoozeCount = getInt(getColumnIndexOrThrow("auto_snooze_count")),
             snoozeCount = getInt(getColumnIndexOrThrow("snooze_count")),
         )
 
-    private fun Cursor.readDoses(): List<Dose> = buildList { while (moveToNext()) add(toDose()) }
+    private fun Cursor.readDoses(onCorrupt: () -> Unit = {}): List<Dose> =
+        buildList {
+            while (moveToNext()) {
+                runCatching { add(toDose()) }.onFailure { onCorrupt() }
+            }
+        }
 
     private fun Cursor.getStringOrNull(column: String): String? {
         val index = getColumnIndexOrThrow(column)
