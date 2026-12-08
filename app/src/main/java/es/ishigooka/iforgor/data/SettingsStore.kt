@@ -31,11 +31,16 @@ class SettingsStore(context: Context) {
     }
 
     private fun read(): AlarmSettings = AlarmSettings(
-        graceMinutes = prefs.getInt(KEY_GRACE, 60).coerceIn(0, 240),
-        ringTimeoutSeconds = prefs.getInt(KEY_RING_TIMEOUT, 900).coerceIn(60, 1800),
-        defaultSnoozeMinutes = prefs.getInt(KEY_SNOOZE, 10).coerceIn(1, 60),
-        autoSnoozeBaseMinutes = prefs.getInt(KEY_AUTO_BASE, 10).coerceIn(1, 60),
-        autoSnoozeMax = prefs.getInt(KEY_AUTO_MAX, 4).coerceIn(0, 10),
+        graceMinutes = prefs.getInt(KEY_GRACE, 60)
+            .coerceIn(AlarmSettings.GRACE_MINUTES),
+        ringTimeoutSeconds = prefs.getInt(KEY_RING_TIMEOUT, 900)
+            .coerceIn(AlarmSettings.RING_TIMEOUT_SECONDS),
+        defaultSnoozeMinutes = prefs.getInt(KEY_SNOOZE, 10)
+            .coerceIn(AlarmSettings.DEFAULT_SNOOZE_MINUTES),
+        autoSnoozeBaseMinutes = prefs.getInt(KEY_AUTO_BASE, 10)
+            .coerceIn(AlarmSettings.AUTO_SNOOZE_BASE_MINUTES),
+        autoSnoozeMax = prefs.getInt(KEY_AUTO_MAX, 4)
+            .coerceIn(AlarmSettings.AUTO_SNOOZE_MAX),
     )
 
     companion object {

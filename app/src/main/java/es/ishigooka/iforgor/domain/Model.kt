@@ -45,7 +45,16 @@ data class AlarmRule(
     val enabled: Boolean = true,
     val startDate: LocalDate? = null,
     val endDate: LocalDate? = null,
-)
+) {
+    init {
+        require(defaultTime.second == 0 && defaultTime.nano == 0) {
+            "defaultTime must be minute precision"
+        }
+        require(overrides.values.all { it.second == 0 && it.nano == 0 }) {
+            "override times must be minute precision"
+        }
+    }
+}
 
 /**
  * A single expected dose occurrence and what the user did about it.

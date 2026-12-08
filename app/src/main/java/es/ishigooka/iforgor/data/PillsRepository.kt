@@ -75,6 +75,28 @@ class PillsRepository(private val helper: Db) {
         val db = helper.writableDatabase
         val pillId = db.transaction {
             val id = upsertPill(db, pill)
+            val duplicateIds = rules
+                .map { it.id }
+                .filter { it != 0L }
+                .groupingBy { it }
+                .eachCount()
+                .filterValues { it > 1 }
+                .keys
+            require(duplicateIds.isEmpty()) {
+                "duplicate rule ids: $duplicateIds"
+            }
+
+            for (rule in rules) {
+                require(rule.pillId == 0L || rule.pillId == id) {
+                    "rule ${rule.id} is labelled for pill ${rule.pillId}, not $id"
+                }
+                if (rule.id != 0L) {
+                    require(ruleOwner(db, rule.id) == id) {
+                        "rule ${rule.id} is not owned by pill $id"
+                    }
+                }
+            }
+
             val existing = readRulesForPill(db, id)
             val incomingIds = rules.map { it.id }.filter { it != 0L }.toSet()
 
@@ -311,6 +333,12 @@ class PillsRepository(private val helper: Db) {
             Snapshot(pills = pills, rules = rules, doses = doses)
         }
     }
+
+    private fun ruleOwner(db: SQLiteDatabase, ruleId: Long): Long? =
+        db.rawQuery(
+            "SELECT pill_id FROM alarm_rules WHERE id = ?",
+            arrayOf(ruleId.toString()),
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
 
     private fun ruleExists(db: SQLiteDatabase, ruleId: Long): Boolean =
         db.rawQuery(

@@ -369,9 +369,10 @@ runtime owner. Tests are named after the ID.
 | PR | Scope | Must cover |
 |---|---|---|
 | Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10 |
-| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P22 |
-| Persistence: settings | typed alarm settings | P9 |
+| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P24 |
+| Persistence: settings | typed alarm settings | P9, P25 |
 | `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
+| Domain invariants | minute precision and model guards | P26 |
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
@@ -401,6 +402,10 @@ Persistence-specific cases:
 | P20 | auto snooze is compare-and-set on the observed count |
 | P21 | rescheduling preserves status, snooze and counts |
 | P22 | an `AutoSnooze` decision feeds the repository compare-and-set |
+| P23 | a rule cannot be reassigned from another pill |
+| P24 | duplicate rule ids are rejected |
+| P25 | settings bounds are shared and corrupted values clamp |
+| P26 | rule times must be minute precision |
 
 ## 9. Definition of done for an alarm PR
 
