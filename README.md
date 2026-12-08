@@ -11,8 +11,8 @@ A small, offline, no-ads pill reminder for Android.
 - pure alarm/snooze/missed decisions (`AlarmPolicy`),
 - a contract and test matrix in [`docs/alarm-policy.md`](docs/alarm-policy.md).
 
-Not built yet: `AlarmManager`/boot/ring/notification wiring, the UI, and the
-widget. The app currently opens to a placeholder screen.
+AlarmManager/boot/ring/notification wiring exists; the UI, settings screen and
+widget are next. The app currently opens to a placeholder screen.
 
 ## Principles
 

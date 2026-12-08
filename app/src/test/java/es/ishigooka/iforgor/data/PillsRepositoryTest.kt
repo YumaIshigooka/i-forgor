@@ -643,4 +643,25 @@ class PillsRepositoryTest {
             assertEquals(2, doses.filterNotNull().size)
             assertEquals(2, repo.snapshot.value.doses.size)
         }
+
+    @Test
+    fun `P31 deletePendingDose removes only pending rows`() =
+        runBlocking {
+            val (_, rule) = savePillWithRule()
+            val pending = requireNotNull(repo.ensureDose(rule, at, zone))
+            val taken = requireNotNull(repo.ensureDose(rule, at.plusSeconds(86_400), zone))
+            repo.markTaken(taken.id, at.plusSeconds(90_000))
+
+            assertTrue(repo.deletePendingDose(pending.id))
+            assertFalse(repo.deletePendingDose(taken.id))
+            repo.refresh()
+
+            assertEquals(1, repo.snapshot.value.doses.size)
+            assertEquals(
+                taken.id,
+                repo.snapshot.value.doses
+                    .single()
+                    .id,
+            )
+        }
 }

@@ -356,6 +356,10 @@ runtime owner. Tests are named after the ID.
 
 ### H — Android wiring (not pure)
 
+The foundation lives in `app/src/main/java/es/ishigooka/iforgor/alarm/`.
+Device/instrumentation verification is still pending; do not read the H rows as
+unit-tested.
+
 | ID | Given / when | Then |
 |---|---|---|
 | H1 | notification action | same decision as ring screen |
@@ -369,7 +373,7 @@ runtime owner. Tests are named after the ID.
 | PR | Scope | Must cover |
 |---|---|---|
 | Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10, P27 |
-| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P24, P28, P29 |
+| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P24, P28, P29, P31 |
 | Persistence: settings | typed alarm settings | P9, P25 |
 | `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
 | Domain invariants | minute precision and model guards | P26, P30 |
@@ -410,6 +414,7 @@ Persistence-specific cases:
 | P28 | corrupt rows are skipped and counted |
 | P29 | `ensureDoses` materializes a batch in one pass |
 | P30 | pill and dose invariants |
+| P31 | `deletePendingDose` removes only pending rows |
 
 ## 9. Definition of done for an alarm PR
 

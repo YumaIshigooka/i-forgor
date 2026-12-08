@@ -1,4 +1,19 @@
 <resources>
     <string name="app_name">I Forgor</string>
-    <string name="app_status">Pre-alpha: alarms are not wired yet</string>
+    <string name="app_status">Pre-alpha: the alarm runtime is wired; the UI is next</string>
+
+    <string name="notification_channel_ring">Alarms</string>
+    <string name="notification_channel_missed">Missed doses</string>
+    <string name="notification_ring_title">Time to take your medicine</string>
+    <string name="notification_foreground_title">Alarm ringing</string>
+    <string name="notification_foreground_text">Tap to open I Forgor</string>
+    <string name="notification_taken">Taken</string>
+    <string name="notification_snooze">Snooze %1$d min</string>
+    <string name="notification_skip">Skip</string>
+    <string name="notification_missed_title">Missed dose</string>
+    <string name="notification_missed_text">%1$s was not taken</string>
+    <plurals name="notification_missed_many">
+        <item quantity="one">%1$d dose was missed</item>
+        <item quantity="other">%1$d doses were missed</item>
+    </plurals>
 </resources>
