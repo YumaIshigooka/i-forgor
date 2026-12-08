@@ -1,7 +1,7 @@
 # Alarm & snooze policy
 
 **Status:** Accepted · applies to every alarm-related PR
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-08
 
 This is the contract for how a scheduled dose becomes a ring, a snooze, a
 notification, or history. The logic will be implemented as pure Kotlin
@@ -129,6 +129,8 @@ scheduled time.
 - At 4 attempts the sequence ends; the 5th timeout converts to a notification.
 - After the cap the dose never rings again.
 - Manual snoozes do not consume automatic attempts.
+- A timeout that arrives while `snoozedUntil` is still in the future is ignored
+  (a duplicate timeout); it must not double-snooze.
 
 **Why 15 min?** Platform alarm defaults for continuous ringing cluster at
 5–15 min (Pixel Clock silences after 10 by default; iOS totals ~15 min in short
@@ -152,8 +154,10 @@ On boot, app update, time set, or timezone change:
 
 1. Read all non-terminal doses and all enabled rules.
 2. For each rule, `Schedule.previousOccurrence(now)` identifies the most recent
-   expected occurrence **within its 8-day recent-lookback window**. If a dose
-   row already exists, do nothing.
+   expected occurrence **within its 8-day recent-lookback window**. Ensure its
+   dose row exists. If the row exists but the occurrence moved in the current
+   zone, reschedule it preserving `snoozedUntil` and `autoSnoozeCount`; a future
+   snooze is never dropped.
 3. Apply R1/R2 to the resulting due set: newest due wins; older due doses become
    missed.
 4. Restore any `snoozedUntil` in the future by re-arming its alarm.
@@ -170,12 +174,21 @@ Every step is idempotent.
   rule's `PENDING` dose rows so the schedule is recomputed; terminal history
   keeps its `scheduledAt`. No missed notification is posted for a cancelled
   pending dose.
+- A timezone move is **not** a rule edit: pending doses are rescheduled, not
+  deleted, so a future snooze survives (G3).
+- `AlarmPolicy` reports a pending dose as **stale** when its rule is gone,
+  disabled, outside its date window, or the user edited the schedule. It
+  reports a zone move as **rescheduled**. Stale doses never ring and are not
+  missed; rescheduled doses are evaluated at their new instant.
 
 ### R9 — Deduplication
 
 - Unique `(ruleId, localDate)`.
 - A duplicate alarm broadcast, or a boot catch-up racing a fire, must not create
   a second dose or a second ring; it is a no-op.
+- A duplicate timeout while `snoozedUntil` is in the future is ignored, and
+  auto-snooze persistence is compare-and-set on the observed
+  `autoSnoozeCount`, so two timeout handlers cannot double-increment.
 
 ### R10 — Notification boundary
 
@@ -234,10 +247,30 @@ Storage: one row per `(ruleId, localDate)`, unique index. `snoozedUntil` and
 `autoSnoozeCount` must survive process death and reboot. Schema, indexes,
 migration and backup policy: [persistence.md](persistence.md).
 
+### 6.1 Policy plan
+
+`AlarmPolicy.evaluate` returns:
+
+| Field | Meaning |
+|---|---|
+| `ring` | ringable subset of the newest due instant, one group |
+| `missed` | valid doses that must become `MISSED` (superseded or beyond grace) |
+| `stale` | pending rows for a gone/disabled/changed rule or date window; delete them, never ring or notify |
+| `rescheduled` | pending rows moved by a timezone change; update `scheduled_at`, preserving snooze/count |
+| `rearm.next` | next occurrence per enabled rule |
+| `rearm.snoozes` | future `snoozedUntil` rows, excluding anything missed |
+
+The runtime passes `changedRuleIds` for rules whose schedule the user edited;
+those rows become `stale` (R8). A `scheduledAt` mismatch not in that set is a
+zone move and becomes `rescheduled` (G3). `rescheduled` is a data update, not
+an alarm; `rearm.next` is the alarm. The runtime must not arm the same
+occurrence twice.
+
 ## 7. Test matrix
 
 Every case below becomes a JVM test against `AlarmPolicy`, except H (Android
-wiring, instrumentation/manual). Tests are named after the ID.
+wiring, instrumentation/manual) and the rows annotated with a repository or
+runtime owner. Tests are named after the ID.
 
 ### A — Due, grace, supersession
 
@@ -260,9 +293,9 @@ wiring, instrumentation/manual). Tests are named after the ID.
 | B2 | snooze until 14:00 | rings at 14:00 |
 | B3 | snooze until a past time | rejected |
 | B4 | 10 manual snoozes in a row | still rings; never capped |
-| B5 | manual snooze after 3 auto-snoozes | `autoSnoozeCount` resets to 0 |
-| B6 | timeout after a manual snooze | auto sequence starts at +10 |
-| B7 | manual snooze while ringing | ring stops, alarm scheduled |
+| B5 | manual snooze after 3 auto-snoozes | `autoSnoozeCount` resets to 0 (repository P3) |
+| B6 | timeout after a manual snooze | auto sequence starts at +10 (C6) |
+| B7 | manual snooze while ringing | ring stops, alarm scheduled (B1 + runtime) |
 
 ### C — Automatic snooze
 
@@ -270,47 +303,56 @@ wiring, instrumentation/manual). Tests are named after the ID.
 |---|---|---|
 | C1 | first timeout | +10 |
 | C2 | timeouts 2–4 | +20, +40, +80 |
-| C3 | fifth timeout | `MISSED`, notification |
+| C3 | fifth timeout | `MISSED`; notification is runtime |
 | C4 | after the cap | never rings again |
 | C5 | intervals | measured from timeout, not `scheduledAt` |
 | C6 | manual snoozes interleaved | do not consume automatic attempts |
+| C7 | timeout while `snoozedUntil` is still future | ignored, no double-snooze |
+| C8 | `autoSnoozeCount` above the cap | `MISSED`, never rings |
+| C9 | timeout on a terminal dose | ignored |
+| C10 | timeout before the effective due time | ignored |
 
 ### D — Missed terminal
 
 | ID | Given / when | Then |
 |---|---|---|
 | D1 | missed dose on boot | no ring |
-| D2 | missed dose on boot | notification not re-posted |
-| D3 | user taps Taken late | TAKEN, notification dismissed |
-| D4 | user taps Skip | SKIPPED, notification dismissed |
-| D5 | notification dismissed without acting | stays MISSED, no re-post |
+| D2 | missed dose on boot | policy reports no new missed; notification is runtime |
+| D3 | user taps Taken late | policy `Apply`; TAKEN + dismissal are runtime |
+| D4 | user taps Skip | policy `Apply`; SKIPPED + dismissal are runtime |
+| D5 | notification dismissed without acting | policy `Ignore`; stays MISSED, no re-post (runtime) |
 
 ### E — Boot / process death
 
 | ID | Given / when | Then |
 |---|---|---|
-| E1 | boot, due within grace, no row | rings |
-| E2 | boot, due beyond grace, no row | missed |
-| E3 | boot, dose row already exists | no-op |
+| E1 | boot, runtime ensured the due row, within grace | policy rings |
+| E2 | boot, runtime ensured the due row, beyond grace | policy misses |
+| E3 | boot, dose row already exists | one ring group, no duplicate decision |
 | E4 | boot, `snoozedUntil` in the future | re-armed |
 | E5 | boot, `snoozedUntil` in the past, no newer dose | rings |
-| E6 | two boots in a row | no duplicate doses or rings |
+| E6 | two boots in a row | no duplicate ring |
+| E7 | DST spring-forward gap | rings at the shifted instant |
+| E8 | DST fall-back overlap | rings once at the earlier offset |
+| E9 | midnight occurrence | rings at the start of the day |
+| E10 | leap-day occurrence | rings |
+| E11 | year-boundary occurrence | rings |
 
 ### F — Rule lifecycle
 
 | ID | Given / when | Then |
 |---|---|---|
-| F1 | rule disabled | alarms cancelled, no ring |
-| F2 | pill/rule deleted | alarms and snoozes cancelled |
-| F3 | rule time edited with a pending dose | see R8 |
+| F1 | rule disabled | policy marks stale; alarm cancellation is runtime/repository |
+| F2 | pill/rule deleted | policy marks stale; alarm/snooze cancellation is runtime/repository |
+| F3 | rule time edited with a pending dose | old row is `stale`; no ring, no missed notification (R8) |
 
 ### G — Races and duplicates
 
 | ID | Given / when | Then |
 |---|---|---|
-| G1 | duplicate alarm broadcast | one ring, one row |
+| G1 | duplicate alarm broadcast | one ring group; row uniqueness is P2 |
 | G2 | snooze alarm and boot catch-up race | idempotent |
-| G3 | timezone change | rescheduled, no double fire |
+| G3 | timezone change | pending rows are `rescheduled` (snooze/count preserved); no double fire |
 
 ### H — Android wiring (not pure)
 
@@ -327,9 +369,9 @@ wiring, instrumentation/manual). Tests are named after the ID.
 | PR | Scope | Must cover |
 |---|---|---|
 | Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10 |
-| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P19 |
+| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P22 |
 | Persistence: settings | typed alarm settings | P9 |
-| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B7, C1–C6, D1–D5, E1–E6, F1–F3, G1–G3 |
+| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
@@ -356,6 +398,9 @@ Persistence-specific cases:
 | P17 | null optional fields round-trip; updates keep the id |
 | P18 | snooze target must be in the future |
 | P19 | concurrent snoozes do not lose increments |
+| P20 | auto snooze is compare-and-set on the observed count |
+| P21 | rescheduling preserves status, snooze and counts |
+| P22 | an `AutoSnooze` decision feeds the repository compare-and-set |
 
 ## 9. Definition of done for an alarm PR
 

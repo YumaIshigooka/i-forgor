@@ -1,6 +1,6 @@
 # Testing standard
 
-**Status:** Proposed · becomes accepted when this PR merges
+**Status:** Accepted · applies to every PR that changes code or behaviour
 **Last updated:** 2026-12-08
 
 Applies to every PR that changes code or behaviour. Documentation- and

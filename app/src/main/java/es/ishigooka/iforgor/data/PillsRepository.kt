@@ -190,22 +190,33 @@ class PillsRepository(private val helper: Db) {
     /**
      * Snoozes a `PENDING` dose.
      *
-     * [auto] is true for timeout-driven snoozes: `autoSnoozeCount` is
-     * incremented atomically. A manual snooze resets it to zero. The update is
-     * a single conditional statement, so a concurrent `markTaken` or a stale
-     * snooze cannot be overwritten or resurrect a terminal dose.
+     * [auto] is true for timeout-driven snoozes. [expectedAutoSnoozeCount] is
+     * the count the caller observed; the update is a compare-and-set so two
+     * timeout handlers cannot both increment the ladder (G2). A manual snooze
+     * resets `autoSnoozeCount` to zero.
      *
-     * @throws IllegalArgumentException if [until] is not after [now].
-     * @return false when the dose is unknown or no longer `PENDING`.
+     * @throws IllegalArgumentException if [until] is not after [now], or if an
+     * auto snooze omits [expectedAutoSnoozeCount].
+     * @return false when the dose is unknown, no longer `PENDING`, or the
+     * observed count has changed.
      */
     suspend fun snooze(
         doseId: Long,
         until: Instant,
         auto: Boolean,
+        expectedAutoSnoozeCount: Int? = null,
         now: Instant = Instant.now(),
     ): Boolean = locked {
         require(until.isAfter(now)) { "snooze target must be in the future" }
+        val observedCount = if (auto) {
+            requireNotNull(expectedAutoSnoozeCount) {
+                "auto snooze requires the observed autoSnoozeCount"
+            }
+        } else {
+            null
+        }
         val db = helper.writableDatabase
+        val cas = if (auto) " AND auto_snooze_count = ?" else ""
         val sql = """
             UPDATE doses SET
                 status = ?,
@@ -214,7 +225,7 @@ class PillsRepository(private val helper: Db) {
                     THEN auto_snooze_count + 1 ELSE 0 END,
                 snooze_count = snooze_count + 1,
                 acted_at = NULL
-            WHERE id = ? AND status = ?
+            WHERE id = ? AND status = ?$cas
         """.trimIndent()
         val updated = db.compileStatement(sql).use { statement ->
             statement.bindString(1, DoseStatus.PENDING.name)
@@ -222,6 +233,27 @@ class PillsRepository(private val helper: Db) {
             statement.bindLong(3, if (auto) 1L else 0L)
             statement.bindLong(4, doseId)
             statement.bindString(5, DoseStatus.PENDING.name)
+            if (auto) {
+                statement.bindLong(6, observedCount!!.toLong())
+            }
+            statement.executeUpdateDelete()
+        }
+        if (updated > 0) reloadLocked()
+        updated > 0
+    }
+
+    /**
+     * Updates a `PENDING` dose's `scheduled_at`, preserving status, snooze and
+     * counts. Used for a timezone move; false if the row is gone or terminal.
+     */
+    suspend fun rescheduleDose(doseId: Long, scheduledAt: Instant): Boolean = locked {
+        val db = helper.writableDatabase
+        val updated = db.compileStatement(
+            "UPDATE doses SET scheduled_at = ? WHERE id = ? AND status = ?",
+        ).use { statement ->
+            statement.bindLong(1, scheduledAt.toEpochMilli())
+            statement.bindLong(2, doseId)
+            statement.bindString(3, DoseStatus.PENDING.name)
             statement.executeUpdateDelete()
         }
         if (updated > 0) reloadLocked()
