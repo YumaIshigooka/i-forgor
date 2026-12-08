@@ -337,6 +337,20 @@ class PillsRepository(
             updated > 0
         }
 
+    /** Deletes a single pending dose (stale plan row); terminal history is untouched. */
+    suspend fun deletePendingDose(doseId: Long): Boolean =
+        locked {
+            val db = helper.writableDatabase
+            val deleted =
+                db.delete(
+                    "doses",
+                    "id = ? AND status = ?",
+                    arrayOf(doseId.toString(), DoseStatus.PENDING.name),
+                )
+            if (deleted > 0) reloadLocked()
+            deleted > 0
+        }
+
     /** Clears a pending dose's snooze time; false if it is no longer pending. */
     suspend fun clearSnooze(doseId: Long): Boolean =
         locked {

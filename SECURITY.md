@@ -19,7 +19,10 @@ database is not encrypted beyond the OS's file-based encryption.
 
 ## Future surfaces
 
-The alarm runtime will add `POST_NOTIFICATIONS`, exact-alarm and boot
-permissions, a foreground ring service, and lock-screen-visible medication
-names. Those changes must be reviewed for lock-screen exposure and notification
-redaction before release.
+The alarm runtime adds `POST_NOTIFICATIONS`, exact-alarm and boot permissions,
+a foreground ring service, and lock-screen-visible medication names. The ring
+notification is `VISIBILITY_PRIVATE` with a generic public version; the missed
+summary is private. The permission gate requests notifications, exact alarms
+and full-screen access. Direct Boot is not supported: alarms are restored after
+the first unlock. Device verification of these paths is tracked in
+[`docs/runtime-verification.md`](docs/runtime-verification.md).
