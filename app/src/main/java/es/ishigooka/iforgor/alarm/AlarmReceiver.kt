@@ -29,6 +29,11 @@ class AlarmReceiver : BroadcastReceiver() {
                         }
 
                         ACTION_SNOOZE_ALARM -> app.container.runtime.onSnoozeAlarm()
+
+                        ACTION_RING_TIMEOUT -> {
+                            val ids = intent.getLongArrayExtra(EXTRA_DOSE_IDS) ?: longArrayOf()
+                            if (ids.isNotEmpty()) app.container.runtime.onRingTimeout(ids.toList())
+                        }
                     }
                 }.onFailure { Log.e(TAG, "alarm delivery failed", it) }
             } finally {
@@ -41,6 +46,8 @@ class AlarmReceiver : BroadcastReceiver() {
         private const val TAG = "AlarmReceiver"
         const val ACTION_ALARM = "es.ishigooka.iforgor.action.ALARM"
         const val ACTION_SNOOZE_ALARM = "es.ishigooka.iforgor.action.SNOOZE_ALARM"
+        const val ACTION_RING_TIMEOUT = "es.ishigooka.iforgor.action.RING_TIMEOUT"
+        const val EXTRA_DOSE_IDS = "dose_ids"
         const val EXTRA_RULE_ID = "rule_id"
         const val EXTRA_SCHEDULED_AT = "scheduled_at"
     }

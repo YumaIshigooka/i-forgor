@@ -13,10 +13,6 @@
     <string name="notification_skip">Skip</string>
     <string name="notification_missed_title">Missed dose</string>
     <string name="notification_missed_text">%1$s was not taken</string>
-    <plurals name="notification_missed_many">
-        <item quantity="one">%1$d dose was missed</item>
-        <item quantity="other">%1$d doses were missed</item>
-    </plurals>
     <string name="notification_taken_late">Taken late</string>
 
     <string name="permission_notifications_title">Notifications are off; ring and missed actions will not be visible.</string>

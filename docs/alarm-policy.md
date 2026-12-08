@@ -146,8 +146,9 @@ interruption.
   SKIPPED and dismisses the notification.
 - Dismissing the notification without acting leaves the dose `MISSED`; it is
   **not re-posted** on boot or app start.
-- Multiple missed doses are grouped into one summary notification where
-  practical.
+- Multiple missed doses use one notification per dose with a shared notification
+  group and per-dose actions; a single summary with bulk actions is deliberately
+  not used because it could rewrite history. A compact summary is deferred.
 
 ### R7 — Boot and process death
 
@@ -194,8 +195,10 @@ Every step is idempotent.
 ### R10 — Notification boundary
 
 - Ringing notification: ongoing, high importance, actions Taken / Snooze
-  (default duration) / Skip; non-dismissible while ringing. The "Snooze until…"
-  picker is ring-screen UI and is not implemented yet.
+  (default duration) / Skip. Android 14+ allows the user to swipe ongoing
+  notifications; the delete intent treats that as a timeout (auto-snooze or
+  missed), so audio cannot keep running without a state change. The "Snooze
+  until…" picker is ring-screen UI and is not implemented yet.
 - Missed notification: normal importance, dismissible, actions Taken late /
   Skip; never re-posts.
 - Notification actions call the same policy decisions as the ring screen.
@@ -268,6 +271,10 @@ repository deletes `PENDING` rows on a schedule edit, and `onAlarm` ignores an
 alarm whose `scheduledAt` no longer matches the rule. The policy branch remains
 for callers that have an explicit edit signal. `rescheduled` is a data update,
 not an alarm; `rearm.next` is the alarm.
+
+When `Snapshot.corruptRows > 0`, the runtime skips destructive `stale` cleanup:
+a missing rule may be a corrupt rule, so its pending doses are left in place
+and surfaced through the count instead of being silently deleted.
 
 ## 7. Test matrix
 
@@ -373,7 +380,8 @@ follow-up described there.
 | H2 | ring timeout | audio stopped, partial wakelock released, then auto-snooze |
 | H3 | second alarm while ringing | merged into the active ring |
 | H4 | per-pill ring style | full-screen vs notification |
-| H5 | several missed doses | one grouped summary, rebuilt from all currently missed doses |
+| H5 | several missed doses | visually grouped, per-dose notifications with per-dose Taken late/Skip; no bulk action |
+| H6 | boot/permission fallback (no FGS) | dismissible notification with actions and an AlarmManager timeout that auto-snoozes or marks missed |
 
 ## 8. PR plan
 
@@ -384,7 +392,7 @@ follow-up described there.
 | Persistence: settings | typed alarm settings | P9, P25 |
 | `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
 | Domain invariants | minute precision and model guards | P26, P30 |
-| Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 foundation; device verification is a follow-up PR (`docs/runtime-verification.md`) |
+| Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H6 foundation; device verification is a follow-up PR (`docs/runtime-verification.md`) |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
 Persistence-specific cases:

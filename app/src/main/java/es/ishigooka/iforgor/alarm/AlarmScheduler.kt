@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.domain.Occurrence
 import es.ishigooka.iforgor.domain.Schedule
 import java.time.Clock
 import java.time.Instant
@@ -34,12 +35,29 @@ class AlarmScheduler(
         arm(at, alarmIntent(rule.id, at))
     }
 
+    fun schedule(occurrence: Occurrence) {
+        cancel(occurrence.rule.id)
+        arm(occurrence.scheduledAt, alarmIntent(occurrence.rule.id, occurrence.scheduledAt))
+    }
+
     fun cancel(ruleId: Long) {
         alarmManager.cancel(alarmIntent(ruleId, null))
     }
 
     fun canScheduleExactAlarms(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+
+    fun scheduleRingTimeout(
+        ids: LongArray,
+        at: Instant,
+    ) {
+        cancelRingTimeout(ids)
+        arm(at, ringTimeoutIntent(ids))
+    }
+
+    fun cancelRingTimeout(ids: LongArray) {
+        alarmManager.cancel(ringTimeoutIntent(ids))
+    }
 
     fun scheduleSnooze(dose: Dose) {
         val until = dose.snoozedUntil ?: return
@@ -77,6 +95,16 @@ class AlarmScheduler(
         return PendingIntent.getBroadcast(context, requestCode(ruleId), intent, FLAGS)
     }
 
+    private fun ringTimeoutIntent(ids: LongArray): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            RING_TIMEOUT_REQUEST_BASE + ids.contentHashCode(),
+            Intent(context, AlarmReceiver::class.java)
+                .setAction(AlarmReceiver.ACTION_RING_TIMEOUT)
+                .putExtra(AlarmReceiver.EXTRA_DOSE_IDS, ids),
+            FLAGS,
+        )
+
     private fun snoozeIntent(doseId: Long): PendingIntent =
         PendingIntent.getBroadcast(
             context,
@@ -91,5 +119,6 @@ class AlarmScheduler(
     private companion object {
         const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         const val SNOOZE_REQUEST_BASE = 100_000
+        const val RING_TIMEOUT_REQUEST_BASE = 200_000
     }
 }

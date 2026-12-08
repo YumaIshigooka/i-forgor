@@ -5,11 +5,14 @@ import es.ishigooka.iforgor.data.EnsureDoseRequest
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmPolicy
+import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Schedule
 import es.ishigooka.iforgor.domain.TimeoutDecision
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -24,26 +27,29 @@ class AlarmRuntime(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
-    suspend fun onBoot(allowService: Boolean = true) {
-        val now = Instant.now(clock)
-        val zone = zoneProvider()
-        repository.refresh()
-        val snapshot = repository.current()
-        val requests =
-            snapshot.rules
-                .filter { it.enabled }
-                .mapNotNull { rule ->
-                    Schedule.previousOccurrence(rule, now, zone)?.let { EnsureDoseRequest(rule, it) }
-                }
-        repository.ensureDoses(requests, zone)
-        repository.refresh()
-        evaluateAndApply(now, allowService, zone)
-    }
+    private val entryMutex = Mutex()
+
+    suspend fun onBoot(allowService: Boolean = true) =
+        entryMutex.withLock {
+            val now = Instant.now(clock)
+            val zone = zoneProvider()
+            repository.refresh()
+            val snapshot = repository.current()
+            val requests =
+                snapshot.rules
+                    .filter { it.enabled }
+                    .mapNotNull { rule ->
+                        Schedule.previousOccurrence(rule, now, zone)?.let { EnsureDoseRequest(rule, it) }
+                    }
+            repository.ensureDoses(requests, zone)
+            repository.refresh()
+            evaluateAndApply(now, allowService, zone)
+        }
 
     suspend fun onAlarm(
         ruleId: Long,
         scheduledAt: Instant,
-    ) {
+    ) = entryMutex.withLock {
         val now = Instant.now(clock)
         val zone = zoneProvider()
         repository.refresh()
@@ -64,30 +70,32 @@ class AlarmRuntime(
         evaluateAndApply(now, allowService = true, zone = zone)
     }
 
-    suspend fun onSnoozeAlarm() {
-        repository.refresh()
-        evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
-    }
+    suspend fun onSnoozeAlarm() =
+        entryMutex.withLock {
+            repository.refresh()
+            evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+        }
 
     suspend fun onAction(
         action: UserAction,
         doseIds: LongArray,
         fromRing: Boolean,
-    ) {
+    ) = entryMutex.withLock {
         repository.refresh()
+        val now = Instant.now(clock)
         val doses = repository.current().doses.associateBy { it.id }
         when (action) {
             UserAction.TAKEN ->
                 doseIds.forEach { id ->
                     if (doses[id]?.let { AlarmPolicy.onUserAction(it, action) } == UserActionDecision.Apply) {
-                        repository.markTaken(id)
+                        repository.markTaken(id, now)
                     }
                 }
 
             UserAction.SKIPPED ->
                 doseIds.forEach { id ->
                     if (doses[id]?.let { AlarmPolicy.onUserAction(it, action) } == UserActionDecision.Apply) {
-                        repository.markSkipped(id)
+                        repository.markSkipped(id, now)
                     }
                 }
 
@@ -96,68 +104,75 @@ class AlarmRuntime(
         finishInteraction(doseIds, fromRing)
     }
 
-    suspend fun onSnooze(doseIds: LongArray) {
-        val now = Instant.now(clock)
-        val until = now.plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
-        repository.refresh()
-        val doses = repository.current().doses.associateBy { it.id }
-        doseIds.forEach { id ->
-            val dose = doses[id] ?: return@forEach
-            if (AlarmPolicy.onManualSnooze(
-                    dose,
-                    until,
-                    Instant.now(clock),
-                ) is es.ishigooka.iforgor.domain.SnoozeDecision.Accepted
-            ) {
-                repository.snooze(id, until, auto = false, now = now)
+    suspend fun onSnooze(doseIds: LongArray) =
+        entryMutex.withLock {
+            val now = Instant.now(clock)
+            val until = now.plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
+            repository.refresh()
+            val doses = repository.current().doses.associateBy { it.id }
+            doseIds.forEach { id ->
+                val dose = doses[id] ?: return@forEach
+                if (AlarmPolicy.onManualSnooze(
+                        dose,
+                        until,
+                        Instant.now(clock),
+                    ) is es.ishigooka.iforgor.domain.SnoozeDecision.Accepted
+                ) {
+                    repository.snooze(id, until, auto = false, now = now)
+                }
             }
+            finishInteraction(doseIds, fromRing = true)
         }
-        finishInteraction(doseIds, fromRing = true)
-    }
 
-    suspend fun onRingTimeout(doseIds: List<Long>) {
-        val now = Instant.now(clock)
-        repository.refresh()
-        val snapshot = repository.current()
-        val currentSettings = settings.settings.value
-        var missedAny = false
-        doseIds.forEach { id ->
-            val dose = snapshot.doses.firstOrNull { it.id == id } ?: return@forEach
-            when (val decision = AlarmPolicy.onTimeout(dose, now, currentSettings)) {
-                is TimeoutDecision.AutoSnooze ->
-                    repository.snooze(
-                        id,
-                        decision.until,
-                        auto = true,
-                        expectedAutoSnoozeCount = decision.observedAutoSnoozeCount,
-                        now = now,
-                    )
+    suspend fun onRingTimeout(doseIds: List<Long>) =
+        entryMutex.withLock {
+            val now = Instant.now(clock)
+            repository.refresh()
+            val snapshot = repository.current()
+            val currentSettings = settings.settings.value
+            val newlyMissed = mutableListOf<Dose>()
+            doseIds.forEach { id ->
+                val dose = snapshot.doses.firstOrNull { it.id == id } ?: return@forEach
+                when (val decision = AlarmPolicy.onTimeout(dose, now, currentSettings)) {
+                    is TimeoutDecision.AutoSnooze ->
+                        repository.snooze(
+                            id,
+                            decision.until,
+                            auto = true,
+                            expectedAutoSnoozeCount = decision.observedAutoSnoozeCount,
+                            now = now,
+                        )
 
-                is TimeoutDecision.Miss ->
-                    if (repository.markMissed(id)) missedAny = true
+                    is TimeoutDecision.Miss ->
+                        if (repository.markMissed(id, now)) newlyMissed += dose
 
-                TimeoutDecision.Ignored -> Unit
+                    TimeoutDecision.Ignored -> Unit
+                }
             }
+            doseIds.forEach { scheduler.cancelSnooze(it) }
+            scheduler.cancelRingTimeout(doseIds.toLongArray())
+            repository.refresh()
+            if (newlyMissed.isNotEmpty()) {
+                val pills = snapshot.pills.associateBy { it.id }
+                newlyMissed.forEach { notifications.showMissed(it, pills[it.pillId]) }
+            }
+            notifications.cancelRing()
+            RingService.stop(context)
+            evaluateAndApply(now, allowService = true, zone = zoneProvider())
         }
-        doseIds.forEach { scheduler.cancelSnooze(it) }
-        repository.refresh()
-        if (missedAny) refreshMissedNotification()
-        notifications.cancelRing()
-        RingService.stop(context)
-        evaluateAndApply(now, allowService = true, zone = zoneProvider())
-    }
 
     private suspend fun finishInteraction(
         doseIds: LongArray,
         fromRing: Boolean,
     ) {
         doseIds.forEach { scheduler.cancelSnooze(it) }
+        scheduler.cancelRingTimeout(doseIds)
         if (fromRing) {
             notifications.cancelRing()
             RingService.stop(context)
         }
         repository.refresh()
-        if (!fromRing) refreshMissedNotification()
+        if (!fromRing) notifications.cancelMissed(doseIds)
         evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
     }
 
@@ -188,12 +203,17 @@ class AlarmRuntime(
         plan.rescheduled.forEach { repository.rescheduleDose(it.dose.id, it.scheduledAt) }
         if (plan.stale.isNotEmpty() || plan.rescheduled.isNotEmpty()) repository.refresh()
 
-        plan.missed.forEach {
-            repository.markMissed(it.id)
-            scheduler.cancelSnooze(it.id)
-        }
+        val missed =
+            plan.missed.filter { dose ->
+                repository.markMissed(dose.id, now).also { applied ->
+                    if (applied) scheduler.cancelSnooze(dose.id)
+                }
+            }
         repository.refresh()
-        if (plan.missed.isNotEmpty()) refreshMissedNotification()
+        if (missed.isNotEmpty()) {
+            val pills = repository.current().pills.associateBy { it.id }
+            missed.forEach { notifications.showMissed(it, pills[it.pillId]) }
+        }
 
         val afterMissed = repository.current()
         if (plan.ring == null) notifications.cancelRing()
@@ -201,23 +221,15 @@ class AlarmRuntime(
             if (allowService) {
                 // A background FGS start can be rejected on newer Android; the
                 // notification fallback is used instead of crashing.
-                val started =
-                    runCatching {
-                        RingService.start(context, group.doses.map { it.id }.toLongArray())
-                    }.isSuccess
-                if (!started) {
-                    notifications.showRingFallback(
-                        doses = group.doses,
-                        pills = afterMissed.pills.associateBy { it.id },
-                        snoozeMinutes = settings.settings.value.defaultSnoozeMinutes,
-                    )
+                val ids = group.doses.map { it.id }.toLongArray()
+                val started = runCatching { RingService.start(context, ids) }.isSuccess
+                if (started) {
+                    scheduler.cancelRingTimeout(ids)
+                } else {
+                    showFallback(group.doses, afterMissed, now)
                 }
             } else {
-                notifications.showRingFallback(
-                    doses = group.doses,
-                    pills = afterMissed.pills.associateBy { it.id },
-                    snoozeMinutes = settings.settings.value.defaultSnoozeMinutes,
-                )
+                showFallback(group.doses, afterMissed, now)
             }
         }
 
@@ -227,17 +239,26 @@ class AlarmRuntime(
                 .map { it.rule.id }
                 .toSet()
         current.rules.forEach { if (it.id !in nextRuleIds) scheduler.cancel(it.id) }
-        plan.rearm.next.forEach { scheduler.schedule(it.rule) }
+        plan.rearm.next.forEach { scheduler.schedule(it) }
         plan.rearm.snoozes.forEach { scheduler.scheduleSnooze(it) }
     }
 
-    private suspend fun refreshMissedNotification() {
-        val snapshot = repository.current()
-        val missed = snapshot.doses.filter { it.status == DoseStatus.MISSED }
-        if (missed.isEmpty()) {
-            notifications.cancelMissed()
-        } else {
-            notifications.showMissedSummary(missed, snapshot.pills.associateBy { it.id })
-        }
+    private fun showFallback(
+        doses: List<Dose>,
+        snapshot: es.ishigooka.iforgor.data.Snapshot,
+        now: Instant,
+    ) {
+        notifications.showRingFallback(
+            doses = doses,
+            pills = snapshot.pills.associateBy { it.id },
+            snoozeMinutes = settings.settings.value.defaultSnoozeMinutes,
+        )
+        scheduler.scheduleRingTimeout(
+            doses.map { it.id }.toLongArray(),
+            now.plusSeconds(
+                settings.settings.value.ringTimeoutSeconds
+                    .toLong(),
+            ),
+        )
     }
 }

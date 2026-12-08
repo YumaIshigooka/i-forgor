@@ -175,19 +175,28 @@ private fun PermissionScreen(
         )
 
         if (!permissions.notifications) {
-            Text(stringResource(R.string.permission_notifications_title))
+            Text(
+                text = stringResource(R.string.permission_notifications_title),
+                modifier = Modifier.semantics { heading() },
+            )
             Button(onClick = onNotifications) {
                 Text(stringResource(R.string.permission_allow_notifications))
             }
         }
         if (!permissions.exactAlarms) {
-            Text(stringResource(R.string.permission_exact_title))
+            Text(
+                text = stringResource(R.string.permission_exact_title),
+                modifier = Modifier.semantics { heading() },
+            )
             Button(onClick = onExactAlarms) {
                 Text(stringResource(R.string.permission_allow_exact))
             }
         }
         if (!permissions.fullScreen) {
-            Text(stringResource(R.string.permission_full_screen_title))
+            Text(
+                text = stringResource(R.string.permission_full_screen_title),
+                modifier = Modifier.semantics { heading() },
+            )
             Button(onClick = onFullScreen) {
                 Text(stringResource(R.string.permission_allow_full_screen))
             }

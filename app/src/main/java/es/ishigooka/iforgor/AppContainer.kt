@@ -2,12 +2,14 @@ package es.ishigooka.iforgor
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import es.ishigooka.iforgor.alarm.AlarmRuntime
 import es.ishigooka.iforgor.alarm.AlarmScheduler
 import es.ishigooka.iforgor.alarm.NotificationCenter
 import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +28,14 @@ class AppContainer(
 }
 
 class IForgorApp : Application() {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val appScope =
+        CoroutineScope(
+            SupervisorJob() +
+                Dispatchers.IO +
+                CoroutineExceptionHandler { _, throwable ->
+                    Log.e("IForgorApp", "app scope coroutine", throwable)
+                },
+        )
     lateinit var container: AppContainer
         private set
 

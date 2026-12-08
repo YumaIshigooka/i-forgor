@@ -72,6 +72,7 @@ class NotificationCenter(
             .setContentText(context.getString(R.string.notification_foreground_text))
             .setOngoing(true)
             .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentIntent())
             .build()
 
@@ -105,6 +106,7 @@ class NotificationCenter(
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion(ids, snoozeMinutes))
                 .setContentIntent(contentIntent())
+                .setDeleteIntent(action(AlarmActionReceiver.ACTION_RING_DISMISSED, ids, 6, fromRing = true))
                 .addAction(
                     0,
                     context.getString(R.string.notification_taken),
@@ -147,31 +149,21 @@ class NotificationCenter(
         )
     }
 
-    fun showMissedSummary(
-        doses: List<Dose>,
-        pills: Map<Long, Pill>,
+    fun showMissed(
+        dose: Dose,
+        pill: Pill?,
     ) {
-        if (doses.isEmpty()) return
-        val ids = doses.map { it.id }.toLongArray()
-        val names =
-            doses
-                .mapNotNull { pills[it.pillId]?.name }
-                .joinToString(", ")
-                .ifBlank { context.getString(R.string.notification_missed_title) }
-        val text =
-            if (doses.size == 1) {
-                context.getString(R.string.notification_missed_text, names)
-            } else {
-                context.resources.getQuantityString(R.plurals.notification_missed_many, doses.size, doses.size)
-            }
+        val ids = longArrayOf(dose.id)
+        val name = pill?.name ?: context.getString(R.string.notification_missed_title)
         val notification =
             NotificationCompat
                 .Builder(context, CHANNEL_MISSED)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle(context.getString(R.string.notification_missed_title))
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(names))
+                .setContentText(context.getString(R.string.notification_missed_text, name))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(name))
                 .setAutoCancel(true)
+                .setGroup(GROUP_MISSED)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setContentIntent(contentIntent())
                 .addAction(
@@ -183,15 +175,15 @@ class NotificationCenter(
                     context.getString(R.string.notification_skip),
                     action(AlarmActionReceiver.ACTION_SKIP, ids, 5, fromRing = false),
                 ).build()
-        compat.notify(MISSED_SUMMARY_ID, notification)
+        compat.notify(missedId(dose.id), notification)
+    }
+
+    fun cancelMissed(ids: LongArray) {
+        ids.forEach { compat.cancel(missedId(it)) }
     }
 
     fun cancelRing() {
         compat.cancel(RING_NOTIFICATION_ID)
-    }
-
-    fun cancelMissed() {
-        compat.cancel(MISSED_SUMMARY_ID)
     }
 
     private fun publicVersion(
@@ -241,6 +233,8 @@ class NotificationCenter(
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             manager.canUseFullScreenIntent()
 
+    private fun missedId(doseId: Long): Int = MISSED_BASE + (doseId xor (doseId ushr 32)).toInt()
+
     private fun contentIntent(): PendingIntent =
         PendingIntent.getActivity(
             context,
@@ -254,6 +248,7 @@ class NotificationCenter(
         const val CHANNEL_RING_FALLBACK = "ring_fallback"
         const val CHANNEL_MISSED = "missed"
         val RING_NOTIFICATION_ID = RingService.NOTIFICATION_ID
-        const val MISSED_SUMMARY_ID = 2000
+        const val GROUP_MISSED = "missed"
+        const val MISSED_BASE = 2000
     }
 }

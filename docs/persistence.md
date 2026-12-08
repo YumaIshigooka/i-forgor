@@ -94,7 +94,7 @@ window is the next persistence change before history grows.
 ## Migrations
 
 v2 adds `idx_doses_scheduled`; the v1 → v2 upgrade only creates that index, and
-`P27` opens a real v1 database file and upgrades it. Unknown upgrade paths still
+`P27` opens a v1-versioned database file and upgrades it. The fixture is minimal (the index only needs `doses`), so it proves the migration path, not full-schema equality. Unknown upgrade paths still
 fail loudly (P10) instead of dropping tables: a destructive fallback would
 silently erase dose history. Future table/column changes need explicit steps and
 the same real-v1 test pattern; do not replace this with a "drop and recreate".
