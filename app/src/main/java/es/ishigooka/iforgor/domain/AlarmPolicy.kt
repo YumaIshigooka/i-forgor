@@ -12,6 +12,16 @@ data class Occurrence(
     val scheduledAt: Instant,
 )
 
+/**
+ * A `PENDING` dose whose rule still exists but whose occurrence moved in the
+ * current zone (a timezone change). The runtime should update the row's
+ * `scheduled_at` to [scheduledAt]; snooze/count state is preserved.
+ */
+data class RescheduledDose(
+    val dose: Dose,
+    val scheduledAt: Instant,
+)
+
 /** Doses that ring together because they share [scheduledAt] (R3). */
 data class RingGroup(
     val scheduledAt: Instant,
@@ -19,6 +29,9 @@ data class RingGroup(
 ) {
     init {
         require(doses.isNotEmpty()) { "a ring group cannot be empty" }
+        require(doses.all { it.scheduledAt == scheduledAt }) {
+            "all ring-group doses must share scheduledAt"
+        }
     }
 }
 
@@ -31,22 +44,30 @@ data class Rearm(
 /**
  * The result of one [AlarmPolicy.evaluate] pass.
  *
- * - [ring]: the due doses that should ring now, as one group.
- * - [missed]: doses that must transition to `MISSED` (superseded or beyond
- *   grace). Only newly missed doses are listed; existing `MISSED` rows are not.
- * - [stale]: `PENDING` doses whose rule is gone/disabled or whose
- *   `scheduledAt` no longer matches the rule in the current zone. The runtime
- *   should delete or recreate them; they never ring and are not missed.
+ * - [ring]: the ringable subset of the newest due instant, as one group.
+ * - [missed]: valid doses that must transition to `MISSED` (superseded or
+ *   beyond grace). Existing `MISSED` rows are never listed.
+ * - [stale]: `PENDING` doses whose rule is gone/disabled/outside its date
+ *   window, or whose rule the user changed. They never ring and are not
+ *   missed; the runtime should delete them.
+ * - [rescheduled]: `PENDING` doses whose rule still exists but whose
+ *   occurrence moved (timezone change). They are evaluated at the new
+ *   instant; the runtime should update `scheduled_at`.
  * - [rearm]: next occurrences and future snooze alarms.
  */
 data class AlarmPlan(
     val ring: RingGroup?,
     val missed: List<Dose>,
     val stale: List<Dose>,
+    val rescheduled: List<RescheduledDose>,
     val rearm: Rearm,
 )
 
 sealed interface TimeoutDecision {
+    /**
+     * @property attempt 1-based attempt number; the repository persists it as
+     * the new `autoSnoozeCount`.
+     */
     data class AutoSnooze(val until: Instant, val attempt: Int) : TimeoutDecision
 
     data class Miss(val dose: Dose) : TimeoutDecision
@@ -55,10 +76,7 @@ sealed interface TimeoutDecision {
 }
 
 sealed interface SnoozeDecision {
-    data class Accepted(
-        val until: Instant,
-        val resetAutoSnooze: Boolean = true,
-    ) : SnoozeDecision
+    data class Accepted(val until: Instant) : SnoozeDecision
 
     data object Rejected : SnoozeDecision
 }
@@ -76,17 +94,24 @@ sealed interface UserActionDecision {
  *
  * No Android, no clock, no I/O: everything is a function of [now], [zone],
  * settings, rules and the current doses. Runtime code is responsible for
- * ensuring the due dose rows exist (via `PillsRepository.ensureDose`) and for
- * executing the returned plan.
+ * ensuring the due dose rows exist (via `PillsRepository.ensureDose`), for
+ * applying [AlarmPlan.rescheduled] updates and [AlarmPlan.stale] deletions, and
+ * for executing the ring/missed/re-arm actions.
  */
 object AlarmPolicy {
 
     /**
      * Evaluates all doses at [now].
      *
-     * Supersession (R2) is by `scheduledAt`: when a newer dose is due, every
-     * older non-terminal dose becomes `MISSED`, even if the older one is
-     * snoozed into the future. Doses sharing `scheduledAt` form one ring group.
+     * Supersession (R2) is by `scheduledAt`: when a newer valid dose is due,
+     * every older valid non-terminal dose becomes `MISSED`, even if the older
+     * one is snoozed into the future. Stale doses are excluded from that
+     * comparison.
+     *
+     * [changedRuleIds] are rules whose schedule the user edited. Their
+     * `PENDING` doses are cancelled as [AlarmPlan.stale] (R8). A mismatch that
+     * is not in that set is a zone move and becomes [AlarmPlan.rescheduled],
+     * preserving `snoozedUntil` and `autoSnoozeCount`.
      */
     fun evaluate(
         now: Instant,
@@ -94,9 +119,11 @@ object AlarmPolicy {
         settings: AlarmSettings,
         rules: List<AlarmRule>,
         doses: List<Dose>,
+        changedRuleIds: Set<Long> = emptySet(),
     ): AlarmPlan {
         val rulesById = rules.associateBy { it.id }
         val stale = mutableListOf<Dose>()
+        val rescheduled = mutableListOf<RescheduledDose>()
         val active = mutableListOf<Dose>()
 
         for (dose in doses) {
@@ -107,11 +134,21 @@ object AlarmPolicy {
                 continue
             }
             val expected = Schedule.occurrenceOn(rule, dose.localDate, zone)
-            if (expected == null || expected != dose.scheduledAt) {
+            if (expected == null) {
                 stale += dose
                 continue
             }
-            active += dose
+            if (expected == dose.scheduledAt) {
+                active += dose
+                continue
+            }
+            if (rule.id in changedRuleIds) {
+                stale += dose
+                continue
+            }
+            val updated = dose.copy(scheduledAt = expected)
+            rescheduled += RescheduledDose(dose = dose, scheduledAt = expected)
+            active += updated
         }
 
         val due = active.filter { it.scheduledAt <= now }
@@ -123,7 +160,9 @@ object AlarmPolicy {
         } else {
             missed += due.filter { it.scheduledAt < newest }
             val group = due.filter { it.scheduledAt == newest }
-            val ringable = group.filter { isRingable(it, now, settings) }
+            val ringable = group
+                .filter { isRingable(it, now, settings) }
+                .sortedBy { it.id }
             missed += group.filter { shouldMiss(it, now, settings) }
             if (ringable.isEmpty()) null else RingGroup(newest, ringable)
         }
@@ -149,6 +188,7 @@ object AlarmPolicy {
             ring = ring,
             missed = missed,
             stale = stale,
+            rescheduled = rescheduled,
             rearm = Rearm(next = next, snoozes = snoozes),
         )
     }
@@ -172,9 +212,14 @@ object AlarmPolicy {
     /**
      * Decides what a ring timeout does (R5).
      *
-     * Delays are measured from [now] (the timeout), not from `scheduledAt`.
-     * Counts 0..3 produce +10/+20/+40/+80; at [AlarmSettings.autoSnoozeMax]
-     * the dose is missed instead of snoozed again.
+     * Delay is `autoSnoozeBaseMinutes * 2^autoSnoozeCount`, measured from
+     * [now] (the timeout), not from `scheduledAt`. At
+     * [AlarmSettings.autoSnoozeMax] the dose is missed instead of snoozed
+     * again.
+     *
+     * Ignores a terminal dose, a dose whose `snoozedUntil` is still in the
+     * future (a duplicate timeout), and a timeout that arrives before
+     * `scheduledAt`.
      */
     fun onTimeout(
         dose: Dose,
@@ -196,8 +241,13 @@ object AlarmPolicy {
     }
 
     /**
-     * Validates a manual snooze target (R4). No cap, no backoff; the repository
-     * resets `autoSnoozeCount` when it applies an [SnoozeDecision.Accepted].
+     * Validates a manual snooze target (R4). No cap, no backoff; the
+     * repository resets `autoSnoozeCount` when it applies
+     * [SnoozeDecision.Accepted].
+     *
+     * Rejects a non-`PENDING` dose, a target that is not strictly after
+     * [now], and a dose that has not reached its first `scheduledAt` (the
+     * manual snooze UI is ring-driven).
      */
     fun onManualSnooze(
         dose: Dose,
@@ -205,6 +255,7 @@ object AlarmPolicy {
         now: Instant,
     ): SnoozeDecision {
         if (dose.status != DoseStatus.PENDING) return SnoozeDecision.Rejected
+        if (now.isBefore(dose.scheduledAt)) return SnoozeDecision.Rejected
         if (!until.isAfter(now)) return SnoozeDecision.Rejected
         return SnoozeDecision.Accepted(until)
     }
