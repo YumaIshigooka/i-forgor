@@ -16,6 +16,7 @@
     <string name="notification_taken_late">Taken late</string>
     <string name="ring_title">Take your medicine</string>
     <string name="ring_empty">This reminder is no longer active.</string>
+    <string name="ring_locked_message">Unlock to see which medicine is due.</string>
 
     <string name="permission_notifications_title">Notifications are off; ring and missed actions will not be visible.</string>
     <string name="permission_allow_notifications">Allow notifications</string>

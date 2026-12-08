@@ -170,11 +170,21 @@ class NotificationCenter(
                 .addAction(
                     0,
                     context.getString(R.string.notification_taken_late),
-                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 4, fromRing = false),
+                    action(
+                        AlarmActionReceiver.ACTION_TAKEN,
+                        ids,
+                        missedActionRequest(dose.id, 0),
+                        fromRing = false,
+                    ),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_skip),
-                    action(AlarmActionReceiver.ACTION_SKIP, ids, 5, fromRing = false),
+                    action(
+                        AlarmActionReceiver.ACTION_SKIP,
+                        ids,
+                        missedActionRequest(dose.id, 1),
+                        fromRing = false,
+                    ),
                 ).build()
         compat.notify(missedId(dose.id), notification)
     }
@@ -246,6 +256,14 @@ class NotificationCenter(
 
     private fun missedId(doseId: Long): Int = MISSED_BASE + (doseId xor (doseId ushr 32)).toInt()
 
+    // PendingIntent identity is request code + action/component/data; extras
+    // are not part of it. Per-dose request codes are required so two missed
+    // notifications cannot share an action target.
+    internal fun missedActionRequest(
+        doseId: Long,
+        action: Int,
+    ): Int = MISSED_ACTION_BASE + (doseId xor (doseId ushr 32)).toInt() * 2 + action
+
     private fun contentIntent(): PendingIntent =
         PendingIntent.getActivity(
             context,
@@ -262,5 +280,6 @@ class NotificationCenter(
         const val RING_CONTENT_REQUEST = 7
         const val GROUP_MISSED = "missed"
         const val MISSED_BASE = 2000
+        const val MISSED_ACTION_BASE = 20_000
     }
 }

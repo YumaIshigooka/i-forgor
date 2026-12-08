@@ -1,6 +1,7 @@
 package es.ishigooka.iforgor.ui.ring
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -19,7 +20,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 /** Full-screen ring surface for FULL_SCREEN pills; notification taps also land here. */
 class RingActivity : ComponentActivity() {
     private var doseIds by mutableStateOf<List<Long>>(emptyList())
+    private var locked by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,13 +50,22 @@ class RingActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
             )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_SECURE,
+        )
+        locked = keyguardManager.isKeyguardLocked
         doseIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
         setContent {
             IForgorTheme {
-                RingRoute(doseIds)
+                RingRoute(doseIds, locked)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        locked = keyguardManager.isKeyguardLocked
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -63,6 +73,9 @@ class RingActivity : ComponentActivity() {
         setIntent(intent)
         doseIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
     }
+
+    private val keyguardManager: KeyguardManager
+        get() = getSystemService(KeyguardManager::class.java)
 
     private fun android.content.Intent.longArrayExtra(key: String): List<Long> =
         getLongArrayExtra(key)?.toList().orEmpty()
@@ -73,10 +86,12 @@ class RingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RingRoute(ids: List<Long>) {
+private fun RingRoute(
+    ids: List<Long>,
+    locked: Boolean,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as IForgorApp
-    val scope = rememberCoroutineScope()
     var doses by remember { mutableStateOf<List<Dose>>(emptyList()) }
     var pills by remember { mutableStateOf<Map<Long, Pill>>(emptyMap()) }
     val settings by app.container.settings.settings
@@ -110,15 +125,24 @@ private fun RingRoute(ids: List<Long>) {
             text = stringResource(R.string.ring_title),
             style = MaterialTheme.typography.headlineLarge,
         )
-        doses.forEach { dose ->
+        if (locked) {
             Text(
-                text = pills[dose.pillId]?.name ?: stringResource(R.string.notification_missed_title),
-                style = MaterialTheme.typography.headlineSmall,
+                text = stringResource(R.string.ring_locked_message),
+                style = MaterialTheme.typography.bodyLarge,
             )
+        } else {
+            doses.forEach { dose ->
+                Text(
+                    text =
+                        pills[dose.pillId]?.name
+                            ?: stringResource(R.string.notification_missed_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            }
         }
         Button(
             onClick = {
-                scope.launch {
+                app.appScope.launch {
                     app.container.runtime.onAction(UserAction.TAKEN, ids.toLongArray(), fromRing = true)
                     (context as? Activity)?.finish()
                 }
@@ -128,7 +152,7 @@ private fun RingRoute(ids: List<Long>) {
         }
         Button(
             onClick = {
-                scope.launch {
+                app.appScope.launch {
                     app.container.runtime.onSnooze(ids.toLongArray())
                     (context as? Activity)?.finish()
                 }
@@ -138,7 +162,7 @@ private fun RingRoute(ids: List<Long>) {
         }
         Button(
             onClick = {
-                scope.launch {
+                app.appScope.launch {
                     app.container.runtime.onAction(UserAction.SKIPPED, ids.toLongArray(), fromRing = true)
                     (context as? Activity)?.finish()
                 }

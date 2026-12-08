@@ -141,7 +141,10 @@ class RingService : Service() {
                 setWakeMode(this@RingService, PowerManager.PARTIAL_WAKE_LOCK)
                 setDataSource(this@RingService, alarmUri(pill?.soundPath))
                 isLooping = true
-                prepare()
+                setOnPreparedListener { prepared ->
+                    if (mediaPlayer === prepared) prepared.start()
+                }
+                prepareAsync()
             }
         }.getOrNull()
 

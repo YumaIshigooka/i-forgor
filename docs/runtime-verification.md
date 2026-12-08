@@ -34,7 +34,7 @@ device, API level and outcome.
   system-sound ring notification is posted instead.
 - Time zone change and time set → alarms re-armed for the new zone.
 - Device idle/Doze → exact alarm fires; inexact fallback may be late.
-- Lock screen → generic public version; pill names hidden.
+- Lock screen → generic public version and a redacted ring screen; pill names hidden, screenshot blocked.
 - Force-stop → alarms are cancelled by Android; opening the app re-arms them.
 - Direct Boot → not supported; alarms return after the first unlock.
 
