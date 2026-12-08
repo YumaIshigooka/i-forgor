@@ -756,6 +756,24 @@ class AlarmPolicyTest {
             ) is SnoozeDecision.Accepted,
         )
 
+        // A moved normal occurrence inside grace still rings.
+        val justDue = AlarmPolicy.evaluate(
+            at("2026-12-07T08:05:00Z"),
+            utc,
+            defaults,
+            listOf(rule()),
+            listOf(dose(scheduledAt = at("2026-12-07T07:00:00Z"))),
+            emptySet(),
+        )
+        assertEquals(
+            listOf(RescheduledDose(dose(scheduledAt = at("2026-12-07T07:00:00Z")), at("2026-12-07T08:00:00Z"))),
+            justDue.rescheduled,
+        )
+        assertEquals(
+            listOf(dose(scheduledAt = at("2026-12-07T08:00:00Z"))),
+            justDue.ring?.doses,
+        )
+
         // A moved occurrence that is already beyond grace is missed, not rung.
         val late = AlarmPolicy.evaluate(
             at("2026-12-07T10:00:00Z"),
