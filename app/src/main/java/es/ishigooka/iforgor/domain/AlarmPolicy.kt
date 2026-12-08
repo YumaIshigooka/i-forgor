@@ -182,6 +182,7 @@ object AlarmPolicy {
         settings: AlarmSettings,
     ): TimeoutDecision {
         if (dose.status != DoseStatus.PENDING) return TimeoutDecision.Ignored
+        if (dose.snoozedUntil?.isAfter(now) == true) return TimeoutDecision.Ignored
         if (now.isBefore(dose.scheduledAt)) return TimeoutDecision.Ignored
         if (dose.autoSnoozeCount >= settings.autoSnoozeMax) {
             return TimeoutDecision.Miss(dose)

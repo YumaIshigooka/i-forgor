@@ -480,6 +480,12 @@ class AlarmPolicyTest {
 
         assertEquals(listOf(d), atTarget.ring?.doses)
         assertEquals(atTarget, again)
+
+        // A duplicate timeout while the dose is snoozed must not snooze it twice.
+        assertEquals(
+            TimeoutDecision.Ignored,
+            AlarmPolicy.onTimeout(d, at("2026-12-07T07:00:00Z"), defaults),
+        )
     }
 
     @Test
