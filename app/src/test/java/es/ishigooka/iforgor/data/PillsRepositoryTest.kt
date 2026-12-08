@@ -455,4 +455,41 @@ class PillsRepositoryTest {
         assertEquals(decision.newAutoSnoozeCount, stored.autoSnoozeCount)
         assertEquals(decision.until, stored.snoozedUntil)
     }
+
+    @Test
+    fun `P23 a rule cannot be reassigned from another pill`() = runBlocking {
+        val pillA = repo.savePill(pill("A"), listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
+        val pillB = repo.savePill(pill("B"), listOf(AlarmRule(defaultTime = LocalTime.of(9, 0))))
+        repo.refresh()
+        val ruleA = repo.snapshot.value.rules.single { it.pillId == pillA }
+        val ruleB = repo.snapshot.value.rules.single { it.pillId == pillB }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repo.savePill(
+                    pill("A").copy(id = pillA),
+                    listOf(ruleB.copy(pillId = pillB)),
+                )
+            }
+        }
+        repo.refresh()
+
+        assertTrue(repo.snapshot.value.rules.any { it.id == ruleA.id && it.pillId == pillA })
+        assertTrue(repo.snapshot.value.rules.any { it.id == ruleB.id && it.pillId == pillB })
+    }
+
+    @Test
+    fun `P24 duplicate rule ids are rejected`() = runBlocking {
+        val (pillId, rule) = savePillWithRule()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repo.savePill(pill().copy(id = pillId), listOf(rule, rule))
+            }
+        }
+        repo.refresh()
+
+        assertEquals(1, repo.snapshot.value.rules.size)
+        assertEquals(rule.id, repo.snapshot.value.rules.single().id)
+    }
 }

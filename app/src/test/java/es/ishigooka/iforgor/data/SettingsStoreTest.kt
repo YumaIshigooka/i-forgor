@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.domain.AlarmSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,5 +33,37 @@ class SettingsStoreTest {
 
         val reloaded = SettingsStore(context)
         assertEquals(custom, reloaded.settings.value)
+    }
+
+    @Test
+    fun `P25 settings bounds are shared and corrupted values clamp`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteSharedPreferences("alarm_settings")
+        try {
+            context.getSharedPreferences("alarm_settings", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("grace_minutes", 999)
+                .putInt("ring_timeout_seconds", 7200)
+                .putInt("default_snooze_minutes", 0)
+                .putInt("auto_snooze_base_minutes", 0)
+                .putInt("auto_snooze_max", 99)
+                .commit()
+
+            val readBack = SettingsStore(context).settings.value
+            assertEquals(240, readBack.graceMinutes)
+            assertEquals(1800, readBack.ringTimeoutSeconds)
+            assertEquals(1, readBack.defaultSnoozeMinutes)
+            assertEquals(1, readBack.autoSnoozeBaseMinutes)
+            assertEquals(10, readBack.autoSnoozeMax)
+
+            assertThrows(IllegalArgumentException::class.java) {
+                AlarmSettings(graceMinutes = 999)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                AlarmSettings(ringTimeoutSeconds = 7200)
+            }
+        } finally {
+            context.deleteSharedPreferences("alarm_settings")
+        }
     }
 }

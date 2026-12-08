@@ -13,10 +13,28 @@ data class AlarmSettings(
     val autoSnoozeMax: Int = 4,
 ) {
     init {
-        require(graceMinutes >= 0) { "graceMinutes must be >= 0" }
-        require(ringTimeoutSeconds > 0) { "ringTimeoutSeconds must be > 0" }
-        require(defaultSnoozeMinutes > 0) { "defaultSnoozeMinutes must be > 0" }
-        require(autoSnoozeBaseMinutes > 0) { "autoSnoozeBaseMinutes must be > 0" }
-        require(autoSnoozeMax >= 0) { "autoSnoozeMax must be >= 0" }
+        require(graceMinutes in GRACE_MINUTES) {
+            "graceMinutes must be in $GRACE_MINUTES"
+        }
+        require(ringTimeoutSeconds in RING_TIMEOUT_SECONDS) {
+            "ringTimeoutSeconds must be in $RING_TIMEOUT_SECONDS"
+        }
+        require(defaultSnoozeMinutes in DEFAULT_SNOOZE_MINUTES) {
+            "defaultSnoozeMinutes must be in $DEFAULT_SNOOZE_MINUTES"
+        }
+        require(autoSnoozeBaseMinutes in AUTO_SNOOZE_BASE_MINUTES) {
+            "autoSnoozeBaseMinutes must be in $AUTO_SNOOZE_BASE_MINUTES"
+        }
+        require(autoSnoozeMax in AUTO_SNOOZE_MAX) {
+            "autoSnoozeMax must be in $AUTO_SNOOZE_MAX"
+        }
+    }
+
+    companion object {
+        val GRACE_MINUTES: IntRange = 0..240
+        val RING_TIMEOUT_SECONDS: IntRange = 600..1800
+        val DEFAULT_SNOOZE_MINUTES: IntRange = 1..60
+        val AUTO_SNOOZE_BASE_MINUTES: IntRange = 1..60
+        val AUTO_SNOOZE_MAX: IntRange = 0..10
     }
 }
