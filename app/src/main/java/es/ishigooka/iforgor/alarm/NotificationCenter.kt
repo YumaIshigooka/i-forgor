@@ -16,6 +16,7 @@ import es.ishigooka.iforgor.MainActivity
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.ui.ring.RingActivity
 
 /** Channels and notification builders for ring, missed and foreground states. */
 @SuppressLint("MissingPermission")
@@ -105,7 +106,7 @@ class NotificationCenter(
                 .setSilent(!useSystemSound)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion(ids, snoozeMinutes))
-                .setContentIntent(contentIntent())
+                .setContentIntent(ringContentIntent(ids))
                 .setDeleteIntent(action(AlarmActionReceiver.ACTION_RING_DISMISSED, ids, 6, fromRing = true))
                 .addAction(
                     0,
@@ -121,7 +122,7 @@ class NotificationCenter(
                     action(AlarmActionReceiver.ACTION_SKIP, ids, 3, fromRing = true),
                 )
         if (fullScreen && canUseFullScreenIntent()) {
-            builder.setFullScreenIntent(contentIntent(), true)
+            builder.setFullScreenIntent(ringContentIntent(ids), true)
         }
         return builder.build()
     }
@@ -233,6 +234,16 @@ class NotificationCenter(
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             manager.canUseFullScreenIntent()
 
+    private fun ringContentIntent(ids: LongArray): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            RING_CONTENT_REQUEST,
+            Intent(context, RingActivity::class.java)
+                .putExtra(RingActivity.EXTRA_DOSE_IDS, ids)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
     private fun missedId(doseId: Long): Int = MISSED_BASE + (doseId xor (doseId ushr 32)).toInt()
 
     private fun contentIntent(): PendingIntent =
@@ -248,6 +259,7 @@ class NotificationCenter(
         const val CHANNEL_RING_FALLBACK = "ring_fallback"
         const val CHANNEL_MISSED = "missed"
         val RING_NOTIFICATION_ID = RingService.NOTIFICATION_ID
+        const val RING_CONTENT_REQUEST = 7
         const val GROUP_MISSED = "missed"
         const val MISSED_BASE = 2000
     }
