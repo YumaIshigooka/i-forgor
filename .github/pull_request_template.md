@@ -24,7 +24,7 @@ list the case IDs from docs/alarm-policy.md that it implements or changes
 
 ## How I verified
 
-<!-- Commands run, and their result. -->
+<!-- Commands run, and their result. See docs/testing.md for the expected coverage. -->
 
 ## Review pointers
 
