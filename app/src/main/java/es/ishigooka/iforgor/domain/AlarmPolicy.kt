@@ -77,13 +77,17 @@ sealed interface TimeoutDecision {
         val newAutoSnoozeCount: Int,
     ) : TimeoutDecision
 
-    data class Miss(val dose: Dose) : TimeoutDecision
+    data class Miss(
+        val dose: Dose,
+    ) : TimeoutDecision
 
     data object Ignored : TimeoutDecision
 }
 
 sealed interface SnoozeDecision {
-    data class Accepted(val until: Instant) : SnoozeDecision
+    data class Accepted(
+        val until: Instant,
+    ) : SnoozeDecision
 
     data object Rejected : SnoozeDecision
 }
@@ -106,7 +110,6 @@ sealed interface UserActionDecision {
  * for executing the ring/missed/re-arm actions.
  */
 object AlarmPolicy {
-
     /**
      * Evaluates all doses at [now].
      *
@@ -162,44 +165,50 @@ object AlarmPolicy {
         val newest = due.maxOfOrNull { it.scheduledAt }
         val missed = mutableListOf<Dose>()
 
-        val ring = if (newest == null) {
-            null
-        } else {
-            missed += due.filter { it.scheduledAt < newest }
-            val group = due.filter { it.scheduledAt == newest }
-            val ringable = group
-                .filter { isRingable(it, now, settings) }
-                .sortedBy { it.id }
-            missed += group.filter { shouldMiss(it, now, settings) }
-            if (ringable.isEmpty()) null else RingGroup(newest, ringable)
-        }
+        val ring =
+            if (newest == null) {
+                null
+            } else {
+                missed += due.filter { it.scheduledAt < newest }
+                val group = due.filter { it.scheduledAt == newest }
+                val ringable =
+                    group
+                        .filter { isRingable(it, now, settings) }
+                        .sortedBy { it.id }
+                missed += group.filter { shouldMiss(it, now, settings) }
+                if (ringable.isEmpty()) null else RingGroup(newest, ringable)
+            }
 
         // A future, non-snoozed dose is itself the next alarm; a due or
         // snoozed dose is covered by the ring/snooze plan, so the next
         // occurrence must move past it.
-        val coveredByRule = active
-            .filter { it.scheduledAt <= now || it.snoozedUntil != null }
-            .groupBy { it.ruleId }
-        val next = rules
-            .filter { it.enabled }
-            .mapNotNull { rule ->
-                val coveredUntil = coveredByRule[rule.id]
-                    ?.maxOfOrNull { it.scheduledAt }
-                    ?.let { maxOf(now, it) }
-                    ?: now
-                Schedule.nextOccurrence(rule, coveredUntil, zone)?.let { instant ->
-                    Occurrence(
-                        rule = rule,
-                        localDate = instant.atZone(zone).toLocalDate(),
-                        scheduledAt = instant,
-                    )
+        val coveredByRule =
+            active
+                .filter { it.scheduledAt <= now || it.snoozedUntil != null }
+                .groupBy { it.ruleId }
+        val next =
+            rules
+                .filter { it.enabled }
+                .mapNotNull { rule ->
+                    val coveredUntil =
+                        coveredByRule[rule.id]
+                            ?.maxOfOrNull { it.scheduledAt }
+                            ?.let { maxOf(now, it) }
+                            ?: now
+                    Schedule.nextOccurrence(rule, coveredUntil, zone)?.let { instant ->
+                        Occurrence(
+                            rule = rule,
+                            localDate = instant.atZone(zone).toLocalDate(),
+                            scheduledAt = instant,
+                        )
+                    }
                 }
-            }
 
         val missedIds = missed.map { it.id }.toSet()
-        val snoozes = active.filter { dose ->
-            dose.id !in missedIds && dose.snoozedUntil?.isAfter(now) == true
-        }
+        val snoozes =
+            active.filter { dose ->
+                dose.id !in missedIds && dose.snoozedUntil?.isAfter(now) == true
+            }
 
         return AlarmPlan(
             ring = ring,
@@ -213,7 +222,11 @@ object AlarmPolicy {
     /** For a snoozed dose the user's chosen time wins over `scheduledAt`. */
     private fun dueAt(dose: Dose): Instant = dose.snoozedUntil ?: dose.scheduledAt
 
-    private fun isRingable(dose: Dose, now: Instant, settings: AlarmSettings): Boolean {
+    private fun isRingable(
+        dose: Dose,
+        now: Instant,
+        settings: AlarmSettings,
+    ): Boolean {
         if (dose.autoSnoozeCount > settings.autoSnoozeMax) return false
         val snoozedUntil = dose.snoozedUntil
         if (snoozedUntil != null) return !snoozedUntil.isAfter(now)
@@ -222,7 +235,11 @@ object AlarmPolicy {
             lateBy <= Duration.ofMinutes(settings.graceMinutes.toLong())
     }
 
-    private fun shouldMiss(dose: Dose, now: Instant, settings: AlarmSettings): Boolean {
+    private fun shouldMiss(
+        dose: Dose,
+        now: Instant,
+        settings: AlarmSettings,
+    ): Boolean {
         if (dose.autoSnoozeCount > settings.autoSnoozeMax) return true
         if (dose.snoozedUntil != null) return false
         val lateBy = Duration.between(dose.scheduledAt, now)
@@ -253,8 +270,9 @@ object AlarmPolicy {
         if (dose.autoSnoozeCount >= settings.autoSnoozeMax) {
             return TimeoutDecision.Miss(dose)
         }
-        val delayMinutes = settings.autoSnoozeBaseMinutes.toLong() *
-            (1L shl dose.autoSnoozeCount)
+        val delayMinutes =
+            settings.autoSnoozeBaseMinutes.toLong() *
+                (1L shl dose.autoSnoozeCount)
         return TimeoutDecision.AutoSnooze(
             until = now.plus(Duration.ofMinutes(delayMinutes)),
             observedAutoSnoozeCount = dose.autoSnoozeCount,
@@ -289,12 +307,16 @@ object AlarmPolicy {
      * terminal. Dismissing a missed notification is a no-op and never
      * re-posts it.
      */
-    fun onUserAction(dose: Dose, action: UserAction): UserActionDecision =
+    fun onUserAction(
+        dose: Dose,
+        action: UserAction,
+    ): UserActionDecision =
         when (action) {
-            UserAction.TAKEN, UserAction.SKIPPED -> when (dose.status) {
-                DoseStatus.PENDING, DoseStatus.MISSED -> UserActionDecision.Apply
-                DoseStatus.TAKEN, DoseStatus.SKIPPED -> UserActionDecision.Ignore
-            }
+            UserAction.TAKEN, UserAction.SKIPPED ->
+                when (dose.status) {
+                    DoseStatus.PENDING, DoseStatus.MISSED -> UserActionDecision.Apply
+                    DoseStatus.TAKEN, DoseStatus.SKIPPED -> UserActionDecision.Ignore
+                }
 
             UserAction.DISMISS -> UserActionDecision.Ignore
         }
