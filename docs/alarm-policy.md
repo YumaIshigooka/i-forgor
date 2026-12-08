@@ -310,6 +310,7 @@ runtime owner. Tests are named after the ID.
 | C7 | timeout while `snoozedUntil` is still future | ignored, no double-snooze |
 | C8 | `autoSnoozeCount` above the cap | `MISSED`, never rings |
 | C9 | timeout on a terminal dose | ignored |
+| C10 | timeout before the effective due time | ignored |
 
 ### D — Missed terminal
 
@@ -370,7 +371,7 @@ runtime owner. Tests are named after the ID.
 | Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10 |
 | Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P22 |
 | Persistence: settings | typed alarm settings | P9 |
-| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C9, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
+| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H5 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
