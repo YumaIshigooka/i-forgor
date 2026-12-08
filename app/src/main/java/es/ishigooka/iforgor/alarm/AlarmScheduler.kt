@@ -9,12 +9,15 @@ import android.os.Build
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Schedule
+import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
 /** One exact alarm per rule; one exact alarm per pending snooze. */
 class AlarmScheduler(
     private val context: Context,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
@@ -24,7 +27,7 @@ class AlarmScheduler(
 
     fun schedule(rule: AlarmRule) {
         cancel(rule.id)
-        val at = Schedule.nextOccurrence(rule, Instant.now(), ZoneId.systemDefault()) ?: return
+        val at = Schedule.nextOccurrence(rule, Instant.now(clock), zone) ?: return
         arm(at, alarmIntent(rule.id, at))
     }
 
@@ -32,9 +35,12 @@ class AlarmScheduler(
         alarmManager.cancel(alarmIntent(ruleId, null))
     }
 
+    fun canScheduleExactAlarms(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+
     fun scheduleSnooze(dose: Dose) {
         val until = dose.snoozedUntil ?: return
-        if (!until.isAfter(Instant.now())) return
+        if (!until.isAfter(Instant.now(clock))) return
         cancelSnooze(dose.id)
         arm(until, snoozeIntent(dose.id))
     }

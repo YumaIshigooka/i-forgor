@@ -7,6 +7,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import es.ishigooka.iforgor.MainActivity
@@ -36,6 +39,24 @@ class NotificationCenter(
         )
         manager.createNotificationChannel(
             NotificationChannel(
+                CHANNEL_RING_FALLBACK,
+                context.getString(R.string.notification_channel_ring_fallback),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                    AudioAttributes
+                        .Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                enableVibration(true)
+                setShowBadge(true)
+            },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
                 CHANNEL_MISSED,
                 context.getString(R.string.notification_channel_missed),
                 NotificationManager.IMPORTANCE_DEFAULT,
@@ -59,6 +80,7 @@ class NotificationCenter(
         pills: Map<Long, Pill>,
         fullScreen: Boolean,
         snoozeMinutes: Int,
+        useSystemSound: Boolean,
     ): Notification {
         val ids = doses.map { it.id }.toLongArray()
         val names =
@@ -66,9 +88,10 @@ class NotificationCenter(
                 .mapNotNull { pills[it.pillId]?.name }
                 .joinToString(", ")
                 .ifBlank { context.getString(R.string.notification_ring_title) }
+        val channel = if (useSystemSound) CHANNEL_RING_FALLBACK else CHANNEL_RING
         val builder =
             NotificationCompat
-                .Builder(context, CHANNEL_RING)
+                .Builder(context, channel)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle(context.getString(R.string.notification_ring_title))
                 .setContentText(names)
@@ -77,28 +100,49 @@ class NotificationCenter(
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setOngoing(true)
                 .setAutoCancel(false)
-                .setSilent(true)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSilent(!useSystemSound)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion(ids, snoozeMinutes))
                 .setContentIntent(contentIntent())
                 .addAction(
                     0,
                     context.getString(R.string.notification_taken),
-                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 1),
+                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 1, fromRing = true),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_snooze, snoozeMinutes),
-                    action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2),
+                    action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2, fromRing = true),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_skip),
-                    action(AlarmActionReceiver.ACTION_SKIP, ids, 3),
+                    action(AlarmActionReceiver.ACTION_SKIP, ids, 3, fromRing = true),
                 )
-        if (fullScreen) builder.setFullScreenIntent(contentIntent(), true)
+        if (fullScreen && canUseFullScreenIntent()) {
+            builder.setFullScreenIntent(contentIntent(), true)
+        }
         return builder.build()
     }
 
     fun showRing(notification: Notification) {
         compat.notify(RING_NOTIFICATION_ID, notification)
+    }
+
+    fun showRingFallback(
+        doses: List<Dose>,
+        pills: Map<Long, Pill>,
+        snoozeMinutes: Int,
+    ) {
+        if (doses.isEmpty()) return
+        compat.notify(
+            RING_NOTIFICATION_ID,
+            ringNotification(
+                doses = doses,
+                pills = pills,
+                fullScreen = false,
+                snoozeMinutes = snoozeMinutes,
+                useSystemSound = true,
+            ),
+        )
     }
 
     fun showMissedSummary(
@@ -130,12 +174,12 @@ class NotificationCenter(
                 .setContentIntent(contentIntent())
                 .addAction(
                     0,
-                    context.getString(R.string.notification_taken),
-                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 4),
+                    context.getString(R.string.notification_taken_late),
+                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 4, fromRing = false),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_skip),
-                    action(AlarmActionReceiver.ACTION_SKIP, ids, 5),
+                    action(AlarmActionReceiver.ACTION_SKIP, ids, 5, fromRing = false),
                 ).build()
         compat.notify(MISSED_SUMMARY_ID, notification)
     }
@@ -148,19 +192,52 @@ class NotificationCenter(
         compat.cancel(MISSED_SUMMARY_ID)
     }
 
+    private fun publicVersion(
+        ids: LongArray,
+        snoozeMinutes: Int,
+    ): Notification =
+        NotificationCompat
+            .Builder(context, CHANNEL_RING)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.notification_ring_title))
+            .setOngoing(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(contentIntent())
+            .addAction(
+                0,
+                context.getString(R.string.notification_taken),
+                action(AlarmActionReceiver.ACTION_TAKEN, ids, 1, fromRing = true),
+            ).addAction(
+                0,
+                context.getString(R.string.notification_snooze, snoozeMinutes),
+                action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2, fromRing = true),
+            ).addAction(
+                0,
+                context.getString(R.string.notification_skip),
+                action(AlarmActionReceiver.ACTION_SKIP, ids, 3, fromRing = true),
+            ).build()
+
     private fun action(
         action: String,
         ids: LongArray,
         request: Int,
+        fromRing: Boolean,
     ): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             request,
             Intent(context, AlarmActionReceiver::class.java)
                 .setAction(action)
-                .putExtra(AlarmActionReceiver.EXTRA_DOSE_IDS, ids),
+                .putExtra(AlarmActionReceiver.EXTRA_DOSE_IDS, ids)
+                .putExtra(AlarmActionReceiver.EXTRA_FROM_RING, fromRing),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+
+    private fun canUseFullScreenIntent(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            manager.canUseFullScreenIntent()
 
     private fun contentIntent(): PendingIntent =
         PendingIntent.getActivity(
@@ -172,6 +249,7 @@ class NotificationCenter(
 
     private companion object {
         const val CHANNEL_RING = "ring"
+        const val CHANNEL_RING_FALLBACK = "ring_fallback"
         const val CHANNEL_MISSED = "missed"
         const val RING_NOTIFICATION_ID = 42
         const val MISSED_SUMMARY_ID = 2000

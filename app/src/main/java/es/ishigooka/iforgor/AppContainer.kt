@@ -34,6 +34,11 @@ class IForgorApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.notifications.createChannels()
-        appScope.launch { container.runtime.onBoot() }
+        // Re-arm after a force-stop without duplicating BootReceiver's
+        // catch-up ring. BootReceiver owns boot-time evaluation.
+        appScope.launch {
+            container.repository.refresh()
+            container.scheduler.scheduleAll(container.repository.current().rules)
+        }
     }
 }
