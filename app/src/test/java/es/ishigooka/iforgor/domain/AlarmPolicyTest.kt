@@ -755,6 +755,22 @@ class AlarmPolicyTest {
                 at("2026-12-07T07:45:00Z"),
             ) is SnoozeDecision.Accepted,
         )
+
+        // A moved occurrence that is already beyond grace is missed, not rung.
+        val late = AlarmPolicy.evaluate(
+            at("2026-12-07T10:00:00Z"),
+            utc,
+            defaults,
+            listOf(rule()),
+            listOf(dose(scheduledAt = at("2026-12-07T07:00:00Z"))),
+            emptySet(),
+        )
+        assertNull(late.ring)
+        assertEquals(
+            listOf(dose(scheduledAt = at("2026-12-07T08:00:00Z"))),
+            late.missed,
+        )
+        assertEquals(at("2026-12-08T08:00:00Z"), late.rearm.next.single().scheduledAt)
     }
 
     // -------------------------------------------------------------- extras
