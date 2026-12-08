@@ -15,7 +15,6 @@ class Db(
     context: Context,
     name: String? = DB_NAME,
 ) : SQLiteOpenHelper(context, name, null, VERSION) {
-
     init {
         // Recommended by the SQLite performance guide; applies before the DB opens.
         setWriteAheadLoggingEnabled(true)
@@ -35,7 +34,11 @@ class Db(
         db.execSQL(CREATE_DOSES_STATUS_INDEX)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun onUpgrade(
+        db: SQLiteDatabase,
+        oldVersion: Int,
+        newVersion: Int,
+    ) {
         // v1 is the first schema, so there is nothing to migrate yet. Failing
         // loudly is deliberate: a destructive fallback would silently delete
         // the user's dose history. Add real migrations before the next version.
