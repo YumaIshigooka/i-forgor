@@ -13,11 +13,14 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
-/** One exact alarm per rule; one exact alarm per pending snooze. */
+/**
+ * One alarm per rule and one per pending snooze. Exact when the user grants
+ * exact-alarm access; otherwise it falls back to an inexact idle alarm.
+ */
 class AlarmScheduler(
     private val context: Context,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
@@ -27,7 +30,7 @@ class AlarmScheduler(
 
     fun schedule(rule: AlarmRule) {
         cancel(rule.id)
-        val at = Schedule.nextOccurrence(rule, Instant.now(clock), zone) ?: return
+        val at = Schedule.nextOccurrence(rule, Instant.now(clock), zoneProvider()) ?: return
         arm(at, alarmIntent(rule.id, at))
     }
 
@@ -79,8 +82,7 @@ class AlarmScheduler(
             context,
             SNOOZE_REQUEST_BASE + requestCode(doseId),
             Intent(context, AlarmReceiver::class.java)
-                .setAction(AlarmReceiver.ACTION_SNOOZE_ALARM)
-                .putExtra(AlarmReceiver.EXTRA_DOSE_ID, doseId),
+                .setAction(AlarmReceiver.ACTION_SNOOZE_ALARM),
             FLAGS,
         )
 

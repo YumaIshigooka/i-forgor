@@ -1,6 +1,7 @@
 package es.ishigooka.iforgor.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,18 +42,30 @@ class DbTest {
     }
 
     @Test
-    fun `P27 v1 to v2 adds the scheduled index`() {
-        val database = db.writableDatabase
-        database.execSQL("DROP INDEX idx_doses_scheduled")
+    fun `P27 a real v1 database upgrades and gets the scheduled index`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "v1-${System.nanoTime()}.db"
+        val file = context.getDatabasePath(name)
+        file.parentFile?.mkdirs()
 
-        db.onUpgrade(database, 1, 2)
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { v1 ->
+            v1.execSQL("CREATE TABLE doses (id INTEGER PRIMARY KEY, scheduled_at INTEGER)")
+            v1.version = 1
+        }
 
-        val exists =
-            database
-                .rawQuery(
-                    "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_doses_scheduled'",
-                    null,
-                ).use { it.moveToFirst() }
-        assertTrue(exists)
+        val upgraded = Db(context, name)
+        try {
+            assertEquals(2, upgraded.readableDatabase.version)
+            val exists =
+                upgraded.readableDatabase
+                    .rawQuery(
+                        "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_doses_scheduled'",
+                        null,
+                    ).use { it.moveToFirst() }
+            assertTrue(exists)
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(name)
+        }
     }
 }

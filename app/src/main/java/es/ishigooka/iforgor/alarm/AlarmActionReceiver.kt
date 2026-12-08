@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.domain.UserAction
 import kotlinx.coroutines.launch
@@ -19,11 +20,13 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val fromRing = intent.getBooleanExtra(EXTRA_FROM_RING, false)
         app.appScope.launch {
             try {
-                when (intent.action) {
-                    ACTION_TAKEN -> app.container.runtime.onAction(UserAction.TAKEN, ids, fromRing)
-                    ACTION_SKIP -> app.container.runtime.onAction(UserAction.SKIPPED, ids, fromRing)
-                    ACTION_SNOOZE -> app.container.runtime.onSnooze(ids)
-                }
+                runCatching {
+                    when (intent.action) {
+                        ACTION_TAKEN -> app.container.runtime.onAction(UserAction.TAKEN, ids, fromRing)
+                        ACTION_SKIP -> app.container.runtime.onAction(UserAction.SKIPPED, ids, fromRing)
+                        ACTION_SNOOZE -> app.container.runtime.onSnooze(ids)
+                    }
+                }.onFailure { Log.e(TAG, "notification action failed", it) }
             } finally {
                 pending.finish()
             }
@@ -31,6 +34,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private const val TAG = "AlarmActionReceiver"
         const val ACTION_TAKEN = "es.ishigooka.iforgor.action.TAKEN"
         const val ACTION_SKIP = "es.ishigooka.iforgor.action.SKIP"
         const val ACTION_SNOOZE = "es.ishigooka.iforgor.action.SNOOZE"

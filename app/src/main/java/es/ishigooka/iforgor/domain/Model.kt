@@ -66,7 +66,8 @@ data class AlarmRule(
  * A single expected dose occurrence and what the user did about it.
  *
  * [snoozedUntil] is set only while the dose is PENDING. [autoSnoozeCount] is
- * policy-enforced (0..4); persistence stores whatever the policy writes.
+ * policy-enforced (default cap 4, configurable up to 10); persistence stores
+ * whatever the policy writes.
  */
 data class Dose(
     val id: Long = 0L,

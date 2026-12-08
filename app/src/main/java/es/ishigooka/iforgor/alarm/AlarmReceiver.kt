@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import es.ishigooka.iforgor.IForgorApp
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -17,20 +18,19 @@ class AlarmReceiver : BroadcastReceiver() {
         val app = context.applicationContext as IForgorApp
         app.appScope.launch {
             try {
-                when (intent.action) {
-                    ACTION_ALARM -> {
-                        val ruleId = intent.getLongExtra(EXTRA_RULE_ID, -1L)
-                        val at = intent.getLongExtra(EXTRA_SCHEDULED_AT, -1L)
-                        if (ruleId != -1L && at != -1L) {
-                            app.container.runtime.onAlarm(ruleId, Instant.ofEpochMilli(at))
+                runCatching {
+                    when (intent.action) {
+                        ACTION_ALARM -> {
+                            val ruleId = intent.getLongExtra(EXTRA_RULE_ID, -1L)
+                            val at = intent.getLongExtra(EXTRA_SCHEDULED_AT, -1L)
+                            if (ruleId != -1L && at != -1L) {
+                                app.container.runtime.onAlarm(ruleId, Instant.ofEpochMilli(at))
+                            }
                         }
-                    }
 
-                    ACTION_SNOOZE_ALARM -> {
-                        val doseId = intent.getLongExtra(EXTRA_DOSE_ID, -1L)
-                        if (doseId != -1L) app.container.runtime.onSnoozeAlarm(doseId)
+                        ACTION_SNOOZE_ALARM -> app.container.runtime.onSnoozeAlarm()
                     }
-                }
+                }.onFailure { Log.e(TAG, "alarm delivery failed", it) }
             } finally {
                 pending.finish()
             }
@@ -38,10 +38,10 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private const val TAG = "AlarmReceiver"
         const val ACTION_ALARM = "es.ishigooka.iforgor.action.ALARM"
         const val ACTION_SNOOZE_ALARM = "es.ishigooka.iforgor.action.SNOOZE_ALARM"
         const val EXTRA_RULE_ID = "rule_id"
         const val EXTRA_SCHEDULED_AT = "scheduled_at"
-        const val EXTRA_DOSE_ID = "dose_id"
     }
 }

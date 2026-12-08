@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -27,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -35,6 +39,7 @@ import es.ishigooka.iforgor.ui.theme.IForgorTheme
 
 class MainActivity : ComponentActivity() {
     private var permissions by mutableStateOf(PermissionState())
+    private var requestedNotifications = false
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -44,6 +49,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        requestedNotifications = savedInstanceState?.getBoolean(KEY_NOTIFICATION_REQUESTED) ?: false
         refreshPermissions()
         setContent {
             IForgorTheme {
@@ -59,9 +65,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
+            !permissions.notifications &&
+            !requestedNotifications
         ) {
+            requestedNotifications = true
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -69,6 +76,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_NOTIFICATION_REQUESTED, requestedNotifications)
     }
 
     private fun refreshPermissions() {
@@ -83,19 +95,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestNotifications() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            (
+                !requestedNotifications ||
+                    shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            )
+        ) {
+            requestedNotifications = true
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            startActivity(
+            startSettings(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
             )
         }
     }
 
+    private fun startSettings(intent: Intent) {
+        runCatching { startActivity(intent) }
+    }
+
     private fun requestExactAlarms() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            startActivity(
+            startSettings(
                 Intent(
                     Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                     "package:$packageName".toUri(),
@@ -106,7 +128,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestFullScreen() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startActivity(
+            startSettings(
                 Intent(
                     Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
                     "package:$packageName".toUri(),
@@ -115,6 +137,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private const val KEY_NOTIFICATION_REQUESTED = "notification_requested"
 
 private data class PermissionState(
     val notifications: Boolean = true,
@@ -134,6 +158,7 @@ private fun PermissionScreen(
         modifier =
             modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.Start,
@@ -141,6 +166,7 @@ private fun PermissionScreen(
         Text(
             text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.semantics { heading() },
         )
         Text(
             text = stringResource(R.string.app_status),

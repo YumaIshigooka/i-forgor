@@ -34,11 +34,8 @@ class IForgorApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.notifications.createChannels()
-        // Re-arm after a force-stop without duplicating BootReceiver's
-        // catch-up ring. BootReceiver owns boot-time evaluation.
-        appScope.launch {
-            container.repository.refresh()
-            container.scheduler.scheduleAll(container.repository.current().rules)
-        }
+        // Catch up after a force-stop without starting a mediaPlayback FGS
+        // from a background process. BootReceiver does the same on boot.
+        appScope.launch { container.runtime.onBoot(allowService = false) }
     }
 }

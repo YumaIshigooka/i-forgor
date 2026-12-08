@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import es.ishigooka.iforgor.IForgorApp
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
@@ -27,7 +28,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -35,6 +39,7 @@ import java.io.File
 @SuppressLint("MissingPermission")
 class RingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val startMutex = Mutex()
     private val doseIds = mutableSetOf<Long>()
 
     @Volatile private var mediaPlayer: MediaPlayer? = null
@@ -72,42 +77,48 @@ class RingService : Service() {
         }
 
         val app = application as IForgorApp
-        app.appScope.launch {
-            val snapshot = app.container.repository.current()
-            val doses = snapshot.doses.filter { it.id in snapshotIds && it.status == DoseStatus.PENDING }
-            if (doses.isEmpty()) {
-                stopSelf()
-                return@launch
-            }
-            val pills = snapshot.pills.associateBy { it.id }
-            val fullScreen = doses.any { pills[it.pillId]?.ringStyle == RingStyle.FULL_SCREEN }
-            val exactAlarms = app.container.scheduler.canScheduleExactAlarms()
-            val hadPlayer = mediaPlayer != null
-            val player =
-                if (exactAlarms && !hadPlayer) {
-                    withContext(Dispatchers.IO) { createPlayer(pills[doses.first().pillId]) }
-                } else {
-                    null
+        serviceScope.launch {
+            startMutex.withLock {
+                val snapshot = app.container.repository.current()
+                val doses = snapshot.doses.filter { it.id in snapshotIds && it.status == DoseStatus.PENDING }
+                if (doses.isEmpty()) {
+                    stopSelf()
+                    return@launch
                 }
-            val useSystemSound = !exactAlarms || (!hadPlayer && player == null)
-            val notification =
-                app.container.notifications.ringNotification(
-                    doses = doses,
-                    pills = pills,
-                    fullScreen = fullScreen,
-                    snoozeMinutes = app.container.settings.settings.value.defaultSnoozeMinutes,
-                    useSystemSound = useSystemSound,
-                )
+                val pills = snapshot.pills.associateBy { it.id }
+                val fullScreen = doses.any { pills[it.pillId]?.ringStyle == RingStyle.FULL_SCREEN }
+                val exactAlarms = app.container.scheduler.canScheduleExactAlarms()
+                val hadPlayer = mediaPlayer != null
+                val player =
+                    if (exactAlarms && !hadPlayer) {
+                        withContext(Dispatchers.IO) { createPlayer(pills[doses.first().pillId]) }
+                    } else {
+                        null
+                    }
+                if (!isActive) {
+                    player?.release()
+                    return@withLock
+                }
+                val useSystemSound = !exactAlarms || (!hadPlayer && player == null)
+                val notification =
+                    app.container.notifications.ringNotification(
+                        doses = doses,
+                        pills = pills,
+                        fullScreen = fullScreen,
+                        snoozeMinutes = app.container.settings.settings.value.defaultSnoozeMinutes,
+                        useSystemSound = useSystemSound,
+                    )
 
-            withContext(Dispatchers.Main) {
-                app.container.notifications.showRing(notification)
-                if (player != null) {
-                    mediaPlayer = player
-                    player.start()
-                    startVibrating()
+                withContext(Dispatchers.Main) {
+                    app.container.notifications.showRing(notification)
+                    if (player != null) {
+                        mediaPlayer = player
+                        player.start()
+                        startVibrating()
+                    }
+                    acquireWakeLock()
+                    scheduleTimeout(doses.map { it.id })
                 }
-                acquireWakeLock()
-                if (timeout == null) scheduleTimeout(doses.map { it.id })
             }
         }
         return START_NOT_STICKY
@@ -167,6 +178,7 @@ class RingService : Service() {
     }
 
     private fun scheduleTimeout(ids: List<Long>) {
+        timeout?.cancel()
         val app = application as IForgorApp
         timeout =
             serviceScope.launch {
@@ -195,7 +207,7 @@ class RingService : Service() {
     companion object {
         const val NOTIFICATION_ID = 42
         const val EXTRA_DOSE_IDS = "dose_ids"
-        private const val RING_WAKE_LOCK_MS = 35 * 60 * 1_000L
+        private val RING_WAKE_LOCK_MS: Long = AlarmSettings.RING_TIMEOUT_SECONDS.last * 1_000L + 300_000L
 
         fun start(
             context: Context,

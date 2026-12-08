@@ -22,10 +22,11 @@ class AlarmRuntime(
     private val scheduler: AlarmScheduler,
     private val notifications: NotificationCenter,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
     suspend fun onBoot(allowService: Boolean = true) {
         val now = Instant.now(clock)
+        val zone = zoneProvider()
         repository.refresh()
         val snapshot = repository.current()
         val requests =
@@ -36,7 +37,7 @@ class AlarmRuntime(
                 }
         repository.ensureDoses(requests, zone)
         repository.refresh()
-        evaluateAndApply(now, allowService)
+        evaluateAndApply(now, allowService, zone)
     }
 
     suspend fun onAlarm(
@@ -44,10 +45,11 @@ class AlarmRuntime(
         scheduledAt: Instant,
     ) {
         val now = Instant.now(clock)
+        val zone = zoneProvider()
+        repository.refresh()
         val rule = repository.current().rules.firstOrNull { it.id == ruleId }
         if (rule == null) {
-            repository.refresh()
-            evaluateAndApply(now, allowService = true)
+            evaluateAndApply(now, allowService = true, zone = zone)
             return
         }
         val expected = Schedule.occurrenceOn(rule, scheduledAt.atZone(zone).toLocalDate(), zone)
@@ -59,12 +61,12 @@ class AlarmRuntime(
         }
         repository.ensureDose(rule, scheduledAt, zone)
         repository.refresh()
-        evaluateAndApply(now, allowService = true)
+        evaluateAndApply(now, allowService = true, zone = zone)
     }
 
-    suspend fun onSnoozeAlarm(doseId: Long) {
+    suspend fun onSnoozeAlarm() {
         repository.refresh()
-        evaluateAndApply(Instant.now(clock), allowService = true)
+        evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
     }
 
     suspend fun onAction(
@@ -72,6 +74,7 @@ class AlarmRuntime(
         doseIds: LongArray,
         fromRing: Boolean,
     ) {
+        repository.refresh()
         val doses = repository.current().doses.associateBy { it.id }
         when (action) {
             UserAction.TAKEN ->
@@ -94,10 +97,9 @@ class AlarmRuntime(
     }
 
     suspend fun onSnooze(doseIds: LongArray) {
-        val until =
-            Instant
-                .now(clock)
-                .plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
+        val now = Instant.now(clock)
+        val until = now.plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
+        repository.refresh()
         val doses = repository.current().doses.associateBy { it.id }
         doseIds.forEach { id ->
             val dose = doses[id] ?: return@forEach
@@ -107,7 +109,7 @@ class AlarmRuntime(
                     Instant.now(clock),
                 ) is es.ishigooka.iforgor.domain.SnoozeDecision.Accepted
             ) {
-                repository.snooze(id, until, auto = false)
+                repository.snooze(id, until, auto = false, now = now)
             }
         }
         finishInteraction(doseIds, fromRing = true)
@@ -115,6 +117,7 @@ class AlarmRuntime(
 
     suspend fun onRingTimeout(doseIds: List<Long>) {
         val now = Instant.now(clock)
+        repository.refresh()
         val snapshot = repository.current()
         val currentSettings = settings.settings.value
         var missedAny = false
@@ -141,7 +144,7 @@ class AlarmRuntime(
         if (missedAny) refreshMissedNotification()
         notifications.cancelRing()
         RingService.stop(context)
-        evaluateAndApply(now, allowService = true)
+        evaluateAndApply(now, allowService = true, zone = zoneProvider())
     }
 
     private suspend fun finishInteraction(
@@ -155,12 +158,13 @@ class AlarmRuntime(
         }
         repository.refresh()
         if (!fromRing) refreshMissedNotification()
-        evaluateAndApply(Instant.now(clock), allowService = true)
+        evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
     }
 
     private suspend fun evaluateAndApply(
         now: Instant,
         allowService: Boolean,
+        zone: ZoneId,
     ) {
         val snapshot = repository.current()
         val plan =
@@ -173,18 +177,26 @@ class AlarmRuntime(
                 changedRuleIds = emptySet(),
             )
 
-        plan.stale.forEach {
-            repository.deletePendingDose(it.id)
-            scheduler.cancelSnooze(it.id)
+        // Never destructively clean rules while a corrupt row means a
+        // missing rule may actually be a corrupt rule.
+        if (snapshot.corruptRows == 0) {
+            plan.stale.forEach {
+                repository.deletePendingDose(it.id)
+                scheduler.cancelSnooze(it.id)
+            }
         }
         plan.rescheduled.forEach { repository.rescheduleDose(it.dose.id, it.scheduledAt) }
         if (plan.stale.isNotEmpty() || plan.rescheduled.isNotEmpty()) repository.refresh()
 
-        plan.missed.forEach { repository.markMissed(it.id) }
+        plan.missed.forEach {
+            repository.markMissed(it.id)
+            scheduler.cancelSnooze(it.id)
+        }
         repository.refresh()
         if (plan.missed.isNotEmpty()) refreshMissedNotification()
 
         val afterMissed = repository.current()
+        if (plan.ring == null) notifications.cancelRing()
         plan.ring?.let { group ->
             if (allowService) {
                 // A background FGS start can be rejected on newer Android; the

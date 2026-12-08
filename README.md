@@ -65,8 +65,8 @@ it and uploads the unsigned artifact.
 - H1–H5 have not been run on a device yet.
 - If exact-alarm access is denied, alarms can be inexact and late; the app
   falls back to a system-sound ring notification when the alarm eventually fires.
-- `POST_NOTIFICATIONS` and exact-alarm requests are in the permission gate, but
-  the app is not usable as a reminder until they are granted.
+- `POST_NOTIFICATIONS`, exact-alarm and full-screen requests are in the
+  permission gate, but the app is not usable as a reminder until they are granted.
 - Direct Boot is not supported: alarms are restored after the first unlock.
 - The ring screen, snooze-until picker, widget and export are not built yet.
 

@@ -397,7 +397,7 @@ class PillsRepository(
         val db = helper.writableDatabase
         return db.transaction(exclusive = false) {
             var corrupt = 0
-            val overrides = readOverrides(db)
+            val overrides = readOverrides(db) { corrupt++ }
             val pills =
                 db
                     .rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
@@ -503,10 +503,13 @@ class PillsRepository(
             }
     }
 
-    private fun readOverrides(db: SQLiteDatabase): Map<Long, Map<DayOfWeek, LocalTime>> =
+    private fun readOverrides(
+        db: SQLiteDatabase,
+        onCorrupt: () -> Unit = {},
+    ): Map<Long, Map<DayOfWeek, LocalTime>> =
         db
             .rawQuery("SELECT rule_id, day_of_week, minutes FROM day_overrides", null)
-            .use { cursor -> cursor.readOverrides() }
+            .use { cursor -> cursor.readOverrides(onCorrupt) }
 
     private fun readOverridesForPill(
         db: SQLiteDatabase,
@@ -523,25 +526,17 @@ class PillsRepository(
                 arrayOf(pillId.toString()),
             ).use { cursor -> cursor.readOverrides() }
 
-    private fun Cursor.readOverrides(): Map<Long, Map<DayOfWeek, LocalTime>> {
+    private fun Cursor.readOverrides(onCorrupt: () -> Unit = {}): Map<Long, Map<DayOfWeek, LocalTime>> {
         val result = mutableMapOf<Long, MutableMap<DayOfWeek, LocalTime>>()
         while (moveToNext()) {
             runCatching {
                 val ruleId = getLong(0)
                 val day = DayOfWeek.of(getInt(1))
                 result.getOrPut(ruleId) { mutableMapOf() }[day] = fromMinutes(getInt(2))
-            }
+            }.onFailure { onCorrupt() }
         }
         return result
     }
-
-    private fun queryDose(
-        db: SQLiteDatabase,
-        doseId: Long,
-    ): Dose? =
-        db
-            .rawQuery("SELECT * FROM doses WHERE id = ?", arrayOf(doseId.toString()))
-            .use { cursor -> if (cursor.moveToFirst()) cursor.toDose() else null }
 
     private fun queryDose(
         db: SQLiteDatabase,

@@ -103,6 +103,7 @@ Triggered by "Snooze 10 min" (default, configurable) or "Snooze until…".
 - **No cap** and no backoff.
 - **Resets `autoSnoozeCount` to 0.**
 - Does not count as an automatic attempt.
+- A target before the dose's effective due time is rejected.
 - Still subject to supersession (R2).
 - If the target crosses a later dose, the UI warns that the later dose will
   replace this reminder; the policy then applies R2 at that later dose.
@@ -229,7 +230,7 @@ data class Dose(
     val status: DoseStatus,
     val actedAt: Instant?,
     val snoozedUntil: Instant?,   // null unless snoozed
-    val autoSnoozeCount: Int,     // 0..4, reset by manual snooze
+    val autoSnoozeCount: Int,     // policy cap (default 4), reset by manual snooze
     val snoozeCount: Int,         // total, for history
 )
 ```
@@ -261,11 +262,12 @@ migration and backup policy: [persistence.md](persistence.md).
 | `rearm.next` | next occurrence per enabled rule |
 | `rearm.snoozes` | future `snoozedUntil` rows, excluding anything missed |
 
-The runtime passes `changedRuleIds` for rules whose schedule the user edited;
-those rows become `stale` (R8). A `scheduledAt` mismatch not in that set is a
-zone move and becomes `rescheduled` (G3). `rescheduled` is a data update, not
-an alarm; `rearm.next` is the alarm. The runtime must not arm the same
-occurrence twice.
+A `scheduledAt` mismatch not in `changedRuleIds` is a zone move and becomes
+`rescheduled` (G3). The current runtime passes an empty `changedRuleIds`: the
+repository deletes `PENDING` rows on a schedule edit, and `onAlarm` ignores an
+alarm whose `scheduledAt` no longer matches the rule. The policy branch remains
+for callers that have an explicit edit signal. `rescheduled` is a data update,
+not an alarm; `rearm.next` is the alarm.
 
 ## 7. Test matrix
 
@@ -283,6 +285,7 @@ runtime owner. Tests are named after the ID.
 | A4 | `lateBy == grace + 1` | missed, no ring |
 | A5 | 4 h late, no newer dose | missed, no ring |
 | A6 | 4 h late, newer dose also due | newer rings, older missed |
+| A6b | both due doses are beyond grace | no ring, both missed |
 | A7 | two doses, same `scheduledAt` | one ring group |
 | A8 | older dose snoozed, newer dose becomes due | snooze cancelled, older missed, newer rings |
 
@@ -393,7 +396,7 @@ Persistence-specific cases:
 | P3 | `snoozedUntil` / `autoSnoozeCount` round-trip |
 | P4 | deleting a rule keeps dose history |
 | P5 | `savePill` is transactional (pill + rules + overrides) |
-| P6 | schema version 1 migration entry point |
+| P6 | schema version 2 is reported by the helper |
 | P7 | rule time edit drops `PENDING` doses, keeps terminal history |
 | P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history |
 | P9 | settings round-trip and survive a new instance |

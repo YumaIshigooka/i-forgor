@@ -3,12 +3,14 @@ package es.ishigooka.iforgor.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import es.ishigooka.iforgor.IForgorApp
 import kotlinx.coroutines.launch
 
 /** Re-arms alarms and applies boot catch-up after boot, time or timezone changes. */
 class BootReceiver : BroadcastReceiver() {
     private companion object {
+        const val TAG = "BootReceiver"
         const val ACTION_EXACT_ALARM_PERMISSION_STATE =
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
     }
@@ -38,7 +40,8 @@ class BootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as IForgorApp
         app.appScope.launch {
             try {
-                app.container.runtime.onBoot(allowService)
+                runCatching { app.container.runtime.onBoot(allowService) }
+                    .onFailure { Log.e(TAG, "boot catch-up failed", it) }
             } finally {
                 pending.finish()
             }

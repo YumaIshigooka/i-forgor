@@ -81,6 +81,7 @@ class NotificationCenter(
         fullScreen: Boolean,
         snoozeMinutes: Int,
         useSystemSound: Boolean,
+        ongoing: Boolean = true,
     ): Notification {
         val ids = doses.map { it.id }.toLongArray()
         val names =
@@ -98,8 +99,8 @@ class NotificationCenter(
                 .setStyle(NotificationCompat.BigTextStyle().bigText(names))
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setOngoing(true)
-                .setAutoCancel(false)
+                .setOngoing(ongoing)
+                .setAutoCancel(!ongoing)
                 .setSilent(!useSystemSound)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion(ids, snoozeMinutes))
@@ -141,6 +142,7 @@ class NotificationCenter(
                 fullScreen = false,
                 snoozeMinutes = snoozeMinutes,
                 useSystemSound = true,
+                ongoing = false,
             ),
         )
     }
@@ -251,7 +253,7 @@ class NotificationCenter(
         const val CHANNEL_RING = "ring"
         const val CHANNEL_RING_FALLBACK = "ring_fallback"
         const val CHANNEL_MISSED = "missed"
-        const val RING_NOTIFICATION_ID = 42
+        val RING_NOTIFICATION_ID = RingService.NOTIFICATION_ID
         const val MISSED_SUMMARY_ID = 2000
     }
 }

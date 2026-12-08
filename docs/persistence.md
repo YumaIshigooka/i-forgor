@@ -51,6 +51,7 @@ Key decisions:
 - `idx_doses_local_date` — history range queries.
 - `idx_doses_pill_date` — per-pill history.
 - `idx_doses_status_scheduled` — pending-dose scan and ordering.
+- `idx_doses_scheduled` — full history ordering and boot scans.
 
 ## Transactions and WAL
 
@@ -92,10 +93,11 @@ window is the next persistence change before history grows.
 
 ## Migrations
 
-Schema v1 is the first version. `onUpgrade` **fails loudly** instead of dropping
-tables: a destructive fallback would silently erase dose history. Before
-shipping v2, add explicit `Migrator` steps and a test that opens a real v1
-database and upgrades it. Do not replace this with a "drop and recreate".
+v2 adds `idx_doses_scheduled`; the v1 → v2 upgrade only creates that index, and
+`P27` opens a real v1 database file and upgrades it. Unknown upgrade paths still
+fail loudly (P10) instead of dropping tables: a destructive fallback would
+silently erase dose history. Future table/column changes need explicit steps and
+the same real-v1 test pattern; do not replace this with a "drop and recreate".
 
 ## Backups
 
