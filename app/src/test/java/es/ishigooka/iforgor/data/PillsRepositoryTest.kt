@@ -610,4 +610,37 @@ class PillsRepositoryTest {
                     .id,
             )
         }
+
+    @Test
+    fun `P28 corrupt rows are skipped and counted`() =
+        runBlocking {
+            val (_, rule) = savePillWithRule()
+            requireNotNull(repo.ensureDose(rule, at, zone))
+
+            db.writableDatabase.execSQL("UPDATE pills SET ring_style = 'BOGUS'")
+            db.writableDatabase.execSQL("UPDATE alarm_rules SET start_date = 'not-a-date'")
+
+            repo.refresh()
+            val snapshot = repo.snapshot.value
+            assertTrue(snapshot.pills.isEmpty())
+            assertTrue(snapshot.rules.isEmpty())
+            assertEquals(1, snapshot.doses.size)
+            assertEquals(2, snapshot.corruptRows)
+        }
+
+    @Test
+    fun `P29 ensureDoses materializes a batch in one pass`() =
+        runBlocking {
+            val (_, rule) = savePillWithRule()
+            val requests =
+                listOf(
+                    EnsureDoseRequest(rule, at),
+                    EnsureDoseRequest(rule, at.plusSeconds(86_400)),
+                )
+
+            val doses = repo.ensureDoses(requests, zone)
+
+            assertEquals(2, doses.filterNotNull().size)
+            assertEquals(2, repo.snapshot.value.doses.size)
+        }
 }
