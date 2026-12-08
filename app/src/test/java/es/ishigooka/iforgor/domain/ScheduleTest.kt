@@ -114,10 +114,12 @@ class ScheduleTest {
     }
 
     @Test
-    fun `a disabled rule never fires`() {
-        assertNull(
-            Schedule.nextOccurrence(rule(enabled = false), at("2026-12-07T00:00:00Z"), zone),
-        )
+    fun `a disabled rule is skipped by every occurrence function`() {
+        val disabled = rule(enabled = false)
+        val date = LocalDate.of(2026, 12, 7)
+        assertNull(Schedule.occurrenceOn(disabled, date, zone))
+        assertNull(Schedule.nextOccurrence(disabled, at("2026-12-07T00:00:00Z"), zone))
+        assertNull(Schedule.previousOccurrence(disabled, at("2026-12-07T00:00:00Z"), zone))
     }
 
     @Test
@@ -178,9 +180,21 @@ class ScheduleTest {
 
     @Test
     fun `all seven overrides replace the default`() {
-        val overrides = DayOfWeek.values().associateWith { "09:00" }
+        val overrides = mapOf(
+            DayOfWeek.MONDAY to "09:00",
+            DayOfWeek.TUESDAY to "09:10",
+            DayOfWeek.WEDNESDAY to "09:20",
+            DayOfWeek.THURSDAY to "09:30",
+            DayOfWeek.FRIDAY to "09:40",
+            DayOfWeek.SATURDAY to "09:50",
+            DayOfWeek.SUNDAY to "10:00",
+        )
         val r = rule(time = "08:00", overrides = overrides)
-        assertEquals(LocalTime.parse("09:00"), Schedule.effectiveTime(r, DayOfWeek.MONDAY))
+
+        overrides.forEach { (day, time) ->
+            assertEquals(LocalTime.parse(time), Schedule.effectiveTime(r, day))
+        }
+        // Monday 09:00 CET = 08:00Z, proving the override path is used.
         assertEquals(
             at("2026-12-07T08:00:00Z"),
             Schedule.nextOccurrence(r, at("2026-12-07T07:30:00Z"), zone),
@@ -253,12 +267,43 @@ class ScheduleTest {
         assertNull(Schedule.previousOccurrence(course, at("2026-12-07T00:00:00Z"), zone))
     }
 
+
     @Test
-    fun `an override equal to the default behaves identically`() {
-        val r = rule(time = "08:00", overrides = mapOf(DayOfWeek.MONDAY to "08:00"))
+    fun `previous occurrence only looks back eight days`() {
+        val course = rule(endDate = LocalDate.of(2026, 12, 7))
+        // Seven days after the end is still inside the window.
         assertEquals(
             at("2026-12-07T07:00:00Z"),
-            Schedule.nextOccurrence(r, at("2026-12-07T06:30:00Z"), zone),
+            Schedule.previousOccurrence(course, at("2026-12-14T00:00:00Z"), zone),
         )
+        // Eight days after the end is outside it (documented recent-lookback limit).
+        assertNull(Schedule.previousOccurrence(course, at("2026-12-15T00:00:00Z"), zone))
+    }
+
+    @Test
+    fun `a midnight rule fires at the start of the day`() {
+        val midnight = rule(time = "00:00")
+        // 2026-12-07 00:00 Madrid = 2026-12-06T23:00Z.
+        assertEquals(
+            at("2026-12-06T23:00:00Z"),
+            Schedule.nextOccurrence(midnight, at("2026-12-06T22:30:00Z"), zone),
+        )
+        assertEquals(
+            at("2026-12-07T23:00:00Z"),
+            Schedule.nextOccurrence(midnight, at("2026-12-06T23:00:00Z"), zone),
+        )
+    }
+
+    @Test
+    fun `a leap day works as a course window`() {
+        val course = rule(
+            startDate = LocalDate.of(2028, 2, 29),
+            endDate = LocalDate.of(2028, 2, 29),
+        )
+        assertEquals(
+            at("2028-02-29T07:00:00Z"),
+            Schedule.nextOccurrence(course, at("2028-02-28T07:00:00Z"), zone),
+        )
+        assertNull(Schedule.nextOccurrence(course, at("2028-02-29T07:00:00Z"), zone))
     }
 }

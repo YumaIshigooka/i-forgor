@@ -54,7 +54,14 @@ object Schedule {
         return null
     }
 
-    /** Most recent occurrence strictly before [before], or null. */
+    /**
+     * Most recent occurrence strictly before [before], or null.
+     *
+     * Searches at most eight days back. This is a recent-occurrence
+     * helper for boot catch-up, not a history API: an occurrence older than
+     * the window returns null even if it exists (for example, a course that
+     * ended more than a week ago).
+     */
     fun previousOccurrence(rule: AlarmRule, before: Instant, zone: ZoneId): Instant? {
         if (!rule.enabled) return null
         var date = before.atZone(zone).toLocalDate()

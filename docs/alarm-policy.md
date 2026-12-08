@@ -152,7 +152,8 @@ On boot, app update, time set, or timezone change:
 
 1. Read all non-terminal doses and all enabled rules.
 2. For each rule, `Schedule.previousOccurrence(now)` identifies the most recent
-   expected occurrence. If a dose row already exists, do nothing.
+   expected occurrence **within its 8-day recent-lookback window**. If a dose
+   row already exists, do nothing.
 3. Apply R1/R2 to the resulting due set: newest due wins; older due doses become
    missed.
 4. Restore any `snoozedUntil` in the future by re-arming its alarm.
