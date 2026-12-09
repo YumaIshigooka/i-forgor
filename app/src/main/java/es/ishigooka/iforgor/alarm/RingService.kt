@@ -34,8 +34,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.Duration
+import java.time.Instant
 
 /** One active ring. A second alarm merges into this service instead of starting another sound. */
 @SuppressLint("MissingPermission")
@@ -44,63 +45,85 @@ class RingService : Service() {
         CoroutineExceptionHandler { _, throwable -> Log.e("RingService", "ring service coroutine", throwable) }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
     private val startMutex = Mutex()
-    private val doseIds = mutableSetOf<Long>()
 
     @Volatile private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var timeout: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        val app = application as IForgorApp
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            app.container.notifications.foregroundNotification(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            } else {
-                0
-            },
-        )
-    }
-
     override fun onStartCommand(
         intent: Intent?,
         flags: Int,
         startId: Int,
     ): Int {
-        intent?.getLongArrayExtra(EXTRA_DOSE_IDS)?.let { incoming ->
-            synchronized(doseIds) { doseIds.addAll(incoming.toList()) }
-        }
-        val snapshotIds = synchronized(doseIds) { doseIds.toSet() }
-        if (snapshotIds.isEmpty()) {
+        val incoming = intent?.getLongArrayExtra(EXTRA_DOSE_IDS)?.toSet().orEmpty()
+        if (incoming.isEmpty()) {
             stopSelf()
             return START_NOT_STICKY
         }
 
         val app = application as IForgorApp
+        val foregrounded =
+            runCatching {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    app.container.notifications.foregroundNotification(),
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    } else {
+                        0
+                    },
+                )
+            }.onFailure { Log.e(TAG, "startForeground rejected; using the notification fallback", it) }
+                .isSuccess
+        if (!foregrounded) {
+            // Without a foreground notification this service cannot keep
+            // playing, so write the fallback (notification + alarm timeout)
+            // from the app scope and stop instead of letting startForeground
+            // crash the process.
+            if (app.container.ringSession.active() == null) {
+                app.appScope.launch { app.container.runtime.onRingServiceUnavailable(incoming.toList()) }
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+
         serviceScope.launch {
             startMutex.withLock {
                 val snapshot = app.container.repository.current()
-                val doses = snapshot.doses.filter { it.id in snapshotIds && it.status == DoseStatus.PENDING }
-                if (doses.isEmpty()) {
-                    stopSelf()
-                    return@launch
+                val requestDoses = snapshot.doses.filter { it.id in incoming && it.status == DoseStatus.PENDING }
+                val wasActive = app.container.ringSession.active() != null
+                if (requestDoses.isEmpty()) {
+                    // A stale duplicate start must not tear down a live ring.
+                    if (!wasActive) stopSelf()
+                    return@withLock
                 }
+                val begin =
+                    app.container.ringSession.begin(
+                        requestDoses.map { it.id },
+                        Instant.now().plusSeconds(
+                            app.container.settings.settings.value.ringTimeoutSeconds
+                                .toLong(),
+                        ),
+                    )
+                val doses =
+                    snapshot.doses.filter {
+                        it.id in begin.active.doseIds && it.status == DoseStatus.PENDING
+                    }
                 val pills = snapshot.pills.associateBy { it.id }
                 val fullScreen = doses.any { pills[it.pillId]?.ringStyle == RingStyle.FULL_SCREEN }
                 val exactAlarms = app.container.scheduler.canScheduleExactAlarms()
                 val hadPlayer = mediaPlayer != null
                 val player =
                     if (exactAlarms && !hadPlayer) {
-                        withContext(Dispatchers.IO) { createPlayer(pills[doses.first().pillId]) }
+                        createPlayer(pills[doses.first().pillId])
                     } else {
                         null
                     }
                 if (!isActive) {
                     player?.release()
+                    mediaPlayer = null
                     return@withLock
                 }
                 val useSystemSound = !exactAlarms || (!hadPlayer && player == null)
@@ -113,40 +136,53 @@ class RingService : Service() {
                         useSystemSound = useSystemSound,
                     )
 
-                withContext(Dispatchers.Main) {
-                    app.container.notifications.showRing(notification)
-                    if (player != null) {
-                        mediaPlayer = player
-                        player.start()
-                        startVibrating()
-                    }
-                    acquireWakeLock()
-                    scheduleTimeout(doses.map { it.id })
-                }
+                app.container.notifications.showRing(notification)
+                if (player != null) startVibrating()
+                acquireWakeLock()
+                // A duplicate/merge keeps the original deadline (R9); only the
+                // start that established the ring arms the timeout.
+                if (begin.deadlineChanged) scheduleTimeout(begin.active.deadline)
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun createPlayer(pill: Pill?): MediaPlayer? =
-        runCatching {
-            MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes
-                        .Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
-                setWakeMode(this@RingService, PowerManager.PARTIAL_WAKE_LOCK)
-                setDataSource(this@RingService, alarmUri(pill?.soundPath))
-                isLooping = true
-                setOnPreparedListener { prepared ->
-                    if (mediaPlayer === prepared) prepared.start()
-                }
-                prepareAsync()
+    /**
+     * Creates and prepares the player on the main thread; the service scope is
+     * main-confined, so create, use and release all happen on one thread.
+     */
+    private fun createPlayer(pill: Pill?): MediaPlayer? {
+        val player = MediaPlayer()
+        return try {
+            player.setAudioAttributes(
+                AudioAttributes
+                    .Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
+            player.setDataSource(this, alarmUri(pill?.soundPath))
+            player.isLooping = true
+            // start() is only valid once prepared; never call it after
+            // prepareAsync() directly.
+            player.setOnPreparedListener { prepared ->
+                if (mediaPlayer === prepared) prepared.start()
             }
-        }.getOrNull()
+            mediaPlayer = player
+            player.prepareAsync()
+            player
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "cannot prepare the ring sound", e)
+            mediaPlayer = null
+            try {
+                player.release()
+            } catch (_: RuntimeException) {
+                // The player may already be in an error state.
+            }
+            null
+        }
+    }
 
     private fun alarmUri(soundPath: String?): Uri {
         if (soundPath.isNullOrBlank()) {
@@ -184,13 +220,22 @@ class RingService : Service() {
             }
     }
 
-    private fun scheduleTimeout(ids: List<Long>) {
+    private fun scheduleTimeout(deadline: Instant) {
         timeout?.cancel()
         val app = application as IForgorApp
         timeout =
             serviceScope.launch {
-                delay(app.container.settings.settings.value.ringTimeoutSeconds * 1_000L)
-                app.appScope.launch { app.container.runtime.onRingTimeout(ids) }
+                val remaining = Duration.between(Instant.now(), deadline).toMillis().coerceAtLeast(0)
+                delay(remaining)
+                // Read the ids at fire time so a merged ring times out every
+                // dose it covers.
+                val ids =
+                    app.container.ringSession
+                        .active()
+                        ?.doseIds
+                        ?.toList()
+                        .orEmpty()
+                if (ids.isNotEmpty()) app.appScope.launch { app.container.runtime.onRingTimeout(ids) }
                 stopSelf()
             }
     }
@@ -199,6 +244,7 @@ class RingService : Service() {
         timeout?.cancel()
         timeout = null
         serviceScope.cancel()
+        (application as IForgorApp).container.ringSession.end()
         mediaPlayer?.release()
         mediaPlayer = null
         vibrator?.cancel()
@@ -212,6 +258,7 @@ class RingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "RingService"
         const val NOTIFICATION_ID = 42
         const val EXTRA_DOSE_IDS = "dose_ids"
         private val RING_WAKE_LOCK_MS: Long = AlarmSettings.RING_TIMEOUT_SECONDS.last * 1_000L + 300_000L

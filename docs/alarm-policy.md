@@ -168,6 +168,12 @@ On boot, app update, time set, or timezone change:
 
 Every step is idempotent.
 
+Boot catch-up runs from `BootReceiver` (boot, time set, timezone, package
+replace, exact-alarm permission) and from the user-open path in
+`MainActivity`. It deliberately does not run from `Application.onCreate`:
+an alarm-delivered process start would otherwise materialize doses and post a
+fallback while `onAlarm` is starting the ring.
+
 ### R8 — Rule lifecycle
 
 - Disabled or deleted rule: cancel its alarms and outstanding snoozes, and
@@ -191,6 +197,10 @@ Every step is idempotent.
 - A duplicate timeout while `snoozedUntil` is in the future is ignored, and
   auto-snooze persistence is compare-and-set on the observed
   `autoSnoozeCount`, so two timeout handlers cannot double-increment.
+- Ringing is idempotent. The active ring session owns the dose set and exactly
+  one deadline: a duplicate start with the same ids keeps the original
+  deadline, a second alarm with new ids merges into the same ring, and
+  end/timeout/action clears the session (H3).
 
 ### R10 — Notification boundary
 
@@ -199,6 +209,11 @@ Every step is idempotent.
   notifications; the delete intent treats that as a timeout (auto-snooze or
   missed), so audio cannot keep running without a state change. The "Snooze
   until…" picker is ring-screen UI and is not implemented yet.
+- Notification id 42 has one owner: the ring service while it runs. A runtime
+  pass (for example a time or timezone change that no longer plans a ring) must
+  not cancel it while the session is active; the service's own timeout,
+  end/action paths and `onDestroy` cancel it. The notification fallback is
+  replaced by the service when it starts.
 - Missed notification: normal importance, dismissible, actions Taken late /
   Skip; never re-posts.
 - Notification actions call the same policy decisions as the ring screen.
@@ -274,7 +289,9 @@ not an alarm; `rearm.next` is the alarm.
 
 When `Snapshot.corruptRows > 0`, the runtime skips destructive `stale` cleanup:
 a missing rule may be a corrupt rule, so its pending doses are left in place
-and surfaced through the count instead of being silently deleted.
+and surfaced through the count instead of being silently deleted. (See
+[persistence.md](persistence.md) for the per-rule/pill scope that narrows this
+gate to the rows actually implicated.)
 
 ## 7. Test matrix
 
@@ -371,7 +388,7 @@ The foundation lives in `app/src/main/java/es/ishigooka/iforgor/alarm/`.
 Device/instrumentation verification is still pending; do not read the H rows as
 unit-tested. The manual matrix is
 [`docs/runtime-verification.md`](runtime-verification.md); it has not been run
-on a device yet, and H1–H5 are explicitly deferred to the device-verification
+on a device yet, and H1–H8 are explicitly deferred to the device-verification
 follow-up described there.
 
 | ID | Given / when | Then |
@@ -393,6 +410,8 @@ follow-up described there.
 | `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
 | Domain invariants | minute precision and model guards | P26, P30 |
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H6 foundation; device verification is a follow-up PR (`docs/runtime-verification.md`) |
+| Ring lifecycle hardening | one ring session/deadline, FGS guard, prepared-only player, notification ownership, onBoot move | R9, R10, H2, H3, H6 |
+| Schedule edit reconcile | write-then-reconcile seam, `onScheduleChanged`, remove dead `changedRuleIds` | R8, F3 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
 Persistence-specific cases:

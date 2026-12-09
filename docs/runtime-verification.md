@@ -20,10 +20,12 @@ device, API level and outcome.
 |---|---|---|
 | H1 | Ring, tap Taken / Snooze / Skip from the notification | repository state matches the action; notification disappears |
 | H2 | Ring, let the timeout expire | audio and vibration stop; wake lock released; auto-snooze or missed summary |
-| H3 | Fire a second pill at the same time while ringing | one audio stream; the notification lists/merges both doses |
+| H3 | Fire a second pill at the same time while ringing | one audio stream; the notification lists/merges both doses; the ring deadline is not reset |
 | H4 | `FULL_SCREEN` pill vs `NOTIFICATION` pill, full-screen permission granted/denied | full-screen RingActivity when allowed; heads-up notification when denied |
 | H5 | Miss two doses, then a third | visually grouped per-dose notifications; Taken late/Skip affects only that dose |
 | H6 | Boot/permission fallback with no service | dismissible notification with actions; AlarmManager timeout auto-snoozes or marks missed |
+| H7 | Force a `startForeground` rejection (e.g. direct service start from a boot receiver on API 35) | no crash; fallback notification 42 with actions and an AlarmManager timeout |
+| H8 | Ring, then change the system time/timezone so the dose is no longer due | audio keeps running and notification 42 stays until end/timeout/action; it is not cancelled by the catch-up pass |
 
 ## Permission and lifecycle checks
 
@@ -32,6 +34,13 @@ device, API level and outcome.
   `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED` receiver re-arms.
 - Boot during grace (`BOOT_COMPLETED`) → no mediaPlayback FGS; a
   system-sound ring notification is posted instead.
+- Alarm-caused process start (force-stop, then an exact alarm fires) → no
+  `Application.onCreate` boot catch-up racing `onAlarm`; one ring, one
+  deadline. Opening the app afterwards still catches up.
+- `RingService` starts playback only from `MediaPlayer.OnPreparedListener`;
+  create/prepare/start/release happen on the main thread.
+- A rejected `startForeground` (background restriction, missing type,
+  security) posts the fallback instead of crashing; see H7.
 - Time zone change and time set → alarms re-armed for the new zone.
 - Device idle/Doze → exact alarm fires; inexact fallback may be late.
 - Lock screen → generic public version and a redacted ring screen; pill names hidden, screenshot blocked.

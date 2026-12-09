@@ -36,6 +36,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var permissions by mutableStateOf(PermissionState())
@@ -51,6 +52,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         requestedNotifications = savedInstanceState?.getBoolean(KEY_NOTIFICATION_REQUESTED) ?: false
         refreshPermissions()
+        // Boot catch-up belongs to the user-open path, not
+        // Application.onCreate: an alarm-delivered process start must not run
+        // boot materialization concurrently with onAlarm. Boot/time/zone
+        // broadcasts keep using BootReceiver.
+        val app = application as IForgorApp
+        app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
         setContent {
             IForgorTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
