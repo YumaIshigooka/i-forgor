@@ -55,9 +55,12 @@ class MainActivity : ComponentActivity() {
         // Boot catch-up belongs to the user-open path, not
         // Application.onCreate: an alarm-delivered process start must not run
         // boot materialization concurrently with onAlarm. Boot/time/zone
-        // broadcasts keep using BootReceiver.
-        val app = application as IForgorApp
-        app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
+        // broadcasts keep using BootReceiver. Only a fresh Activity create
+        // runs it; a configuration-change recreation must not repeat it.
+        if (savedInstanceState == null) {
+            val app = application as IForgorApp
+            app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
+        }
         setContent {
             IForgorTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->

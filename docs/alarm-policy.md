@@ -172,7 +172,9 @@ Boot catch-up runs from `BootReceiver` (boot, time set, timezone, package
 replace, exact-alarm permission) and from the user-open path in
 `MainActivity`. It deliberately does not run from `Application.onCreate`:
 an alarm-delivered process start would otherwise materialize doses and post a
-fallback while `onAlarm` is starting the ring.
+fallback while `onAlarm` is starting the ring. Only a fresh `MainActivity`
+create runs it; a configuration-change recreation does not repeat the
+catch-up.
 
 ### R8 — Rule lifecycle
 
@@ -213,7 +215,9 @@ fallback while `onAlarm` is starting the ring.
   pass (for example a time or timezone change that no longer plans a ring) must
   not cancel it while the session is active; the service's own timeout,
   end/action paths and `onDestroy` cancel it. The notification fallback is
-  replaced by the service when it starts.
+  replaced by the service when it starts. If `startForeground` is rejected,
+  the asynchronous fallback owns id 42, so the stopping service's `onDestroy`
+  must not cancel it.
 - Missed notification: normal importance, dismissible, actions Taken late /
   Skip; never re-posts.
 - Notification actions call the same policy decisions as the ring screen.

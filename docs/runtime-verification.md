@@ -40,7 +40,12 @@ device, API level and outcome.
 - `RingService` starts playback only from `MediaPlayer.OnPreparedListener`;
   create/prepare/start/release happen on the main thread.
 - A rejected `startForeground` (background restriction, missing type,
-  security) posts the fallback instead of crashing; see H7.
+  security) posts the fallback instead of crashing, and the fallback
+  notification survives the service teardown; see H7.
+- A missing or unreadable pill sound is caught during `MediaPlayer` setup and
+  the ring uses the system-sound channel instead of stopping.
+- Rotate or otherwise recreate `MainActivity` → boot catch-up does not run
+  again.
 - Time zone change and time set → alarms re-armed for the new zone.
 - Device idle/Doze → exact alarm fires; inexact fallback may be late.
 - Lock screen → generic public version and a redacted ring screen; pill names hidden, screenshot blocked.
