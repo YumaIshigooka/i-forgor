@@ -25,6 +25,7 @@ class AlarmRuntime(
     private val settings: SettingsStore,
     private val scheduler: AlarmScheduler,
     private val notifications: NotificationCenter,
+    private val ringSession: RingSession,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
@@ -165,6 +166,19 @@ class AlarmRuntime(
             evaluateAndApply(now, allowService = true, zone = zoneProvider())
         }
 
+    /**
+     * Notification fallback when [RingService] could not become a foreground
+     * service (Android 15 boot, background-start or type rejection). This is
+     * the H6 path: one notification with actions and an AlarmManager timeout.
+     */
+    suspend fun onRingServiceUnavailable(doseIds: List<Long>) =
+        entryMutex.withLock {
+            repository.refresh()
+            val snapshot = repository.current()
+            val doses = snapshot.doses.filter { it.id in doseIds && it.status == DoseStatus.PENDING }
+            if (doses.isNotEmpty()) showFallback(doses, snapshot, Instant.now(clock))
+        }
+
     private suspend fun finishInteraction(
         doseIds: LongArray,
         fromRing: Boolean,
@@ -220,11 +234,17 @@ class AlarmRuntime(
         }
 
         val afterMissed = repository.current()
-        if (plan.ring == null) notifications.cancelRing()
+        val ringActive = ringSession.active()
+        // The ring service owns notification 42 while its audio plays. A
+        // time/zone pass can compute no ring for a ringing dose; cancelling the
+        // notification here would hide a still-running alarm. Only the ring
+        // owner cancels on end/timeout/action.
+        if (plan.ring == null && ringActive == null) notifications.cancelRing()
         plan.ring?.let { group ->
-            if (allowService) {
+            if (allowService || ringActive != null) {
                 // A background FGS start can be rejected on newer Android; the
-                // notification fallback is used instead of crashing.
+                // notification fallback is used instead of crashing. A ring
+                // that is already foreground may always be merged.
                 val ids = group.doses.map { it.id }.toLongArray()
                 val started = runCatching { RingService.start(context, ids) }.isSuccess
                 if (started) {
