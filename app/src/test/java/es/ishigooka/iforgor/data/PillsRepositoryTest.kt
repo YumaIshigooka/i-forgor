@@ -639,7 +639,7 @@ class PillsRepositoryTest {
     @Test
     fun `P28 corrupt rows are skipped and counted`() =
         runBlocking {
-            val (_, rule) = savePillWithRule()
+            val (pillId, rule) = savePillWithRule()
             requireNotNull(repo.ensureDose(rule, at, zone))
 
             db.writableDatabase.execSQL("UPDATE pills SET ring_style = 'BOGUS'")
@@ -651,7 +651,73 @@ class PillsRepositoryTest {
             assertTrue(snapshot.rules.isEmpty())
             assertEquals(1, snapshot.doses.size)
             assertEquals(2, snapshot.corruptRows)
+            assertEquals(setOf(rule.id), snapshot.corruptRuleIds)
+            assertEquals(setOf(pillId), snapshot.corruptPillIds)
+            assertFalse(snapshot.corruptUnattributed)
         }
+
+    @Test
+    fun `P28 a corrupt day override is attributed to its rule`() =
+        runBlocking {
+            val (_, rule) =
+                savePillWithRule(
+                    AlarmRule(
+                        defaultTime = LocalTime.of(8, 0),
+                        overrides = mapOf(DayOfWeek.MONDAY to LocalTime.of(9, 0)),
+                    ),
+                )
+
+            db.writableDatabase.execSQL("PRAGMA ignore_check_constraints = ON")
+            db.writableDatabase.execSQL("UPDATE day_overrides SET day_of_week = 9")
+            db.writableDatabase.execSQL("PRAGMA ignore_check_constraints = OFF")
+
+            repo.refresh()
+            val snapshot = repo.snapshot.value
+            assertEquals(1, snapshot.corruptRows)
+            assertEquals(setOf(rule.id), snapshot.corruptRuleIds)
+            assertTrue(snapshot.corruptPillIds.isEmpty())
+            assertFalse(snapshot.corruptUnattributed)
+            assertTrue(
+                snapshot.rules
+                    .single()
+                    .overrides
+                    .isEmpty(),
+            )
+        }
+
+    @Test
+    fun `P28 a corrupt dose is attributed to its rule`() =
+        runBlocking {
+            val (_, rule) = savePillWithRule()
+            requireNotNull(repo.ensureDose(rule, at, zone))
+
+            db.writableDatabase.execSQL("UPDATE doses SET local_date = 'not-a-date'")
+
+            repo.refresh()
+            val snapshot = repo.snapshot.value
+            assertEquals(1, snapshot.corruptRows)
+            assertEquals(setOf(rule.id), snapshot.corruptRuleIds)
+            assertTrue(snapshot.doses.isEmpty())
+        }
+
+    @Test
+    fun `P28 suspectRuleIds scopes cleanup and unattributed corruption fails safe`() {
+        val rules =
+            listOf(
+                AlarmRule(id = 1, pillId = 10),
+                AlarmRule(id = 2, pillId = 20),
+            )
+        val corruptPill = Snapshot(corruptRows = 1, corruptPillIds = setOf(10), rules = rules)
+        assertEquals(setOf(1L), corruptPill.suspectRuleIds())
+
+        val corruptRule = Snapshot(corruptRows = 1, corruptRuleIds = setOf(2), rules = rules)
+        assertEquals(setOf(2L), corruptRule.suspectRuleIds())
+
+        val unattributed = Snapshot(corruptRows = 1, corruptUnattributed = true, rules = rules)
+        assertNull(unattributed.suspectRuleIds())
+
+        assertEquals(emptySet<Long>(), Snapshot().suspectRuleIds())
+    }
 
     @Test
     fun `P29 ensureDoses materializes a batch in one pass`() =

@@ -28,7 +28,31 @@ data class Snapshot(
     val rules: List<AlarmRule> = emptyList(),
     val doses: List<Dose> = emptyList(),
     val corruptRows: Int = 0,
-)
+    val corruptRuleIds: Set<Long> = emptySet(),
+    val corruptPillIds: Set<Long> = emptySet(),
+    val corruptUnattributed: Boolean = false,
+) {
+    /**
+     * Rules whose pending doses must not be cleaned while corruption exists.
+     *
+     * A corrupt row can hide the rule that would explain a stale dose, so the
+     * runtime pauses cleanup only for implicated rules. Returns null when the
+     * corrupt row's owner cannot be read; callers then fall back to skipping
+     * all stale cleanup (fail safe).
+     */
+    fun suspectRuleIds(): Set<Long>? {
+        if (corruptUnattributed) return null
+        if (corruptRows == 0) return emptySet()
+        return buildSet {
+            addAll(corruptRuleIds)
+            if (corruptPillIds.isNotEmpty()) {
+                rules
+                    .filter { it.pillId in corruptPillIds }
+                    .forEach { add(it.id) }
+            }
+        }
+    }
+}
 
 /** One rule occurrence to materialize in a batch. */
 data class EnsureDoseRequest(
@@ -397,15 +421,30 @@ class PillsRepository(
         val db = helper.writableDatabase
         return db.transaction(exclusive = false) {
             var corrupt = 0
-            val overrides = readOverrides(db) { corrupt++ }
+            var unattributed = false
+            val corruptRuleIds = mutableSetOf<Long>()
+            val corruptPillIds = mutableSetOf<Long>()
+            val overrides =
+                readOverrides(db) { ruleId ->
+                    corrupt++
+                    if (ruleId == null) unattributed = true else corruptRuleIds += ruleId
+                }
             val pills =
                 db
                     .rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
                     .use { cursor ->
                         buildList {
                             while (cursor.moveToNext()) {
-                                runCatching { add(cursor.toPill()) }
-                                    .onFailure { corrupt++ }
+                                val id =
+                                    runCatching {
+                                        cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                                    }.getOrNull()
+                                runCatching { cursor.toPill() }
+                                    .onSuccess { add(it) }
+                                    .onFailure {
+                                        corrupt++
+                                        if (id == null) unattributed = true else corruptPillIds += id
+                                    }
                             }
                         }
                     }
@@ -413,18 +452,37 @@ class PillsRepository(
                 db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { cursor ->
                     buildList {
                         while (cursor.moveToNext()) {
+                            val id =
+                                runCatching {
+                                    cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                                }.getOrNull()
                             runCatching {
-                                val id = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                                add(cursor.toAlarmRule(overrides[id].orEmpty()))
-                            }.onFailure { corrupt++ }
+                                add(cursor.toAlarmRule(if (id == null) emptyMap() else overrides[id].orEmpty()))
+                            }.onFailure {
+                                corrupt++
+                                if (id == null) unattributed = true else corruptRuleIds += id
+                            }
                         }
                     }
                 }
             val doses =
                 db
                     .rawQuery("SELECT * FROM doses ORDER BY scheduled_at DESC", null)
-                    .use { cursor -> cursor.readDoses { corrupt++ } }
-            Snapshot(pills = pills, rules = rules, doses = doses, corruptRows = corrupt)
+                    .use { cursor ->
+                        cursor.readDoses { ruleId ->
+                            corrupt++
+                            if (ruleId == null) unattributed = true else corruptRuleIds += ruleId
+                        }
+                    }
+            Snapshot(
+                pills = pills,
+                rules = rules,
+                doses = doses,
+                corruptRows = corrupt,
+                corruptRuleIds = corruptRuleIds,
+                corruptPillIds = corruptPillIds,
+                corruptUnattributed = unattributed,
+            )
         }
     }
 
@@ -505,7 +563,7 @@ class PillsRepository(
 
     private fun readOverrides(
         db: SQLiteDatabase,
-        onCorrupt: () -> Unit = {},
+        onCorrupt: (Long?) -> Unit = {},
     ): Map<Long, Map<DayOfWeek, LocalTime>> =
         db
             .rawQuery("SELECT rule_id, day_of_week, minutes FROM day_overrides", null)
@@ -526,14 +584,18 @@ class PillsRepository(
                 arrayOf(pillId.toString()),
             ).use { cursor -> cursor.readOverrides() }
 
-    private fun Cursor.readOverrides(onCorrupt: () -> Unit = {}): Map<Long, Map<DayOfWeek, LocalTime>> {
+    private fun Cursor.readOverrides(onCorrupt: (Long?) -> Unit = {}): Map<Long, Map<DayOfWeek, LocalTime>> {
         val result = mutableMapOf<Long, MutableMap<DayOfWeek, LocalTime>>()
         while (moveToNext()) {
+            val ruleId = runCatching { getLong(0) }.getOrNull()
+            if (ruleId == null) {
+                onCorrupt(null)
+                continue
+            }
             runCatching {
-                val ruleId = getLong(0)
                 val day = DayOfWeek.of(getInt(1))
                 result.getOrPut(ruleId) { mutableMapOf() }[day] = fromMinutes(getInt(2))
-            }.onFailure { onCorrupt() }
+            }.onFailure { onCorrupt(ruleId) }
         }
         return result
     }
@@ -666,10 +728,11 @@ class PillsRepository(
             snoozeCount = getInt(getColumnIndexOrThrow("snooze_count")),
         )
 
-    private fun Cursor.readDoses(onCorrupt: () -> Unit = {}): List<Dose> =
+    private fun Cursor.readDoses(onCorrupt: (Long?) -> Unit = {}): List<Dose> =
         buildList {
             while (moveToNext()) {
-                runCatching { add(toDose()) }.onFailure { onCorrupt() }
+                val ruleId = runCatching { getLong(getColumnIndexOrThrow("rule_id")) }.getOrNull()
+                runCatching { add(toDose()) }.onFailure { onCorrupt(ruleId) }
             }
         }
 
