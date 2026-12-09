@@ -5,6 +5,7 @@ import es.ishigooka.iforgor.data.EnsureDoseRequest
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmPolicy
+import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Schedule
@@ -53,8 +54,10 @@ class AlarmRuntime(
         val now = Instant.now(clock)
         val zone = zoneProvider()
         repository.refresh()
-        val rule = repository.current().rules.firstOrNull { it.id == ruleId }
-        if (rule == null) {
+        val snapshot = repository.current()
+        val rule = snapshot.rules.firstOrNull { it.id == ruleId }
+        if (rule == null || snapshot.pills.firstOrNull { it.id == rule.pillId }?.active != true) {
+            scheduler.cancel(ruleId)
             evaluateAndApply(now, allowService = true, zone = zone)
             return
         }
@@ -66,7 +69,6 @@ class AlarmRuntime(
             return
         }
         repository.ensureDose(rule, scheduledAt, zone)
-        repository.refresh()
         evaluateAndApply(now, allowService = true, zone = zone)
     }
 
@@ -187,7 +189,7 @@ class AlarmRuntime(
                 now = now,
                 zone = zone,
                 settings = settings.settings.value,
-                rules = snapshot.rules,
+                rules = activeRules(snapshot),
                 doses = snapshot.doses,
                 changedRuleIds = emptySet(),
             )
@@ -241,6 +243,11 @@ class AlarmRuntime(
         current.rules.forEach { if (it.id !in nextRuleIds) scheduler.cancel(it.id) }
         plan.rearm.next.forEach { scheduler.schedule(it) }
         plan.rearm.snoozes.forEach { scheduler.scheduleSnooze(it) }
+    }
+
+    private fun activeRules(snapshot: es.ishigooka.iforgor.data.Snapshot): List<AlarmRule> {
+        val activePills = snapshot.pills.filter { it.active }.mapTo(mutableSetOf()) { it.id }
+        return snapshot.rules.filter { it.pillId in activePills }
     }
 
     private fun showFallback(
