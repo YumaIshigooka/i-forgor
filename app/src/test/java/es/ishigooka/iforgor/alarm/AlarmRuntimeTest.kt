@@ -7,11 +7,13 @@ import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,21 +63,28 @@ class AlarmRuntimeTest {
         db.close()
     }
 
-    private fun saveDose(): Pair<Pill, Long> =
+    private fun saveDose(): Pair<Pill, Long> {
+        val (pill, _, doseId) = saveNamedDose("Aspirin")
+        return pill to doseId
+    }
+
+    private fun saveNamedDose(name: String): Triple<Pill, AlarmRule, Long> =
         runBlocking {
-            val pill = Pill(name = "Aspirin")
-            repository.savePill(pill, listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
+            val pill = Pill(name = name)
+            val pillId = repository.savePill(pill, listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
             repository.refresh()
             val snapshot = repository.current()
+            val savedPill = snapshot.pills.single { it.id == pillId }
+            val rule = snapshot.rules.single { it.pillId == pillId }
             val dose =
                 requireNotNull(
                     repository.ensureDose(
-                        snapshot.rules.single(),
+                        rule,
                         now,
                         zone,
                     ),
                 )
-            snapshot.pills.single() to dose.id
+            Triple(savedPill, rule, dose.id)
         }
 
     private fun postedNotification(id: Int) =
@@ -108,5 +117,26 @@ class AlarmRuntimeTest {
             assertNotNull(posted)
             assertEquals(3, posted.actions.size)
             assertNotNull(posted.deleteIntent)
+        }
+
+    @Test
+    fun `P28 corrupt rule scope still cleans stale doses of unrelated rules`() =
+        runBlocking {
+            val (_, ruleA, doseA) = saveNamedDose("A")
+            val (_, _, doseB) = saveNamedDose("B")
+            db.writableDatabase.execSQL("PRAGMA ignore_check_constraints = ON")
+            db.writableDatabase.execSQL(
+                "INSERT INTO day_overrides (rule_id, day_of_week, minutes) VALUES (${ruleA.id}, 9, 480)",
+            )
+            db.writableDatabase.execSQL("PRAGMA ignore_check_constraints = OFF")
+            db.writableDatabase.execSQL("UPDATE alarm_rules SET enabled = 0")
+
+            runtime.onBoot(allowService = false)
+
+            val pending = repository.current().doses.filter { it.status == DoseStatus.PENDING }
+            assertTrue(pending.any { it.id == doseA })
+            assertTrue(pending.none { it.id == doseB })
+            assertEquals(setOf(ruleA.id), repository.current().corruptRuleIds)
+            assertEquals(1, repository.current().corruptRows)
         }
 }

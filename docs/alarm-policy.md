@@ -298,11 +298,13 @@ has no edit signal and needs none. Schedule edits are reconciled immediately by
 `ScheduleEditor` after the write. `rescheduled` is a data update, not an alarm;
 `rearm.next` is the alarm.
 
-When `Snapshot.corruptRows > 0`, the runtime skips destructive `stale` cleanup:
-a missing rule may be a corrupt rule, so its pending doses are left in place
-and surfaced through the count instead of being silently deleted. (See
-[persistence.md](persistence.md) for the per-rule/pill scope that narrows this
-gate to the rows actually implicated.)
+When `Snapshot.corruptRows > 0`, the runtime pauses destructive `stale` cleanup
+only for `Snapshot.suspectRuleIds()`: the corrupt rule, or every rule of a
+corrupt pill. A corrupt row whose owner cannot be read makes that set null and
+the runtime skips all stale cleanup (fail safe). Unrelated stale doses are still
+deleted and their snoozes cancelled; terminal history is never touched, and
+reschedule, missed marking, ring and re-arm still run. Details:
+[persistence.md](persistence.md).
 
 ## 7. Test matrix
 
@@ -423,6 +425,7 @@ follow-up described there.
 | Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H6 foundation; device verification is a follow-up PR (`docs/runtime-verification.md`) |
 | Ring lifecycle hardening | one ring session/deadline, FGS guard, prepared-only player, notification ownership, onBoot move | R9, R10, H2, H3, H6 |
 | Schedule edit reconcile | write-then-reconcile seam, `onScheduleChanged`, remove dead `changedRuleIds` | R8, F3 |
+| Corrupt row scope | attribute corrupt rows to a rule/pill, scope stale cleanup, fail-safe fallback | P28 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
 Persistence-specific cases:

@@ -220,13 +220,18 @@ class AlarmRuntime(
                 doses = snapshot.doses,
             )
 
-        // Never destructively clean rules while a corrupt row means a
-        // missing rule may actually be a corrupt rule.
-        if (snapshot.corruptRows == 0) {
-            plan.stale.forEach {
-                repository.deletePendingDose(it.id)
-                scheduler.cancelSnooze(it.id)
-            }
+        // Pause stale cleanup only for rules implicated by a corrupt row. A
+        // missing rule may be a corrupt rule, so deleting its pending dose
+        // could destroy the only evidence. If the corrupt row cannot be
+        // attributed, suspectRuleIds() is null and we skip all cleanup.
+        val suspectRuleIds = snapshot.suspectRuleIds()
+        if (suspectRuleIds != null) {
+            plan.stale
+                .filter { it.ruleId !in suspectRuleIds }
+                .forEach {
+                    repository.deletePendingDose(it.id)
+                    scheduler.cancelSnooze(it.id)
+                }
         }
         plan.rescheduled.forEach { repository.rescheduleDose(it.dose.id, it.scheduledAt) }
         if (plan.stale.isNotEmpty() || plan.rescheduled.isNotEmpty()) repository.refresh()
