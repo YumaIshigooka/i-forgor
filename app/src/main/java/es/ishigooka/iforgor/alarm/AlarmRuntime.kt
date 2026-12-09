@@ -50,26 +50,28 @@ class AlarmRuntime(
     suspend fun onAlarm(
         ruleId: Long,
         scheduledAt: Instant,
-    ) = entryMutex.withLock {
-        val now = Instant.now(clock)
-        val zone = zoneProvider()
-        repository.refresh()
-        val snapshot = repository.current()
-        val rule = snapshot.rules.firstOrNull { it.id == ruleId }
-        if (rule == null || snapshot.pills.firstOrNull { it.id == rule.pillId }?.active != true) {
-            scheduler.cancel(ruleId)
+    ) {
+        entryMutex.withLock {
+            val now = Instant.now(clock)
+            val zone = zoneProvider()
+            repository.refresh()
+            val snapshot = repository.current()
+            val rule = snapshot.rules.firstOrNull { it.id == ruleId }
+            if (rule == null || snapshot.pills.firstOrNull { it.id == rule.pillId }?.active != true) {
+                scheduler.cancel(ruleId)
+                evaluateAndApply(now, allowService = true, zone = zone)
+                return@withLock
+            }
+            val expected = Schedule.occurrenceOn(rule, scheduledAt.atZone(zone).toLocalDate(), zone)
+            if (expected != scheduledAt) {
+                // A stale alarm from an edited rule or an old timezone must not
+                // recreate the dose it was supposed to cancel.
+                scheduler.scheduleAll(repository.current().rules)
+                return@withLock
+            }
+            repository.ensureDose(rule, scheduledAt, zone)
             evaluateAndApply(now, allowService = true, zone = zone)
-            return
         }
-        val expected = Schedule.occurrenceOn(rule, scheduledAt.atZone(zone).toLocalDate(), zone)
-        if (expected != scheduledAt) {
-            // A stale alarm from an edited rule or an old timezone must not
-            // recreate the dose it was supposed to cancel.
-            scheduler.scheduleAll(repository.current().rules)
-            return
-        }
-        repository.ensureDose(rule, scheduledAt, zone)
-        evaluateAndApply(now, allowService = true, zone = zone)
     }
 
     suspend fun onSnoozeAlarm() =
