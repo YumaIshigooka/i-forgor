@@ -50,7 +50,7 @@ it and uploads the unsigned artifact.
 | `domain/` | pure models, schedule math, alarm policy; no Android, no clock |
 | `data/` | SQLite schema and repository; transactions, state machine, snapshot |
 | `alarm/` | AlarmManager, boot receiver, ring service, notifications, runtime |
-| `ui/` | Compose theme and the permission gate; product screens are not wired yet |
+| `ui/` | Compose theme, permission gate and the full-screen ring screen |
 | `docs/` | the alarm contract, persistence decisions and testing standard |
 
 ## Documentation
