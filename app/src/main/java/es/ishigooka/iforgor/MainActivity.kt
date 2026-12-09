@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -12,34 +11,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import es.ishigooka.iforgor.ui.permissions.Permissions
+import es.ishigooka.iforgor.ui.pills.PillApp
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private var permissions by mutableStateOf(PermissionState())
+    private var permissions by mutableStateOf(Permissions())
     private var requestedNotifications = false
 
     private val notificationPermission =
@@ -57,18 +44,19 @@ class MainActivity : ComponentActivity() {
         // boot materialization concurrently with onAlarm. Boot/time/zone
         // broadcasts keep using BootReceiver. Only a fresh Activity create
         // runs it; a configuration-change recreation must not repeat it.
+        val app = application as IForgorApp
         if (savedInstanceState == null) {
-            val app = application as IForgorApp
             app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
         }
         setContent {
             IForgorTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    PermissionScreen(
+                    PillApp(
+                        container = app.container,
                         permissions = permissions,
-                        onNotifications = ::requestNotifications,
-                        onExactAlarms = ::requestExactAlarms,
-                        onFullScreen = ::requestFullScreen,
+                        onRequestNotifications = ::requestNotifications,
+                        onRequestExactAlarms = ::requestExactAlarms,
+                        onRequestFullScreen = ::requestFullScreen,
                         modifier = Modifier.padding(innerPadding),
                     )
                 }
@@ -101,7 +89,7 @@ class MainActivity : ComponentActivity() {
         val fullScreen =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
                 getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
-        permissions = PermissionState(notifications, exact, fullScreen)
+        permissions = Permissions(notifications, exact, fullScreen)
     }
 
     private fun requestNotifications() {
@@ -149,70 +137,3 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val KEY_NOTIFICATION_REQUESTED = "notification_requested"
-
-private data class PermissionState(
-    val notifications: Boolean = true,
-    val exactAlarms: Boolean = true,
-    val fullScreen: Boolean = true,
-)
-
-@Composable
-private fun PermissionScreen(
-    permissions: PermissionState,
-    onNotifications: () -> Unit,
-    onExactAlarms: () -> Unit,
-    onFullScreen: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = stringResource(R.string.app_status),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        if (!permissions.notifications) {
-            Text(
-                text = stringResource(R.string.permission_notifications_title),
-                modifier = Modifier.semantics { heading() },
-            )
-            Button(onClick = onNotifications) {
-                Text(stringResource(R.string.permission_allow_notifications))
-            }
-        }
-        if (!permissions.exactAlarms) {
-            Text(
-                text = stringResource(R.string.permission_exact_title),
-                modifier = Modifier.semantics { heading() },
-            )
-            Button(onClick = onExactAlarms) {
-                Text(stringResource(R.string.permission_allow_exact))
-            }
-        }
-        if (!permissions.fullScreen) {
-            Text(
-                text = stringResource(R.string.permission_full_screen_title),
-                modifier = Modifier.semantics { heading() },
-            )
-            Button(onClick = onFullScreen) {
-                Text(stringResource(R.string.permission_allow_full_screen))
-            }
-        }
-        if (permissions.notifications && permissions.exactAlarms && permissions.fullScreen) {
-            Text(stringResource(R.string.permission_ready))
-        }
-    }
-}

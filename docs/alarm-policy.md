@@ -417,7 +417,7 @@ device-verification PR is §8.2 step 9.
 
 ## 8. PR plan
 
-`main` is at PR #28 (2026-12-09). §8.1 records what shipped; §8.2 is the
+`main` is through PR #30 (2026-12-09). §8.1 records what shipped; §8.2 is the
 remaining sequence. Each step of §8.2 is one PR and the step order is the
 dependency order — do not start a step before the steps it depends on are merged.
 A step that outgrows its scope is split and stacked, not merged wide.
@@ -431,19 +431,20 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Persistence | #7–#9, #12, #14, #23/#27, #24/#28 | schema v2, repository and settings store, rule-ownership and minute-precision guards, corrupt-row tolerance, cleanup scoped to implicated rules, one dose plan per policy pass |
 | Android runtime | #16, #17, #19, #21, #25 | AlarmManager/boot/ring/notification wiring, per-dose notification identity, one ring owner, startup/fallback/sound hardening |
 | Ring surface | #18, #22/#26 | full-screen ring screen; write-then-reconcile schedule seam (R8, F3) |
+| Schedule UI | #31 | pill list from the published snapshot; editor for name, strength, notes, units, active and multiple daily times; delete confirmation; inline permission card |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 1 | `ui/schedule` | Pill list (name, next time, enabled) from `repository.snapshot`, with an empty state and an add action; editor for name, strength, notes, units and the complete rule set (default time, weekday overrides, enabled, optional start/end date); delete with confirmation. Every write goes through `ScheduleEditor` so alarms re-arm (R8); time input is minute precision (P26). | — | P7, P12 and F3 re-exercised through the editor path; the hostile-text corpus for name/strength/notes; empty and validation states; Compose semantics; no policy decisions in composables |
-| 2 | `ui/ring-completion` | Snooze-until on the ring screen: `AlarmRuntime.onSnoozeUntil(doseIds, until)` over `repository.snooze(auto = false)`, rejecting a target before `now` or before the dose's effective due time (R4) and warning when it crosses a later dose (R2); expose per-pill ring style and sound (`Pill.ringStyle`, `Pill.soundPath`) in the editor and prove the ring honours them. | 1 | B1–B3, B7; H4 on device; a failing test for the "before due time" rejection |
-| 3 | `ui/settings` | Settings screen over `AlarmSettings`/`SettingsStore`: grace 0–240 min, ring timeout 10–30 min, default snooze 1–60 min, auto-snooze base 1–60 and max 0–10. Bounds come from the `AlarmSettings` constants, not copies; saving reconciles alarms once so a changed grace or timeout applies without waiting for the next pass. | 1, 2 | P9, P25 boundaries; round-trip across a new store instance; no out-of-range value can be saved; the visible timeout matches `RING_TIMEOUT_SECONDS` |
-| 4 | `ui/today-history` | Today's pending doses with Taken/Skip/Snooze through the same `AlarmRuntime` entry points as the ring screen; missed doses with Taken late/Skip only; day-grouped history from `dosesBetween`; a multi-day gap shown honestly with no backfill (O3); empty state; no bulk actions (H5). | 1, 2 | P13, P14; D1–D5 display; terminal rows are not actionable |
+| 1b | `ui/schedule-details` | Expose weekday overrides and the optional start/end date in the editor, keeping the rule id and the draft's minute precision. | — | P26 and R8 through the editor; an edited rule keeps the P7/P12 behaviour; start/end bounds stay inclusive per `Schedule.occurrenceOn` |
+| 2 | `ui/ring-completion` | Snooze-until on the ring screen: `AlarmRuntime.onSnoozeUntil(doseIds, until)` over `repository.snooze(auto = false)`, rejecting a target before `now` or before the dose's effective due time (R4) and warning when it crosses a later dose (R2); expose per-pill ring style and sound (`Pill.ringStyle`, `Pill.soundPath`) in the editor and prove the ring honours them. | — | B1–B3, B7; H4 on device; a failing test for the "before due time" rejection |
+| 3 | `ui/settings` | Settings screen over `AlarmSettings`/`SettingsStore`: grace 0–240 min, ring timeout 10–30 min, default snooze 1–60 min, auto-snooze base 1–60 and max 0–10. Bounds come from the `AlarmSettings` constants, not copies; saving reconciles alarms once so a changed grace or timeout applies without waiting for the next pass. | 2 | P9, P25 boundaries; round-trip across a new store instance; no out-of-range value can be saved; the visible timeout matches `RING_TIMEOUT_SECONDS` |
+| 4 | `ui/today-history` | Today's pending doses with Taken/Skip/Snooze through the same `AlarmRuntime` entry points as the ring screen; missed doses with Taken late/Skip only; day-grouped history from `dosesBetween`; a multi-day gap shown honestly with no backfill (O3); empty state; no bulk actions (H5). | 2 | P13, P14; D1–D5 display; terminal rows are not actionable |
 | 5 | `data/retention` | Bounded snapshot: retention window plus targeted refresh so a cold start stops reading all history, as promised in `docs/persistence.md`; open and snoozed doses stay regardless of age. | 4 | P1–P31 unchanged; window boundary tests (exactly N days, older, `PENDING` inside/outside); migration steps if the change needs one |
-| 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | 1, 4 | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
+| 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | 4 | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
 | 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | 4 | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
-| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | 1–4 | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
+| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | 2–4 | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
 | 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
 | 10 | `release` | Distribution readiness: LICENSE, signing with the keystore outside the repo, versioning (already environment-driven), privacy statement and store text. | 9 | a signed release build from CI secrets; the README licence statement replaced |
 
@@ -524,7 +525,7 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | O3 | Multi-day phone-off gap | No backfill in v1; show the gap honestly. Revisit with history UX |
 | O4 | Two pills at the same time, actions | One ring group; the ring screen gives each pill its own Taken action |
 | O5 | Force-stop by the user | Android cancels alarms; nothing can ring until the app runs again. Document, do not work around |
-| O6 | UI state ownership (ViewModel vs plain state holder) | **Proposal:** one plain state holder per screen, created by the Activity and fed by `repository.snapshot`; add `lifecycle-viewmodel-compose` only if configuration retention demands it |
+| O6 | UI state ownership (ViewModel vs plain state holder) | **Resolved:** plain composables fed by `repository.snapshot`; the editor draft is kept across rotation/process death with `rememberSaveable` and a `Saver`, so no ViewModel dependency was needed |
 | O7 | Snooze-until target that crosses a later dose | R4 already says warn; **Proposal:** the picker allows the target, shows the R2 warning inline, and the later dose supersedes |
 | O8 | Widget toolkit (Glance vs RemoteViews) | **Proposal:** Glance unless it forces a Compose/runtime dependency jump; decide in the widget PR and record it here |
 | O9 | Export format and import semantics | **Proposal:** versioned JSON of pills/rules/doses/settings; import replaces all local data after confirmation; no merge in v1 |
