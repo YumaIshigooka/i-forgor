@@ -422,6 +422,7 @@ follow-up described there.
 | Ring lifecycle hardening | one ring session/deadline, FGS guard, prepared-only player, notification ownership, onBoot move | R9, R10, H2, H3, H6 |
 | Schedule edit reconcile | write-then-reconcile seam, `onScheduleChanged`, remove dead `changedRuleIds` | R8, F3 |
 | Corrupt row scope | attribute corrupt rows to a rule/pill, scope stale cleanup, fail-safe fallback | P28 |
+| Batch dose plan | one transaction per policy pass, one published snapshot, transactional `ensureDoses` | P29 |
 | Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
 
 Persistence-specific cases:

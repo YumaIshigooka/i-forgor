@@ -60,6 +60,32 @@ data class EnsureDoseRequest(
     val scheduledAt: Instant,
 )
 
+/** A `PENDING` dose whose occurrence moved in the current zone. */
+data class RescheduleRequest(
+    val doseId: Long,
+    val scheduledAt: Instant,
+)
+
+/**
+ * The row changes from one [es.ishigooka.iforgor.domain.AlarmPolicy] pass.
+ *
+ * [missedAt] is the single action time for every missed transition in the
+ * batch, so the plan is deterministic and cheap to apply.
+ */
+data class DosePlan(
+    val staleDoseIds: Collection<Long> = emptyList(),
+    val rescheduled: List<RescheduleRequest> = emptyList(),
+    val missedDoseIds: Collection<Long> = emptyList(),
+    val missedAt: Instant,
+)
+
+/** The plan rows that actually changed; runtime effects follow this outcome. */
+data class DosePlanOutcome(
+    val deletedDoseIds: Set<Long> = emptySet(),
+    val rescheduledDoseIds: Set<Long> = emptySet(),
+    val missedDoseIds: Set<Long> = emptySet(),
+)
+
 /**
  * Single source of truth for the UI and the alarm pipeline.
  *
@@ -202,7 +228,8 @@ class PillsRepository(
 
     /**
      * Materializes several occurrences and refreshes the snapshot once instead
-     * of once per dose. The boot pipeline should use this form.
+     * of once per dose. The boot pipeline should use this form. The batch is
+     * all-or-nothing: a failed insert rolls back every row in the request.
      */
     suspend fun ensureDoses(
         requests: List<EnsureDoseRequest>,
@@ -212,14 +239,16 @@ class PillsRepository(
             if (requests.isEmpty()) return@locked emptyList()
             val db = helper.writableDatabase
             val doses =
-                requests.map { request ->
-                    val rule = request.rule
-                    val date = request.scheduledAt.atZone(zone).toLocalDate()
-                    if (!ruleExists(db, rule.id)) {
-                        null
-                    } else {
-                        queryDose(db, rule.id, date)
-                            ?: insertDose(db, rule, request.scheduledAt, date)
+                db.transaction {
+                    requests.map { request ->
+                        val rule = request.rule
+                        val date = request.scheduledAt.atZone(zone).toLocalDate()
+                        if (!ruleExists(db, rule.id)) {
+                            null
+                        } else {
+                            queryDose(db, rule.id, date)
+                                ?: insertDose(db, rule, request.scheduledAt, date)
+                        }
                     }
                 }
             reloadLocked()
@@ -373,6 +402,61 @@ class PillsRepository(
                 )
             if (deleted > 0) reloadLocked()
             deleted > 0
+        }
+
+    /**
+     * Applies one policy pass in a single transaction: deletes stale `PENDING`
+     * rows, reschedules moved `PENDING` rows, then marks `PENDING` rows missed.
+     * Every statement keeps the same status guard as its single-row method, so
+     * a stale caller cannot rewrite terminal history. The snapshot is
+     * published once after commit; a failed transaction leaves no partial
+     * writes and publishes nothing.
+     */
+    suspend fun applyDosePlan(plan: DosePlan): DosePlanOutcome =
+        locked {
+            val db = helper.writableDatabase
+            val deleted = mutableSetOf<Long>()
+            val rescheduled = mutableSetOf<Long>()
+            val missed = mutableSetOf<Long>()
+            db.transaction {
+                db.compileStatement("DELETE FROM doses WHERE id = ? AND status = ?").use { statement ->
+                    plan.staleDoseIds.forEach { doseId ->
+                        statement.clearBindings()
+                        statement.bindLong(1, doseId)
+                        statement.bindString(2, DoseStatus.PENDING.name)
+                        if (statement.executeUpdateDelete() > 0) deleted += doseId
+                    }
+                }
+                db.compileStatement("UPDATE doses SET scheduled_at = ? WHERE id = ? AND status = ?").use { statement ->
+                    plan.rescheduled.forEach { request ->
+                        statement.clearBindings()
+                        statement.bindLong(1, request.scheduledAt.toEpochMilli())
+                        statement.bindLong(2, request.doseId)
+                        statement.bindString(3, DoseStatus.PENDING.name)
+                        if (statement.executeUpdateDelete() > 0) rescheduled += request.doseId
+                    }
+                }
+                db
+                    .compileStatement(
+                        "UPDATE doses SET status = ?, acted_at = ?, snoozed_until = NULL " +
+                            "WHERE id = ? AND status = ?",
+                    ).use { statement ->
+                        plan.missedDoseIds.forEach { doseId ->
+                            statement.clearBindings()
+                            statement.bindString(1, DoseStatus.MISSED.name)
+                            statement.bindLong(2, plan.missedAt.toEpochMilli())
+                            statement.bindLong(3, doseId)
+                            statement.bindString(4, DoseStatus.PENDING.name)
+                            if (statement.executeUpdateDelete() > 0) missed += doseId
+                        }
+                    }
+            }
+            if (deleted.isNotEmpty() || rescheduled.isNotEmpty() || missed.isNotEmpty()) reloadLocked()
+            DosePlanOutcome(
+                deletedDoseIds = deleted,
+                rescheduledDoseIds = rescheduled,
+                missedDoseIds = missed,
+            )
         }
 
     /** Clears a pending dose's snooze time; false if it is no longer pending. */
