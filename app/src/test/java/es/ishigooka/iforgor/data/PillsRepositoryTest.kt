@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
@@ -733,6 +734,117 @@ class PillsRepositoryTest {
 
             assertEquals(2, doses.filterNotNull().size)
             assertEquals(2, repo.snapshot.value.doses.size)
+        }
+
+    @Test
+    fun `P29 ensureDoses rolls back the batch when an insert fails`() =
+        runBlocking {
+            repo.savePill(
+                pill(),
+                listOf(
+                    AlarmRule(defaultTime = LocalTime.of(8, 0)),
+                    AlarmRule(defaultTime = LocalTime.of(9, 0)),
+                ),
+            )
+            val rules = repo.snapshot.value.rules
+            val first = rules.first { it.defaultTime == LocalTime.of(8, 0) }
+            val second = rules.first { it.defaultTime == LocalTime.of(9, 0) }
+            db.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER fail_insert BEFORE INSERT ON doses
+                WHEN NEW.rule_id = ${second.id}
+                BEGIN SELECT RAISE(ABORT, 'boom'); END
+                """.trimIndent(),
+            )
+
+            assertThrows(SQLiteException::class.java) {
+                runBlocking {
+                    repo.ensureDoses(
+                        listOf(
+                            EnsureDoseRequest(first, at),
+                            EnsureDoseRequest(second, at.plusSeconds(86_400)),
+                        ),
+                        zone,
+                    )
+                }
+            }
+
+            repo.refresh()
+            assertTrue(
+                repo.snapshot.value.doses
+                    .isEmpty(),
+            )
+        }
+
+    @Test
+    fun `P29 applyDosePlan applies stale, rescheduled and missed in one pass`() =
+        runBlocking {
+            val (_, rule) = savePillWithRule()
+            val stale = requireNotNull(repo.ensureDose(rule, at, zone))
+            val moved = requireNotNull(repo.ensureDose(rule, at.plusSeconds(86_400), zone))
+            val missed = requireNotNull(repo.ensureDose(rule, at.plusSeconds(172_800), zone))
+            val terminal = requireNotNull(repo.ensureDose(rule, at.plusSeconds(259_200), zone))
+            repo.markTaken(terminal.id, at.plusSeconds(1))
+            val movedTo = at.plusSeconds(90_000)
+            val missedAt = at.plusSeconds(120)
+
+            val outcome =
+                repo.applyDosePlan(
+                    DosePlan(
+                        staleDoseIds = listOf(stale.id, terminal.id),
+                        rescheduled = listOf(RescheduleRequest(moved.id, movedTo)),
+                        missedDoseIds = listOf(missed.id, terminal.id),
+                        missedAt = missedAt,
+                    ),
+                )
+
+            assertEquals(setOf(stale.id), outcome.deletedDoseIds)
+            assertEquals(setOf(moved.id), outcome.rescheduledDoseIds)
+            assertEquals(setOf(missed.id), outcome.missedDoseIds)
+            val doses =
+                repo.snapshot.value.doses
+                    .associateBy { it.id }
+            assertTrue(stale.id !in doses)
+            assertEquals(movedTo, doses.getValue(moved.id).scheduledAt)
+            assertEquals(DoseStatus.PENDING, doses.getValue(moved.id).status)
+            assertEquals(DoseStatus.MISSED, doses.getValue(missed.id).status)
+            assertEquals(missedAt, doses.getValue(missed.id).actedAt)
+            assertEquals(DoseStatus.TAKEN, doses.getValue(terminal.id).status)
+            assertEquals(3, doses.size)
+        }
+
+    @Test
+    fun `P29 a failed applyDosePlan leaves no partial writes`() =
+        runBlocking {
+            val (_, rule) = savePillWithRule()
+            val stale = requireNotNull(repo.ensureDose(rule, at, zone))
+            val missed = requireNotNull(repo.ensureDose(rule, at.plusSeconds(86_400), zone))
+            db.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER fail_miss BEFORE UPDATE OF status ON doses
+                WHEN NEW.id = ${missed.id} AND NEW.status = 'MISSED'
+                BEGIN SELECT RAISE(ABORT, 'boom'); END
+                """.trimIndent(),
+            )
+
+            assertThrows(SQLiteException::class.java) {
+                runBlocking {
+                    repo.applyDosePlan(
+                        DosePlan(
+                            staleDoseIds = listOf(stale.id),
+                            missedDoseIds = listOf(missed.id),
+                            missedAt = at.plusSeconds(60),
+                        ),
+                    )
+                }
+            }
+
+            repo.refresh()
+            val doses =
+                repo.snapshot.value.doses
+                    .associateBy { it.id }
+            assertTrue(stale.id in doses)
+            assertEquals(DoseStatus.PENDING, doses.getValue(missed.id).status)
         }
 
     @Test
