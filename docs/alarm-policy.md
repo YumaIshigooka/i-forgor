@@ -1,10 +1,10 @@
 # Alarm & snooze policy
 
 **Status:** Accepted · applies to every alarm-related PR
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-10
 
 This is the contract for how a scheduled dose becomes a ring, a snooze, a
-notification, or history. The logic will be implemented as pure Kotlin
+notification, or history. The logic is implemented as pure Kotlin
 (`AlarmPolicy`) and tested case by case, so the Android glue (AlarmManager,
 services, notifications) stays thin.
 
@@ -397,12 +397,12 @@ runtime owner. Tests are named after the ID.
 
 ### H — Android wiring (not pure)
 
-The foundation lives in `app/src/main/java/es/ishigooka/iforgor/alarm/`.
-Device/instrumentation verification is still pending; do not read the H rows as
-unit-tested. The manual matrix is
-[`docs/runtime-verification.md`](runtime-verification.md); it has not been run
-on a device yet, and H1–H8 are explicitly deferred to the device-verification
-follow-up described there.
+The foundation lives in `app/src/main/java/es/ishigooka/iforgor/alarm/`. The H
+rows are **not unit tests**: the foundation is wired but no H row has a device
+result yet, so none of them may be read as verified. The authoritative, runnable
+matrix — including H6–H8 — is
+[`docs/runtime-verification.md`](runtime-verification.md); the
+device-verification PR is §8.2 step 9.
 
 | ID | Given / when | Then |
 |---|---|---|
@@ -412,24 +412,42 @@ follow-up described there.
 | H4 | per-pill ring style | full-screen vs notification |
 | H5 | several missed doses | visually grouped, per-dose notifications with per-dose Taken late/Skip; no bulk action |
 | H6 | boot/permission fallback (no FGS) | dismissible notification with actions and an AlarmManager timeout that auto-snoozes or marks missed |
+| H7 | `startForeground` rejected (e.g. a boot-receiver start on API 35) | no crash; fallback notification 42 with actions and an AlarmManager timeout |
+| H8 | system time/timezone change while ringing | audio and notification 42 keep running until end/timeout/action; the catch-up pass does not cancel them |
 
 ## 8. PR plan
 
-| PR | Scope | Must cover |
-|---|---|---|
-| Persistence: schema | DDL, indexes, WAL, migration and backup policy | P6, P10, P27 |
-| Persistence: repository | pills/rules/doses, transactions, state machine | P1–P5, P7, P8, P11–P24, P28, P29, P31 |
-| Persistence: settings | typed alarm settings | P9, P25 |
-| `AlarmPolicy` | pure logic + tests | A1–A8, B1–B4, C1–C10, D1–D5, E1–E11, F1–F3, G1–G3; B5 is P3, B6 is C6, B7 is B1 + runtime |
-| Domain invariants | minute precision and model guards | P26, P30 |
-| Android wiring | AlarmManager, boot receiver, ring service, notifications | H1–H6 foundation; device verification is a follow-up PR (`docs/runtime-verification.md`) |
-| Ring lifecycle hardening | one ring session/deadline, FGS guard, prepared-only player, notification ownership, onBoot move | R9, R10, H2, H3, H6 |
-| Schedule edit reconcile | write-then-reconcile seam, `onScheduleChanged`, remove dead `changedRuleIds` | R8, F3 |
-| Corrupt row scope | attribute corrupt rows to a rule/pill, scope stale cleanup, fail-safe fallback | P28 |
-| Batch dose plan | one transaction per policy pass, one published snapshot, transactional `ensureDoses` | P29 |
-| Ring/snooze UI | ring screen, snooze sheet, time picker, settings | B1–B3, B7 |
+`main` is at PR #28 (2026-12-09). §8.1 records what shipped; §8.2 is the
+remaining sequence. Each step of §8.2 is one PR and the step order is the
+dependency order — do not start a step before the steps it depends on are merged.
+A step that outgrows its scope is split and stacked, not merged wide.
 
-Persistence-specific cases:
+### 8.1 Delivered
+
+| Area | PRs | What landed |
+|---|---|---|
+| Identity, build, CI | #1–#3, #13, #15, #20 | app identity and the API 26 floor, dependency refresh, format/lint/test/release gate in CI, grouped Dependabot, template cleanup |
+| Domain and contract | #5, #6, #10, #11 | DST-safe schedule engine, the R1–R10 contract, the testing standard, pure `AlarmPolicy` |
+| Persistence | #7–#9, #12, #14, #23/#27, #24/#28 | schema v2, repository and settings store, rule-ownership and minute-precision guards, corrupt-row tolerance, cleanup scoped to implicated rules, one dose plan per policy pass |
+| Android runtime | #16, #17, #19, #21, #25 | AlarmManager/boot/ring/notification wiring, per-dose notification identity, one ring owner, startup/fallback/sound hardening |
+| Ring surface | #18, #22/#26 | full-screen ring screen; write-then-reconcile schedule seam (R8, F3) |
+
+### 8.2 Remaining
+
+| Step | PR | Scope | Depends on | Must cover |
+|---|---|---|---|---|
+| 1 | `ui/schedule` | Pill list (name, next time, enabled) from `repository.snapshot`, with an empty state and an add action; editor for name, strength, notes, units and the complete rule set (default time, weekday overrides, enabled, optional start/end date); delete with confirmation. Every write goes through `ScheduleEditor` so alarms re-arm (R8); time input is minute precision (P26). | — | P7, P12 and F3 re-exercised through the editor path; the hostile-text corpus for name/strength/notes; empty and validation states; Compose semantics; no policy decisions in composables |
+| 2 | `ui/ring-completion` | Snooze-until on the ring screen: `AlarmRuntime.onSnoozeUntil(doseIds, until)` over `repository.snooze(auto = false)`, rejecting a target before `now` or before the dose's effective due time (R4) and warning when it crosses a later dose (R2); expose per-pill ring style and sound (`Pill.ringStyle`, `Pill.soundPath`) in the editor and prove the ring honours them. | 1 | B1–B3, B7; H4 on device; a failing test for the "before due time" rejection |
+| 3 | `ui/settings` | Settings screen over `AlarmSettings`/`SettingsStore`: grace 0–240 min, ring timeout 10–30 min, default snooze 1–60 min, auto-snooze base 1–60 and max 0–10. Bounds come from the `AlarmSettings` constants, not copies; saving reconciles alarms once so a changed grace or timeout applies without waiting for the next pass. | 1, 2 | P9, P25 boundaries; round-trip across a new store instance; no out-of-range value can be saved; the visible timeout matches `RING_TIMEOUT_SECONDS` |
+| 4 | `ui/today-history` | Today's pending doses with Taken/Skip/Snooze through the same `AlarmRuntime` entry points as the ring screen; missed doses with Taken late/Skip only; day-grouped history from `dosesBetween`; a multi-day gap shown honestly with no backfill (O3); empty state; no bulk actions (H5). | 1, 2 | P13, P14; D1–D5 display; terminal rows are not actionable |
+| 5 | `data/retention` | Bounded snapshot: retention window plus targeted refresh so a cold start stops reading all history, as promised in `docs/persistence.md`; open and snoozed doses stay regardless of age. | 4 | P1–P31 unchanged; window boundary tests (exactly N days, older, `PENDING` inside/outside); migration steps if the change needs one |
+| 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | 1, 4 | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
+| 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | 4 | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
+| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | 1–4 | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
+| 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
+| 10 | `release` | Distribution readiness: LICENSE, signing with the keystore outside the repo, versioning (already environment-driven), privacy statement and store text. | 9 | a signed release build from CI secrets; the README licence statement replaced |
+
+### 8.3 Persistence case IDs
 
 | ID | Case |
 |---|---|
@@ -465,13 +483,37 @@ Persistence-specific cases:
 | P30 | pill and dose invariants |
 | P31 | `deletePendingDose` removes only pending rows |
 
-## 9. Definition of done for an alarm PR
+### 8.4 Not planned for v0.x
 
-- [ ] Every implemented **pure/persistence** case has a test whose name starts with its ID. H1–H5 are device-verified in the follow-up PR, not claimed by this foundation PR.
+- Accounts, cloud sync and any network transport (the app has no `INTERNET` permission).
+- Analytics, crash upload and ads.
+- WorkManager for exact medication alarms; `AlarmManager` stays the scheduler.
+- Room, Hilt and a multi-module split (see `docs/persistence.md` for the Room trade-off).
+- Direct Boot; alarms are restored after the first unlock. Revisit only if alarm-before-unlock becomes a requirement.
+
+### 8.5 Rules for this table
+
+- One PR per step. Update this table in the PR that changes it, not in a later one.
+- New behaviour gets a case ID in §7 before it gets a UI, and the PR description lists the IDs.
+- UI PRs keep policy decisions out of `BroadcastReceiver`, `Service`, `Activity` and composables.
+- A device claim needs a filled row in `docs/runtime-verification.md`; until then it is "wired, unverified".
+
+## 9. Definition of done
+
+### Alarm PRs
+
+- [ ] Every implemented **pure/persistence** case has a test whose name starts with its ID. The H rows are device-verified in the `verify/device` PR (§8.2 step 9), never claimed by a foundation PR.
 - [ ] The PR description lists the case IDs and any IDs intentionally not covered.
 - [ ] No policy logic lives in `BroadcastReceiver`, `Service` or `Activity`.
 - [ ] This document is updated if a rule or boundary changed.
 - [ ] `./gradlew lintDebug testDebugUnitTest assembleDebug` passes.
+
+### UI PRs
+
+- [ ] State is hoisted; composables do not own policy decisions, repositories or clocks.
+- [ ] Every write goes through `ScheduleEditor`/`AlarmRuntime`; no click handler writes the repository directly.
+- [ ] Empty, loading and error states exist, with semantics and touch targets checked per `docs/testing.md`.
+- [ ] The PR lists the new strings and the §7 case IDs the flow exercises.
 
 ## 10. Decisions and open questions
 
@@ -482,6 +524,10 @@ Persistence-specific cases:
 | O3 | Multi-day phone-off gap | No backfill in v1; show the gap honestly. Revisit with history UX |
 | O4 | Two pills at the same time, actions | One ring group; the ring screen gives each pill its own Taken action |
 | O5 | Force-stop by the user | Android cancels alarms; nothing can ring until the app runs again. Document, do not work around |
+| O6 | UI state ownership (ViewModel vs plain state holder) | **Proposal:** one plain state holder per screen, created by the Activity and fed by `repository.snapshot`; add `lifecycle-viewmodel-compose` only if configuration retention demands it |
+| O7 | Snooze-until target that crosses a later dose | R4 already says warn; **Proposal:** the picker allows the target, shows the R2 warning inline, and the later dose supersedes |
+| O8 | Widget toolkit (Glance vs RemoteViews) | **Proposal:** Glance unless it forces a Compose/runtime dependency jump; decide in the widget PR and record it here |
+| O9 | Export format and import semantics | **Proposal:** versioned JSON of pills/rules/doses/settings; import replaces all local data after confirmation; no merge in v1 |
 
 ## 11. References
 

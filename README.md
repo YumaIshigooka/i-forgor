@@ -4,16 +4,23 @@ A small, offline, no-ads pill reminder for Android.
 
 ## Status
 
-**Pre-alpha.** The foundation is implemented and tested:
+**Pre-alpha.** The foundation and the Android alarm runtime are on `main`
+(through PR #28) and covered by unit and Robolectric tests:
 
 - domain model and a DST-safe schedule engine,
-- SQLite persistence with a rule/dose state machine,
-- pure alarm/snooze/missed decisions (`AlarmPolicy`),
-- a contract and test matrix in [`docs/alarm-policy.md`](docs/alarm-policy.md).
+- SQLite persistence with a rule/dose state machine and corrupt-row tolerance,
+- pure alarm/snooze/missed decisions (`AlarmPolicy`), with the contract and
+  test matrix in [`docs/alarm-policy.md`](docs/alarm-policy.md),
+- `AlarmManager`/boot/ring/notification wiring with one owner per ring, a
+  write-then-reconcile schedule seam and one batched dose plan per policy pass,
+- the full-screen ring screen and the permission gate.
 
-AlarmManager/boot/ring/notification wiring exists and the app opens to a
-permission gate. The UI, settings screen and widget are next. Runtime H1–H5 are
-**wired but not device-verified**; see
+The app still has **no way to create a schedule**: it opens to the permission
+gate and can only ring a dose that already exists in the database. The pill
+list/editor, snooze-until picker, settings screen, history, widget and
+export/import are the remaining roadmap; the ordered PR sequence is
+[§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The H1–H8 runtime
+matrix is **wired but not device-verified**; see
 [`docs/runtime-verification.md`](docs/runtime-verification.md).
 
 ## Principles
@@ -51,24 +58,32 @@ it and uploads the unsigned artifact.
 | `data/` | SQLite schema and repository; transactions, state machine, snapshot |
 | `alarm/` | AlarmManager, boot receiver, ring service, notifications, runtime |
 | `ui/` | Compose theme, permission gate and the full-screen ring screen |
-| `docs/` | the alarm contract, persistence decisions and testing standard |
+| `docs/` | alarm contract and roadmap, persistence decisions, testing standard, device matrix |
 
 ## Documentation
 
-- [Alarm and snooze policy](docs/alarm-policy.md) — R1–R10, state machine, A–H cases.
+- [Alarm and snooze policy](docs/alarm-policy.md) — R1–R10, state machine, A–H
+  cases, and the [remaining PR roadmap](docs/alarm-policy.md#8-pr-plan).
 - [Persistence](docs/persistence.md) — schema, migrations, backups, retention debt.
 - [Testing standard](docs/testing.md) — what a PR is expected to cover.
-- [Runtime verification](docs/runtime-verification.md) — the H1–H5 device matrix.
+- [Runtime verification](docs/runtime-verification.md) — the H1–H8 device matrix.
 
 ## Known limitations
 
-- H1–H5 have not been run on a device yet.
+- There is no schedule UI yet: pills and rules can only be created through the
+  repository API, so a fresh install cannot remind anyone.
+- H1–H8 have not been run on a device yet.
 - If exact-alarm access is denied, alarms can be inexact and late; the app
   falls back to a system-sound ring notification when the alarm eventually fires.
 - `POST_NOTIFICATIONS`, exact-alarm and full-screen requests are in the
-  permission gate, but the app is not usable as a reminder until they are granted.
+  permission gate; without them a ring can be silent, invisible or not
+  full-screen.
 - Direct Boot is not supported: alarms are restored after the first unlock.
-- The ring screen, snooze-until picker, widget and export are not built yet.
+- The pill list/editor, snooze-until picker, per-pill ring style/sound picker,
+  settings screen, history, widget and export/import are not built yet.
+- Dose history is unbounded and the snapshot is still read in full; retention
+  and targeted refresh are planned with the history screen
+  ([persistence](docs/persistence.md)).
 
 ## License
 

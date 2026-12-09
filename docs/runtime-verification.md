@@ -1,8 +1,9 @@
-# Runtime verification (H1–H5)
+# Runtime verification (H1–H8)
 
 **Status: not run on a device yet.** This is the manual matrix for the Android
 runtime foundation. A result is not a claim until it is filled in here with the
-device, API level and outcome.
+device, API level and outcome. It is the input to the `verify/device` PR —
+step 9 of [`docs/alarm-policy.md` §8.2](alarm-policy.md#82-remaining).
 
 ## Devices / API levels
 
