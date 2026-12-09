@@ -51,6 +51,9 @@ class RingService : Service() {
     private var timeout: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
+    /** See [onForegroundStartRejected]; guards [onDestroy]'s notification cancel. */
+    private var fallbackOwnsNotification = false
+
     override fun onStartCommand(
         intent: Intent?,
         flags: Int,
@@ -78,16 +81,10 @@ class RingService : Service() {
             }.onFailure { Log.e(TAG, "startForeground rejected; using the notification fallback", it) }
                 .isSuccess
         if (!foregrounded) {
-            // Without a foreground notification this service cannot keep
-            // playing, so write the fallback (notification + alarm timeout)
-            // from the app scope and stop instead of letting startForeground
-            // crash the process.
-            if (app.container.ringSession.active() == null) {
-                app.appScope.launch { app.container.runtime.onRingServiceUnavailable(incoming.toList()) }
-                stopSelf()
-            }
+            onForegroundStartRejected(incoming.toList())
             return START_NOT_STICKY
         }
+        fallbackOwnsNotification = false
 
         serviceScope.launch {
             startMutex.withLock {
@@ -148,6 +145,22 @@ class RingService : Service() {
     }
 
     /**
+     * The notification fallback owns id 42 when the foreground start is
+     * rejected. The fallback is posted from [IForgorApp.appScope], so it can
+     * outlive this service instance; [onDestroy] must not cancel it.
+     *
+     * Internal so a Robolectric test can drive the rejection path (the real
+     * `startForeground` rejection cannot be forced on the JVM).
+     */
+    internal fun onForegroundStartRejected(doseIds: List<Long>) {
+        val app = application as IForgorApp
+        if (app.container.ringSession.active() != null) return
+        fallbackOwnsNotification = true
+        app.appScope.launch { app.container.runtime.onRingServiceUnavailable(doseIds) }
+        stopSelf()
+    }
+
+    /**
      * Creates and prepares the player on the main thread; the service scope is
      * main-confined, so create, use and release all happen on one thread.
      */
@@ -172,7 +185,9 @@ class RingService : Service() {
             mediaPlayer = player
             player.prepareAsync()
             player
-        } catch (e: RuntimeException) {
+        } catch (e: Exception) {
+            // setDataSource throws IOException for a missing/corrupt sound;
+            // return null so the ring falls back to the system-sound channel.
             Log.e(TAG, "cannot prepare the ring sound", e)
             mediaPlayer = null
             try {
@@ -251,7 +266,9 @@ class RingService : Service() {
         vibrator = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        (application as IForgorApp).container.notifications.cancelRing()
+        if (!fallbackOwnsNotification) {
+            (application as IForgorApp).container.notifications.cancelRing()
+        }
         super.onDestroy()
     }
 
