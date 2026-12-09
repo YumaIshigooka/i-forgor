@@ -184,17 +184,10 @@ fallback while `onAlarm` is starting the ring.
   pending dose.
 - A timezone move is **not** a rule edit: pending doses are rescheduled, not
   deleted, so a future snooze survives (G3).
-- Schedule edits go through `ScheduleEditor`: it writes through the repository
-  and then runs one reconcile (`AlarmRuntime.onScheduleChanged`: refresh,
-  evaluate, re-arm), so a new rule is armed and a removed or disabled rule is
-  cancelled immediately. The reconcile deliberately does not run the boot
-  materialization loop.
 - `AlarmPolicy` reports a pending dose as **stale** when its rule is gone,
-  disabled, or outside its date window. A user edit is handled by the
-  repository (`savePill` deletes that rule's `PENDING` rows), so the policy
-  never sees an edit-only mismatch. It reports a zone move as
-  **rescheduled**. Stale doses never ring and are not missed; rescheduled doses
-  are evaluated at their new instant.
+  disabled, outside its date window, or the user edited the schedule. It
+  reports a zone move as **rescheduled**. Stale doses never ring and are not
+  missed; rescheduled doses are evaluated at their new instant.
 
 ### R9 — Deduplication
 
@@ -282,17 +275,17 @@ migration and backup policy: [persistence.md](persistence.md).
 |---|---|
 | `ring` | ringable subset of the newest due instant, one group |
 | `missed` | valid doses that must become `MISSED` (superseded or beyond grace) |
-| `stale` | pending rows for a gone/disabled rule or a closed date window; delete them, never ring or notify |
+| `stale` | pending rows for a gone/disabled/changed rule or date window; delete them, never ring or notify |
 | `rescheduled` | pending rows moved by a timezone change; update `scheduled_at`, preserving snooze/count |
 | `rearm.next` | next occurrence per enabled rule |
 | `rearm.snoozes` | future `snoozedUntil` rows, excluding anything missed |
 
-A `scheduledAt` mismatch is a zone move and becomes `rescheduled` (G3). The
-repository deletes `PENDING` rows on a schedule edit (R8/P7) and `onAlarm`
-ignores an alarm whose `scheduledAt` no longer matches the rule, so the policy
-has no edit signal and needs none. Schedule edits are reconciled immediately by
-`ScheduleEditor` after the write. `rescheduled` is a data update, not an alarm;
-`rearm.next` is the alarm.
+A `scheduledAt` mismatch not in `changedRuleIds` is a zone move and becomes
+`rescheduled` (G3). The current runtime passes an empty `changedRuleIds`: the
+repository deletes `PENDING` rows on a schedule edit, and `onAlarm` ignores an
+alarm whose `scheduledAt` no longer matches the rule. The policy branch remains
+for callers that have an explicit edit signal. `rescheduled` is a data update,
+not an alarm; `rearm.next` is the alarm.
 
 When `Snapshot.corruptRows > 0`, the runtime skips destructive `stale` cleanup:
 a missing rule may be a corrupt rule, so its pending doses are left in place
@@ -379,7 +372,7 @@ runtime owner. Tests are named after the ID.
 |---|---|---|
 | F1 | rule disabled | policy marks stale; alarm cancellation is runtime/repository |
 | F2 | pill/rule deleted | policy marks stale; alarm/snooze cancellation is runtime/repository |
-| F3 | rule time edited with a pending dose | repository drops the pending row on the edit (P7); the policy never sees it. A mismatch without an edit signal is a zone move (G3) |
+| F3 | rule time edited with a pending dose | old row is `stale`; no ring, no missed notification (R8) |
 
 ### G — Races and duplicates
 

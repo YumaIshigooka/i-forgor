@@ -47,10 +47,9 @@ data class Rearm(
  * - [ring]: the ringable subset of the newest due instant, as one group.
  * - [missed]: valid doses that must transition to `MISSED` (superseded or
  *   beyond grace). Existing `MISSED` rows are never listed.
- * - [stale]: `PENDING` doses whose rule is gone, disabled or outside its date
- *   window. They never ring and are not missed; the runtime should delete them.
- *   A user schedule edit is handled by the repository (it deletes the rule's
- *   `PENDING` rows), so it does not need a policy signal.
+ * - [stale]: `PENDING` doses whose rule is gone/disabled/outside its date
+ *   window, or whose rule the user changed. They never ring and are not
+ *   missed; the runtime should delete them.
  * - [rescheduled]: `PENDING` doses whose rule still exists but whose
  *   occurrence moved (timezone change). They are evaluated at the new
  *   instant; the runtime should update `scheduled_at`.
@@ -118,6 +117,11 @@ object AlarmPolicy {
      * every older valid non-terminal dose becomes `MISSED`, even if the older
      * one is snoozed into the future. Stale doses are excluded from that
      * comparison.
+     *
+     * [changedRuleIds] are rules whose schedule the user edited. Their
+     * `PENDING` doses are cancelled as [AlarmPlan.stale] (R8). A mismatch that
+     * is not in that set is a zone move and becomes [AlarmPlan.rescheduled],
+     * preserving `snoozedUntil` and `autoSnoozeCount`.
      */
     fun evaluate(
         now: Instant,
@@ -125,6 +129,7 @@ object AlarmPolicy {
         settings: AlarmSettings,
         rules: List<AlarmRule>,
         doses: List<Dose>,
+        changedRuleIds: Set<Long>,
     ): AlarmPlan {
         val rulesById = rules.associateBy { it.id }
         val stale = mutableListOf<Dose>()
@@ -145,6 +150,10 @@ object AlarmPolicy {
             }
             if (expected == dose.scheduledAt) {
                 active += dose
+                continue
+            }
+            if (rule.id in changedRuleIds) {
+                stale += dose
                 continue
             }
             val updated = dose.copy(scheduledAt = expected)

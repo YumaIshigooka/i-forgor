@@ -28,19 +28,8 @@ class AlarmRuntime(
     private val ringSession: RingSession,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
-) : ScheduleReconciler {
+) {
     private val entryMutex = Mutex()
-
-    /**
-     * Reconciles alarms after a schedule write (R8). The editor is foreground
-     * UI, so a due ring may start a service; this never runs the boot
-     * materialization loop.
-     */
-    override suspend fun onScheduleChanged() =
-        entryMutex.withLock {
-            repository.refresh()
-            evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
-        }
 
     suspend fun onBoot(allowService: Boolean = true) =
         entryMutex.withLock {
@@ -218,6 +207,7 @@ class AlarmRuntime(
                 settings = settings.settings.value,
                 rules = activeRules(snapshot),
                 doses = snapshot.doses,
+                changedRuleIds = emptySet(),
             )
 
         // Never destructively clean rules while a corrupt row means a
