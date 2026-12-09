@@ -229,6 +229,31 @@ class PillsRepositoryTest {
         }
 
     @Test
+    fun `F3 a rule time edit drops the pending row before the policy runs`() =
+        runBlocking {
+            val (pillId, rule) = savePillWithRule()
+            val pending = requireNotNull(repo.ensureDose(rule, at, zone))
+
+            repo.savePill(
+                pill().copy(id = pillId),
+                listOf(rule.copy(defaultTime = LocalTime.of(9, 0))),
+            )
+            val snapshot = repo.snapshot.value
+            val plan =
+                AlarmPolicy.evaluate(
+                    now = at,
+                    zone = zone,
+                    settings = AlarmSettings(),
+                    rules = snapshot.rules,
+                    doses = snapshot.doses,
+                )
+
+            assertTrue(snapshot.doses.none { it.id == pending.id })
+            assertTrue(plan.stale.isEmpty())
+            assertTrue(plan.rescheduled.isEmpty())
+        }
+
+    @Test
     fun `P8 deleting a pill drops pending doses and cascades rules`() =
         runBlocking {
             val (pillId, rule) = savePillWithRule()
