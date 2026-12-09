@@ -58,8 +58,7 @@ class AlarmPolicyTest {
         doses: List<Dose>,
         rules: List<AlarmRule> = listOf(rule()),
         settings: AlarmSettings = defaults,
-        changedRuleIds: Set<Long> = emptySet(),
-    ): AlarmPlan = AlarmPolicy.evaluate(now, zone, settings, rules, doses, changedRuleIds)
+    ): AlarmPlan = AlarmPolicy.evaluate(now, zone, settings, rules, doses)
 
     // ---------------------------------------------------------------- A
 
@@ -625,20 +624,20 @@ class AlarmPolicyTest {
     }
 
     @Test
-    fun `F3 a pending dose after a rule time edit is stale`() {
+    fun `F3 a pending row after a rule time edit is a zone move for the policy`() {
         val edited = rule(time = "09:00")
-        // The old 08:00 dose was not cleaned up.
+        // The repository deletes the old 08:00 row on the edit (P7). If a
+        // mismatch still reaches the policy, it is a zone move, not an edit.
         val d = dose(rule = edited, scheduledAt = at("2026-12-07T07:00:00Z"))
         val p =
             plan(
                 at("2026-12-07T07:00:00Z"),
                 listOf(d),
                 listOf(edited),
-                changedRuleIds = setOf(edited.id),
             )
 
-        assertEquals(listOf(d), p.stale)
-        assertTrue(p.rescheduled.isEmpty())
+        assertTrue(p.stale.isEmpty())
+        assertEquals(at("2026-12-07T08:00:00Z"), p.rescheduled.single().scheduledAt)
         assertNull(p.ring)
         assertTrue(p.missed.isEmpty())
         assertEquals(
@@ -706,7 +705,7 @@ class AlarmPolicyTest {
             )
         val utc = ZoneId.of("UTC")
 
-        val movedToUtc = AlarmPolicy.evaluate(now, utc, defaults, listOf(rule()), listOf(madridDose), emptySet())
+        val movedToUtc = AlarmPolicy.evaluate(now, utc, defaults, listOf(rule()), listOf(madridDose))
         assertEquals(
             listOf(RescheduledDose(madridDose, at("2026-12-07T08:00:00Z"))),
             movedToUtc.rescheduled,
@@ -729,7 +728,7 @@ class AlarmPolicyTest {
                 scheduledAt = at("2026-12-07T08:00:00Z"),
                 snoozedUntil = at("2026-12-07T09:00:00Z"),
             )
-        val movedToMadrid = AlarmPolicy.evaluate(now, zone, defaults, listOf(rule()), listOf(utcDose), emptySet())
+        val movedToMadrid = AlarmPolicy.evaluate(now, zone, defaults, listOf(rule()), listOf(utcDose))
         assertEquals(
             listOf(RescheduledDose(utcDose, at("2026-12-07T07:00:00Z"))),
             movedToMadrid.rescheduled,
@@ -747,7 +746,6 @@ class AlarmPolicyTest {
                 defaults,
                 listOf(rule()),
                 listOf(madridDose),
-                emptySet(),
             )
         assertEquals(
             listOf(madridDose.copy(scheduledAt = at("2026-12-07T08:00:00Z"))),
@@ -774,7 +772,6 @@ class AlarmPolicyTest {
                 defaults,
                 listOf(rule()),
                 listOf(westDose),
-                emptySet(),
             )
         assertEquals(
             listOf(RescheduledDose(westDose, at("2026-12-07T08:00:00Z"))),
@@ -813,7 +810,6 @@ class AlarmPolicyTest {
                 defaults,
                 listOf(rule()),
                 listOf(dose(scheduledAt = at("2026-12-07T07:00:00Z"))),
-                emptySet(),
             )
         assertEquals(
             listOf(RescheduledDose(dose(scheduledAt = at("2026-12-07T07:00:00Z")), at("2026-12-07T08:00:00Z"))),
@@ -832,7 +828,6 @@ class AlarmPolicyTest {
                 defaults,
                 listOf(rule()),
                 listOf(dose(scheduledAt = at("2026-12-07T07:00:00Z"))),
-                emptySet(),
             )
         assertNull(late.ring)
         assertEquals(
@@ -858,7 +853,6 @@ class AlarmPolicyTest {
                 defaults,
                 emptyList(),
                 emptyList(),
-                emptySet(),
             )
 
         assertNull(p.ring)
