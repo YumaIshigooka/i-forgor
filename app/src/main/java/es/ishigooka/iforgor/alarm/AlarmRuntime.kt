@@ -1,8 +1,10 @@
 package es.ishigooka.iforgor.alarm
 
 import android.content.Context
+import es.ishigooka.iforgor.data.DosePlan
 import es.ishigooka.iforgor.data.EnsureDoseRequest
 import es.ishigooka.iforgor.data.PillsRepository
+import es.ishigooka.iforgor.data.RescheduleRequest
 import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
@@ -225,30 +227,34 @@ class AlarmRuntime(
         // could destroy the only evidence. If the corrupt row cannot be
         // attributed, suspectRuleIds() is null and we skip all cleanup.
         val suspectRuleIds = snapshot.suspectRuleIds()
-        if (suspectRuleIds != null) {
-            plan.stale
-                .filter { it.ruleId !in suspectRuleIds }
-                .forEach {
-                    repository.deletePendingDose(it.id)
-                    scheduler.cancelSnooze(it.id)
-                }
-        }
-        plan.rescheduled.forEach { repository.rescheduleDose(it.dose.id, it.scheduledAt) }
-        if (plan.stale.isNotEmpty() || plan.rescheduled.isNotEmpty()) repository.refresh()
-
-        val missed =
-            plan.missed.filter { dose ->
-                repository.markMissed(dose.id, now).also { applied ->
-                    if (applied) scheduler.cancelSnooze(dose.id)
-                }
+        val staleDoseIds =
+            if (suspectRuleIds == null) {
+                emptyList()
+            } else {
+                plan.stale
+                    .filter { it.ruleId !in suspectRuleIds }
+                    .map { it.id }
             }
-        repository.refresh()
+        val outcome =
+            repository.applyDosePlan(
+                DosePlan(
+                    staleDoseIds = staleDoseIds,
+                    rescheduled = plan.rescheduled.map { RescheduleRequest(it.dose.id, it.scheduledAt) },
+                    missedDoseIds = plan.missed.map { it.id },
+                    missedAt = now,
+                ),
+            )
+        // One transaction published one snapshot: cancel snoozes and post
+        // missed notifications only for the rows the conditional guards
+        // actually changed.
+        (outcome.deletedDoseIds + outcome.missedDoseIds).forEach { scheduler.cancelSnooze(it) }
+        val afterPlan = repository.current()
+        val missed = plan.missed.filter { it.id in outcome.missedDoseIds }
         if (missed.isNotEmpty()) {
-            val pills = repository.current().pills.associateBy { it.id }
+            val pills = afterPlan.pills.associateBy { it.id }
             missed.forEach { notifications.showMissed(it, pills[it.pillId]) }
         }
 
-        val afterMissed = repository.current()
         val ringActive = ringSession.active()
         // The ring service owns notification 42 while its audio plays. A
         // time/zone pass can compute no ring for a ringing dose; cancelling the
@@ -265,10 +271,10 @@ class AlarmRuntime(
                 if (started) {
                     scheduler.cancelRingTimeout(ids)
                 } else {
-                    showFallback(group.doses, afterMissed, now)
+                    showFallback(group.doses, afterPlan, now)
                 }
             } else {
-                showFallback(group.doses, afterMissed, now)
+                showFallback(group.doses, afterPlan, now)
             }
         }
 

@@ -58,6 +58,12 @@ Key decisions:
 - Multi-step writes (`savePill`, `deletePill`) use
   `SQLiteDatabase.transaction { }` (KTX). A failed rule update rolls back the
   whole pill save; P5 covers it.
+- `ensureDoses` materializes its whole request batch in one transaction, so a
+  failed insert leaves no half-materialized boot batch (P29).
+- `applyDosePlan` applies one policy pass in one transaction: stale `PENDING`
+  deletes, reschedules and missed transitions, each with the same status guard
+  as the single-row method. It publishes one snapshot after commit; a failed
+  batch leaves no partial rows and publishes nothing (P29).
 - Every repository operation is serialized by a `Mutex`, and `readAll` runs in
   a non-exclusive transaction, so the published snapshot is never torn or
   overwritten by an older read.
@@ -94,9 +100,11 @@ snoozes cancelled, and terminal history is never touched (P28).
 `ensureDoses` materializes a boot batch with one snapshot refresh (P29).
 
 v2 still keeps the full dose history and reloads the whole snapshot after a
-write. That is deliberate for now, but it is a performance debt: the
-`scheduled_at` index supports the sort, and a targeted refresh/retention
-window is the next persistence change before history grows.
+write that changes rows. `applyDosePlan` already collapses a policy pass to one
+transaction and one published snapshot, but a cold start still reads all
+history. That is the remaining performance debt: the `scheduled_at` index
+supports the sort, and a targeted refresh/retention window is the next
+persistence change before history grows.
 
 ## Migrations
 
