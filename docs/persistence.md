@@ -82,8 +82,15 @@ rewriting history.
 
 ## Snapshot resilience and retention
 
-`readAll` skips a corrupt pill/rule/dose row instead of throwing from inside the
-repository lock; `Snapshot.corruptRows` records how many were skipped (P28).
+`readAll` skips a corrupt pill/rule/override/dose row instead of throwing from
+inside the repository lock. `Snapshot.corruptRows` keeps the total for the UI,
+and the same pass records `corruptRuleIds` (corrupt rules, day overrides and
+doses) and `corruptPillIds` (corrupt pills). `Snapshot.suspectRuleIds()` turns
+that into the rules whose stale cleanup must pause: a corrupt rule, or any rule
+of a corrupt pill. If a corrupt row cannot be attributed, `corruptUnattributed`
+makes `suspectRuleIds()` return null and the runtime falls back to the old
+global skip (fail safe). Unrelated stale doses are still deleted and their
+snoozes cancelled, and terminal history is never touched (P28).
 `ensureDoses` materializes a boot batch with one snapshot refresh (P29).
 
 v2 still keeps the full dose history and reloads the whole snapshot after a
