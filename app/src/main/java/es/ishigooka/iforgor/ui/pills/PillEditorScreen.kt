@@ -1,6 +1,5 @@
 package es.ishigooka.iforgor.ui.pills
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,18 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,48 +25,55 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.alarm.ScheduleEditor
+import es.ishigooka.iforgor.alarm.PillWriteController
+import es.ishigooka.iforgor.alarm.WriteKind
+import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /**
  * Create or edit one pill.
  *
- * A new pill saves through [ScheduleEditor], so the write and the alarm
- * reconcile stay one seam (R8). All validation lives in [PillDraft]; this file
- * only renders it and forwards the result.
+ * The write is handed to an app-scoped [PillWriteController], so leaving this
+ * screen can never cancel the reconcile after the commit. The controller's
+ * outcome closes the editor on success, adopts the new pill id after a partial
+ * reconcile, and keeps the draft for a retry after a failure.
  */
 @Composable
 fun PillEditorScreen(
     pillId: Long?,
     repository: PillsRepository,
-    scheduleEditor: ScheduleEditor,
-    onDone: () -> Unit,
-    onCancel: () -> Unit,
+    pillWrites: PillWriteController,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snapshot by repository.snapshot.collectAsState()
     var loaded by remember(pillId) { mutableStateOf(false) }
+    var loadFailed by remember(pillId) { mutableStateOf(false) }
     val pill = pillId?.let { id -> snapshot.pills.firstOrNull { it.id == id } }
 
     LaunchedEffect(pillId) {
-        repository.refresh()
+        loadFailed =
+            try {
+                repository.refresh()
+                false
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                true
+            }
         loaded = true
     }
 
@@ -80,9 +82,8 @@ fun PillEditorScreen(
             EditorForm(
                 initial = PillDraft.blank(),
                 saveKey = null,
-                scheduleEditor = scheduleEditor,
-                onDone = onDone,
-                onCancel = onCancel,
+                pillWrites = pillWrites,
+                onClose = onClose,
                 modifier = modifier,
             )
         }
@@ -93,10 +94,13 @@ fun PillEditorScreen(
             }
         }
 
-        pill == null -> {
+        loadFailed || pill == null -> {
             EditorMessage(
-                message = stringResource(R.string.editor_not_found),
-                onBack = onCancel,
+                message =
+                    stringResource(
+                        if (loadFailed) R.string.editor_load_failed else R.string.editor_not_found,
+                    ),
+                onClose = onClose,
                 modifier = modifier,
             )
         }
@@ -106,9 +110,8 @@ fun PillEditorScreen(
             EditorForm(
                 initial = PillDraft.from(pill, rules),
                 saveKey = pillId,
-                scheduleEditor = scheduleEditor,
-                onDone = onDone,
-                onCancel = onCancel,
+                pillWrites = pillWrites,
+                onClose = onClose,
                 modifier = modifier,
             )
         }
@@ -119,19 +122,54 @@ fun PillEditorScreen(
 private fun EditorForm(
     initial: PillDraft,
     saveKey: Long?,
-    scheduleEditor: ScheduleEditor,
-    onDone: () -> Unit,
-    onCancel: () -> Unit,
+    pillWrites: PillWriteController,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var draft by rememberSaveable(saveKey, stateSaver = PillDraftSaver) { mutableStateOf(initial) }
     var attempted by rememberSaveable { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var saveFailed by rememberSaveable { mutableStateOf(false) }
     var timePickerIndex by rememberSaveable { mutableIntStateOf(-1) }
-    val scope = rememberCoroutineScope()
+    val writeState by pillWrites.state.collectAsState()
+    val busy = writeState is WriteState.Running
     val errors = if (attempted) draft.errors() else emptySet()
     val isNew = draft.id == 0L
+    val initialRuleIds =
+        remember(saveKey) {
+            initial.reminders
+                .map { it.id }
+                .filter { it != 0L }
+                .toSet()
+        }
+
+    LaunchedEffect(writeState) {
+        when (val state = writeState) {
+            is WriteState.Saved -> {
+                if (state.kind == WriteKind.SAVE) {
+                    pillWrites.consume()
+                    onClose()
+                }
+            }
+
+            is WriteState.SavedNotArmed -> {
+                // The rows are committed: adopt the id so a retry updates instead
+                // of inserting a duplicate pill.
+                if (state.kind == WriteKind.SAVE && draft.id == 0L) {
+                    draft = draft.copy(id = state.pillId)
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    val writeError =
+        when (val state = writeState) {
+            is WriteState.Failed -> if (state.kind == WriteKind.SAVE) stringResource(R.string.error_save) else null
+            is WriteState.SavedNotArmed ->
+                if (state.kind == WriteKind.SAVE) stringResource(R.string.error_save_not_armed) else null
+
+            else -> null
+        }
 
     Column(
         modifier =
@@ -153,7 +191,7 @@ private fun EditorForm(
                         .weight(1f)
                         .semantics { heading() },
             )
-            TextButton(onClick = onCancel, enabled = !saving) {
+            TextButton(onClick = onClose, enabled = !busy) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -164,6 +202,7 @@ private fun EditorForm(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.field_name)) },
             singleLine = true,
+            enabled = !busy,
             isError = PillDraftError.NAME in errors,
             supportingText = errorText(PillDraftError.NAME in errors, R.string.error_name),
         )
@@ -173,6 +212,7 @@ private fun EditorForm(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.field_strength)) },
             singleLine = true,
+            enabled = !busy,
         )
         OutlinedTextField(
             value = draft.notes,
@@ -181,6 +221,7 @@ private fun EditorForm(
             label = { Text(stringResource(R.string.field_notes)) },
             minLines = 2,
             maxLines = 4,
+            enabled = !busy,
         )
         OutlinedTextField(
             value = draft.units,
@@ -188,6 +229,7 @@ private fun EditorForm(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.field_units)) },
             singleLine = true,
+            enabled = !busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             isError = PillDraftError.UNITS in errors,
             supportingText = errorText(PillDraftError.UNITS in errors, R.string.error_units),
@@ -205,6 +247,7 @@ private fun EditorForm(
             Switch(
                 checked = draft.active,
                 onCheckedChange = { draft = draft.copy(active = it) },
+                enabled = !busy,
             )
         }
 
@@ -213,6 +256,9 @@ private fun EditorForm(
             style = MaterialTheme.typography.titleMedium,
         )
         draft.reminders.forEachIndexed { index, reminder ->
+            val time = formatTime(reminder.time)
+            val reminderLabel = stringResource(R.string.reminder_enabled_label, time)
+            val removeLabel = stringResource(R.string.reminder_remove_label, time)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -221,17 +267,22 @@ private fun EditorForm(
                 OutlinedButton(
                     onClick = { timePickerIndex = index },
                     modifier = Modifier.weight(1f),
+                    enabled = !busy,
                 ) {
-                    Text(reminderTimeLabel(reminder.time))
+                    Text(stringResource(R.string.reminder_time_value, time))
                 }
                 Switch(
                     checked = reminder.enabled,
                     onCheckedChange = { checked ->
-                        draft = draft.copy(reminders = draft.reminders.replaceAt(index) { it.copy(enabled = checked) })
+                        draft = draft.withReminders(draft.reminders.replaceAt(index) { it.copy(enabled = checked) })
                     },
+                    enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = reminderLabel },
                 )
                 TextButton(
-                    onClick = { draft = draft.copy(reminders = draft.reminders.filterIndexed { i, _ -> i != index }) },
+                    onClick = { draft = draft.withReminders(draft.reminders.filterIndexed { i, _ -> i != index }) },
+                    enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = removeLabel },
                 ) {
                     Text(stringResource(R.string.action_remove))
                 }
@@ -251,16 +302,16 @@ private fun EditorForm(
                         .lastOrNull()
                         ?.time
                         ?.plusHours(1) ?: LocalTime.of(8, 0)
-                draft = draft.copy(reminders = draft.reminders + ReminderDraft(time = nextTime))
+                draft = draft.withReminders(draft.reminders + ReminderDraft(time = nextTime))
             },
-            enabled = !saving,
+            enabled = !busy,
         ) {
             Text(stringResource(R.string.reminder_add))
         }
 
-        if (saveFailed) {
+        writeError?.let { message ->
             Text(
-                text = stringResource(R.string.error_save),
+                text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -269,25 +320,13 @@ private fun EditorForm(
             onClick = {
                 attempted = true
                 if (draft.errors().isNotEmpty()) return@Button
-                saving = true
-                saveFailed = false
-                scope.launch {
-                    try {
-                        scheduleEditor.savePill(draft.toPill(), draft.toRules(draft.id))
-                        onDone()
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (_: Throwable) {
-                        saveFailed = true
-                    } finally {
-                        saving = false
-                    }
-                }
+                val removed = initialRuleIds - draft.reminders.map { it.id }.toSet()
+                pillWrites.save(draft.toEdit(removedRuleIds = removed))
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !saving,
+            enabled = !busy,
         ) {
-            Text(stringResource(if (saving) R.string.action_saving else R.string.action_save))
+            Text(stringResource(if (busy) R.string.action_saving else R.string.action_save))
         }
     }
 
@@ -296,7 +335,7 @@ private fun EditorForm(
         TimePickerDialog(
             initial = editedReminder.time,
             onConfirm = { time ->
-                draft = draft.copy(reminders = draft.reminders.replaceAt(timePickerIndex) { it.copy(time = time) })
+                draft = draft.withReminders(draft.reminders.replaceAt(timePickerIndex) { it.copy(time = time) })
             },
             onDismiss = { timePickerIndex = -1 },
         )
@@ -306,7 +345,7 @@ private fun EditorForm(
 @Composable
 private fun EditorMessage(
     message: String,
-    onBack: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -314,52 +353,10 @@ private fun EditorMessage(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(message)
-        TextButton(onClick = onBack) {
+        TextButton(onClick = onClose) {
             Text(stringResource(R.string.action_back))
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimePickerDialog(
-    initial: LocalTime,
-    onConfirm: (LocalTime) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
-    val state =
-        rememberTimePickerState(
-            initialHour = initial.hour,
-            initialMinute = initial.minute,
-            is24Hour = is24Hour,
-        )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.reminder_time)) },
-        text = { TimePicker(state = state) },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(LocalTime.of(state.hour, state.minute))
-                    onDismiss()
-                },
-            ) {
-                Text(stringResource(R.string.action_set))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
-}
-
-@Composable
-private fun reminderTimeLabel(time: LocalTime): String {
-    val formatter = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
-    return stringResource(R.string.reminder_time_value, formatter.format(time))
 }
 
 @Composable

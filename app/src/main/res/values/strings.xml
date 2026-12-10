@@ -29,6 +29,8 @@
     <string name="pills_title">Your pills</string>
     <string name="pills_empty_title">No pills yet</string>
     <string name="pills_empty_body">Add a pill and a reminder time. The alarm rings even when the app is closed.</string>
+    <string name="pills_load_failed">Could not load your pills.</string>
+    <string name="pill_due_now">Due now</string>
     <plurals name="pills_corrupt_rows">
         <item quantity="one">Skipped %1$d unreadable row.</item>
         <item quantity="other">Skipped %1$d unreadable rows.</item>
@@ -50,6 +52,7 @@
     <string name="editor_new_title">New pill</string>
     <string name="editor_edit_title">Edit pill</string>
     <string name="editor_not_found">That pill no longer exists.</string>
+    <string name="editor_load_failed">Could not load this pill.</string>
     <string name="field_name">Pill name</string>
     <string name="field_strength">Strength (optional)</string>
     <string name="field_notes">Notes (optional)</string>
@@ -64,6 +67,11 @@
     <string name="error_units">Units must be a whole number, at least 1.</string>
     <string name="error_no_reminders">Add at least one reminder time.</string>
     <string name="error_save">Could not save. Try again.</string>
+    <string name="error_save_not_armed">Saved, but the alarm could not be re-armed. Try again before closing.</string>
+    <string name="error_delete">Could not delete. Try again.</string>
+    <string name="reminder_enabled_label">Reminder at %1$s</string>
+    <string name="reminder_remove_label">Remove reminder at %1$s</string>
+    <string name="pill_delete_label">Delete %1$s</string>
 
     <string name="action_save">Save</string>
     <string name="action_saving">Saving…</string>
@@ -72,4 +80,6 @@
     <string name="action_remove">Remove</string>
     <string name="action_set">Set</string>
     <string name="action_back">Back</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_dismiss">Dismiss</string>
 </resources>

@@ -3,13 +3,12 @@ package es.ishigooka.iforgor.alarm
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.data.Db
+import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
-import es.ishigooka.iforgor.domain.Pill
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -24,11 +23,14 @@ class ScheduleEditorTest {
     private lateinit var db: Db
     private lateinit var repository: PillsRepository
 
-    private class FakeReconciler : ScheduleReconciler {
+    private class FakeReconciler(
+        private val throwOnReconcile: Boolean = false,
+    ) : ScheduleReconciler {
         var calls = 0
 
         override suspend fun onScheduleChanged() {
             calls++
+            if (throwOnReconcile) error("reconcile failed")
         }
     }
 
@@ -44,50 +46,78 @@ class ScheduleEditorTest {
         db.close()
     }
 
-    private fun pill() = Pill(name = "Aspirin")
+    private fun edit(name: String = "Aspirin") =
+        PillEdit(
+            name = name,
+            unitsPerDose = 1,
+            rules = listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+        )
 
     @Test
-    fun `R8 saving a schedule reconciles exactly once after the write`() =
+    fun `R8 saving an edit commits the pill and reconciles exactly once`() =
         runBlocking {
             val reconciler = FakeReconciler()
-            val editor = ScheduleEditor(repository, reconciler)
 
-            editor.savePill(pill(), listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
+            val outcome = ScheduleEditor(repository, reconciler).savePill(edit())
 
+            assertTrue(outcome is WriteOutcome.Saved)
             assertEquals(1, reconciler.calls)
-            assertEquals(1, repository.current().pills.size)
-            assertEquals(1, repository.current().rules.size)
+            assertEquals(
+                "Aspirin",
+                repository
+                    .current()
+                    .pills
+                    .single()
+                    .name,
+            )
         }
 
     @Test
-    fun `R8 deleting a schedule reconciles exactly once after the write`() =
+    fun `R8 deleting a pill reconciles exactly once after the commit`() =
         runBlocking {
-            val pillId =
-                repository.savePill(
-                    pill(),
-                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
-                )
+            val id =
+                (ScheduleEditor(repository, FakeReconciler()).savePill(edit()) as WriteOutcome.Saved)
+                    .pillId
             val reconciler = FakeReconciler()
-            val editor = ScheduleEditor(repository, reconciler)
 
-            editor.deletePill(pillId)
+            val outcome = ScheduleEditor(repository, reconciler).deletePill(id)
 
+            assertEquals(WriteOutcome.Saved(id), outcome)
             assertEquals(1, reconciler.calls)
             assertTrue(repository.current().pills.isEmpty())
         }
 
     @Test
-    fun `R8 a failed write does not reconcile`() =
+    fun `R8 a failed write reports Failed and does not reconcile`() =
         runBlocking {
             val reconciler = FakeReconciler()
-            val editor = ScheduleEditor(repository, reconciler)
 
-            assertThrows(NoSuchElementException::class.java) {
-                runBlocking {
-                    editor.savePill(pill(), listOf(AlarmRule(id = 999_999L)))
-                }
-            }
+            val outcome =
+                ScheduleEditor(repository, reconciler)
+                    .savePill(edit().copy(pillId = 999_999L))
 
+            assertTrue(outcome is WriteOutcome.Failed)
             assertEquals(0, reconciler.calls)
+            assertTrue(repository.current().pills.isEmpty())
+        }
+
+    @Test
+    fun `R8 a reconcile failure is reported but the rows stay committed`() =
+        runBlocking {
+            val reconciler = FakeReconciler(throwOnReconcile = true)
+
+            val outcome = ScheduleEditor(repository, reconciler).savePill(edit())
+
+            assertTrue(outcome is WriteOutcome.SavedNotArmed)
+            assertEquals(1, reconciler.calls)
+            assertEquals(
+                "Aspirin",
+                repository
+                    .current()
+                    .pills
+                    .single()
+                    .name,
+            )
+            assertEquals(1, repository.current().rules.size)
         }
 }

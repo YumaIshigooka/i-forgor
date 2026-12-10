@@ -1,12 +1,16 @@
 package es.ishigooka.iforgor.ui.pills
 
+import android.content.ContentValues
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.alarm.ScheduleEditor
+import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.data.Db
+import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.RingStyle
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,6 +47,8 @@ class PillDraftSaveTest {
         db.close()
     }
 
+    private fun savedId(outcome: WriteOutcome): Long = (outcome as WriteOutcome.Saved).pillId
+
     @Test
     fun `P1 a draft saves the pill and its reminders through the editor seam`() =
         runBlocking {
@@ -60,27 +66,23 @@ class PillDraftSaveTest {
                             ),
                     )
 
-            val id = editor.savePill(draft.toPill(), draft.toRules(pillId = 0L))
+            val outcome = editor.savePill(draft.toEdit())
 
+            assertTrue(outcome is WriteOutcome.Saved)
             val snapshot = repository.current()
-            assertEquals(id, snapshot.pills.single().id)
             assertEquals("Aspirin", snapshot.pills.single().name)
             assertEquals(2, snapshot.pills.single().unitsPerDose)
             assertEquals(
                 listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-                snapshot.rules.map { it.defaultTime }.sorted(),
+                snapshot.rules.map { it.defaultTime },
             )
-            assertTrue(snapshot.rules.all { it.pillId == id })
+            assertTrue(snapshot.rules.all { it.pillId == snapshot.pills.single().id })
         }
 
     @Test
     fun `P7 editing a time through the editor drops the pending dose`() =
         runBlocking {
-            val id =
-                editor.savePill(
-                    PillDraft.blank().copy(name = "Aspirin").toPill(),
-                    PillDraft.blank().copy(name = "Aspirin").toRules(pillId = 0L),
-                )
+            val id = savedId(editor.savePill(PillDraft.blank().copy(name = "Aspirin").toEdit()))
             val rule = repository.current().rules.single()
             repository.ensureDose(rule, Instant.parse("2026-12-10T07:00:00Z"), zone)
             assertEquals(1, repository.current().doses.size)
@@ -90,7 +92,7 @@ class PillDraftSaveTest {
                     .from(repository.current().pills.single(), repository.current().rules)
                     .copy(reminders = listOf(ReminderDraft(id = rule.id, time = LocalTime.of(9, 0))))
 
-            editor.savePill(draft.toPill(), draft.toRules(pillId = id))
+            editor.savePill(draft.toEdit())
 
             assertTrue(repository.current().doses.isEmpty())
             assertEquals(
@@ -101,42 +103,130 @@ class PillDraftSaveTest {
                     .single()
                     .defaultTime,
             )
+            assertEquals(
+                id,
+                repository
+                    .current()
+                    .pills
+                    .single()
+                    .id,
+            )
         }
 
     @Test
-    fun `editing a name keeps the rule id and the unexposed override window`() =
+    fun `P7 changing a time keeps the rule overrides and window`() =
         runBlocking {
             val overrides = mapOf(DayOfWeek.SATURDAY to LocalTime.of(10, 0))
-            val startDate = LocalDate.of(2026, 1, 1)
+            val start = LocalDate.of(2026, 1, 1)
+            repository.savePill(
+                Pill(name = "Aspirin"),
+                listOf(
+                    AlarmRule(
+                        defaultTime = LocalTime.of(8, 0),
+                        overrides = overrides,
+                        startDate = start,
+                    ),
+                ),
+            )
+            repository.refresh()
+            val rule = repository.current().rules.single()
+
+            val draft =
+                PillDraft
+                    .from(repository.current().pills.single(), repository.current().rules)
+                    .copy(
+                        reminders =
+                            listOf(
+                                ReminderDraft(
+                                    id = rule.id,
+                                    time = LocalTime.of(9, 0),
+                                    overrides = overrides,
+                                    startDate = start,
+                                ),
+                            ),
+                    )
+            editor.savePill(draft.toEdit())
+
+            val saved = repository.current().rules.single()
+            assertEquals(LocalTime.of(9, 0), saved.defaultTime)
+            assertEquals(overrides, saved.overrides)
+            assertEquals(start, saved.startDate)
+        }
+
+    @Test
+    fun `an edit keeps the pill fields the form does not expose`() =
+        runBlocking {
             val id =
                 repository.savePill(
-                    Pill(name = "Aspirin"),
-                    listOf(
-                        AlarmRule(
-                            defaultTime = LocalTime.of(8, 0),
-                            overrides = overrides,
-                            startDate = startDate,
-                        ),
+                    Pill(
+                        name = "Aspirin",
+                        colorArgb = 0xFF112233.toInt(),
+                        stockCount = 12,
+                        soundPath = "content://sounds/a.mp3",
+                        ringStyle = RingStyle.NOTIFICATION,
                     ),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
                 )
             repository.refresh()
-            val ruleId =
-                repository
-                    .current()
-                    .rules
-                    .single()
-                    .id
 
             val draft =
                 PillDraft
                     .from(repository.current().pills.single(), repository.current().rules)
                     .copy(name = "Aspirin 100")
-            editor.savePill(draft.toPill(), draft.toRules(pillId = id))
+            editor.savePill(draft.toEdit())
 
-            val saved = repository.current().rules.single()
-            assertEquals(ruleId, saved.id)
-            assertEquals(overrides, saved.overrides)
-            assertEquals(startDate, saved.startDate)
+            val saved = repository.current().pills.single()
+            assertEquals(id, saved.id)
+            assertEquals("Aspirin 100", saved.name)
+            assertEquals(0xFF112233.toInt(), saved.colorArgb)
+            assertEquals(12, saved.stockCount)
+            assertEquals("content://sounds/a.mp3", saved.soundPath)
+            assertEquals(RingStyle.NOTIFICATION, saved.ringStyle)
+        }
+
+    @Test
+    fun `an edit keeps an unreadable rule and its pending dose`() =
+        runBlocking {
+            val id =
+                repository.savePill(
+                    Pill(name = "Aspirin"),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                )
+            val writable = db.writableDatabase
+            val corruptRuleId =
+                writable.insertOrThrow(
+                    "alarm_rules",
+                    null,
+                    ContentValues().apply {
+                        put("pill_id", id)
+                        put("default_minutes", 9 * 60)
+                        put("enabled", 1)
+                        put("start_date", "not-a-date")
+                    },
+                )
+            writable.insertOrThrow(
+                "doses",
+                null,
+                ContentValues().apply {
+                    put("rule_id", corruptRuleId)
+                    put("pill_id", id)
+                    put("local_date", "2026-12-10")
+                    put("scheduled_at", Instant.parse("2026-12-10T08:00:00Z").toEpochMilli())
+                    put("status", "PENDING")
+                    put("auto_snooze_count", 0)
+                    put("snooze_count", 0)
+                },
+            )
+            repository.refresh()
+            assertEquals(1, repository.current().corruptRows)
+            assertEquals(1, repository.current().rules.size)
+
+            val draft =
+                PillDraft
+                    .from(repository.current().pills.single(), repository.current().rules)
+                    .copy(name = "Aspirin 100")
+            editor.savePill(draft.toEdit())
+
             assertEquals(
                 "Aspirin 100",
                 repository
@@ -145,5 +235,73 @@ class PillDraftSaveTest {
                     .single()
                     .name,
             )
+            assertEquals(2, count("alarm_rules"))
+            assertEquals(1, count("doses"))
+        }
+
+    @Test
+    fun `removing a reminder deletes only that rule and its pending dose`() =
+        runBlocking {
+            savedId(
+                editor.savePill(
+                    PillDraft
+                        .blank()
+                        .copy(
+                            name = "Aspirin",
+                            reminders =
+                                listOf(
+                                    ReminderDraft(time = LocalTime.of(8, 0)),
+                                    ReminderDraft(time = LocalTime.of(20, 0)),
+                                ),
+                        ).toEdit(),
+                ),
+            )
+            val rules = repository.current().rules
+            val kept = rules.first { it.defaultTime == LocalTime.of(8, 0) }
+            val removed = rules.first { it.defaultTime == LocalTime.of(20, 0) }
+            repository.ensureDose(removed, Instant.parse("2026-12-10T19:00:00Z"), zone)
+
+            val draft =
+                PillDraft
+                    .from(repository.current().pills.single(), repository.current().rules)
+                    .copy(reminders = listOf(ReminderDraft(id = kept.id, time = LocalTime.of(8, 0))))
+            editor.savePill(draft.toEdit(removedRuleIds = setOf(removed.id)))
+
+            assertEquals(listOf(kept.id), repository.current().rules.map { it.id })
+            assertTrue(repository.current().doses.isEmpty())
+        }
+
+    @Test
+    fun `a rule owned by another pill is refused`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Other"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+            repository.refresh()
+            val otherRule = repository.current().rules.single()
+
+            val outcome =
+                editor.savePill(
+                    PillEdit(
+                        name = "Aspirin",
+                        rules =
+                            listOf(
+                                AlarmRule(
+                                    id = otherRule.id,
+                                    defaultTime = LocalTime.of(9, 0),
+                                ),
+                            ),
+                    ),
+                )
+
+            assertTrue(outcome is WriteOutcome.Failed)
+            assertEquals(listOf("Other"), repository.current().pills.map { it.name })
+        }
+
+    private fun count(table: String): Int =
+        db.readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
         }
 }

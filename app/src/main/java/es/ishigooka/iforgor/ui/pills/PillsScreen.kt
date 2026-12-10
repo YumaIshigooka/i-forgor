@@ -2,6 +2,7 @@ package es.ishigooka.iforgor.ui.pills
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,36 +22,39 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.alarm.ScheduleEditor
+import es.ishigooka.iforgor.alarm.PillWriteController
+import es.ishigooka.iforgor.alarm.WriteKind
+import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
-import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /** The home screen: permission state, the pill list and the delete confirmation. */
 @Composable
 fun PillsScreen(
     repository: PillsRepository,
-    scheduleEditor: ScheduleEditor,
+    pillWrites: PillWriteController,
     permissions: Permissions,
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
@@ -59,14 +64,37 @@ fun PillsScreen(
     modifier: Modifier = Modifier,
 ) {
     val snapshot by repository.snapshot.collectAsState()
-    val scope = rememberCoroutineScope()
-    var pendingDelete by remember { mutableStateOf<Pill?>(null) }
-    val zone = remember { ZoneId.systemDefault() }
-    val now = remember(snapshot) { Instant.now() }
-    val pills = remember(snapshot) { snapshot.pills.sortedBy { it.name.lowercase() } }
-    val rulesByPill = remember(snapshot) { snapshot.rules.groupBy { it.pillId } }
+    val clock = rememberClock()
+    val overview = remember(snapshot, clock) { pillsOverview(snapshot, clock.now, clock.zone) }
+    val writeState by pillWrites.state.collectAsState()
+    var loadState by remember { mutableStateOf(LoadState.Loading) }
+    var retry by remember { mutableIntStateOf(0) }
+    var pendingDeleteId by rememberSaveable { mutableLongStateOf(-1L) }
 
-    LaunchedEffect(Unit) { repository.refresh() }
+    LaunchedEffect(retry) {
+        loadState = LoadState.Loading
+        loadState =
+            try {
+                repository.refresh()
+                LoadState.Loaded
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                LoadState.Failed
+            }
+    }
+
+    LaunchedEffect(writeState) {
+        val state = writeState
+        if (state is WriteState.Saved && state.kind == WriteKind.DELETE) {
+            pillWrites.consume()
+        }
+    }
+
+    val showLoading =
+        loadState == LoadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
+    val deleteFailed = (writeState as? WriteState.Failed)?.kind == WriteKind.DELETE
+    val pendingDelete = overview.pills.firstOrNull { it.pill.id == pendingDeleteId }?.pill
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -97,14 +125,44 @@ fun PillsScreen(
                 )
             }
         }
-        if (snapshot.corruptRows > 0) {
+        if (deleteFailed) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.error_delete),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { pillWrites.consume() }) {
+                        Text(stringResource(R.string.action_dismiss))
+                    }
+                }
+            }
+        }
+        if (loadState == LoadState.Failed) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.pills_load_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { retry++ }) {
+                        Text(stringResource(R.string.action_retry))
+                    }
+                }
+            }
+        }
+        if (overview.corruptRows > 0) {
             item {
                 Text(
                     text =
                         pluralStringResource(
                             R.plurals.pills_corrupt_rows,
-                            snapshot.corruptRows,
-                            snapshot.corruptRows,
+                            overview.corruptRows,
+                            overview.corruptRows,
                         ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
@@ -126,39 +184,56 @@ fun PillsScreen(
                 }
             }
         }
-        if (pills.isEmpty()) {
-            item { EmptyPills(onAdd = onAdd) }
-        } else {
-            items(pills, key = { it.id }) { pill ->
-                PillRow(
-                    pill = pill,
-                    rules = rulesByPill[pill.id].orEmpty(),
-                    now = now,
-                    zone = zone,
-                    onEdit = { onEdit(pill.id) },
-                    onDelete = { pendingDelete = pill },
-                )
+        when {
+            showLoading -> {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+
+            loadState == LoadState.Failed -> Unit
+
+            overview.pills.isEmpty() -> {
+                item { EmptyPills(onAdd = onAdd) }
+            }
+
+            else -> {
+                items(overview.pills, key = { it.pill.id }) { row ->
+                    PillRow(
+                        pill = row.pill,
+                        status = row.status,
+                        now = clock.now,
+                        zone = clock.zone,
+                        onEdit = { onEdit(row.pill.id) },
+                        onDelete = { pendingDeleteId = row.pill.id },
+                    )
+                }
             }
         }
     }
 
     pendingDelete?.let { pill ->
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { pendingDeleteId = -1L },
             title = { Text(stringResource(R.string.pill_delete_title, pill.name)) },
             text = { Text(stringResource(R.string.pill_delete_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingDelete = null
-                        scope.launch { scheduleEditor.deletePill(pill.id) }
+                        pendingDeleteId = -1L
+                        pillWrites.delete(pill.id)
                     },
                 ) {
                     Text(stringResource(R.string.action_delete))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
+                TextButton(onClick = { pendingDeleteId = -1L }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -169,14 +244,13 @@ fun PillsScreen(
 @Composable
 private fun PillRow(
     pill: Pill,
-    rules: List<AlarmRule>,
+    status: PillStatus,
     now: Instant,
     zone: ZoneId,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val paused = isPaused(pill, rules)
-    val next = if (paused) null else nextReminder(rules, now, zone)
+    val deleteLabel = stringResource(R.string.pill_delete_label, pill.name)
     Card(
         modifier =
             Modifier
@@ -197,7 +271,7 @@ private fun PillRow(
             ) {
                 Text(text = pill.name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = reminderLabel(paused = paused, next = next, now = now, zone = zone),
+                    text = statusLabel(status = status, now = now, zone = zone),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -207,7 +281,10 @@ private fun PillRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = onDelete) {
+            TextButton(
+                onClick = onDelete,
+                modifier = Modifier.semantics { contentDescription = deleteLabel },
+            ) {
                 Text(stringResource(R.string.action_delete))
             }
         }
@@ -215,23 +292,31 @@ private fun PillRow(
 }
 
 @Composable
-private fun reminderLabel(
-    paused: Boolean,
-    next: Instant?,
+private fun statusLabel(
+    status: PillStatus,
+    now: Instant,
+    zone: ZoneId,
+): String =
+    when (status) {
+        PillStatus.Paused -> stringResource(R.string.pill_paused)
+        PillStatus.DueNow -> stringResource(R.string.pill_due_now)
+        PillStatus.None -> stringResource(R.string.pill_no_upcoming)
+        is PillStatus.Next -> nextLabel(at = status.at, now = now, zone = zone)
+    }
+
+@Composable
+private fun nextLabel(
+    at: Instant,
     now: Instant,
     zone: ZoneId,
 ): String {
-    if (paused) return stringResource(R.string.pill_paused)
-    if (next == null) return stringResource(R.string.pill_no_upcoming)
-    val timeFormatter = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
-    val dateFormatter = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
-    val nextDateTime = next.atZone(zone)
+    val nextDateTime = at.atZone(zone)
     val today = now.atZone(zone).toLocalDate()
-    val time = timeFormatter.format(nextDateTime)
+    val time = formatTime(nextDateTime.toLocalTime())
     return when (nextDateTime.toLocalDate()) {
         today -> stringResource(R.string.pill_next_today, time)
         today.plusDays(1) -> stringResource(R.string.pill_next_tomorrow, time)
-        else -> stringResource(R.string.pill_next_other, dateFormatter.format(nextDateTime), time)
+        else -> stringResource(R.string.pill_next_other, formatDate(nextDateTime.toLocalDate()), time)
     }
 }
 
@@ -264,3 +349,33 @@ private fun EmptyPills(onAdd: () -> Unit) {
         }
     }
 }
+
+/**
+ * The app shell's clock: re-reads wall time and the zone every tick, so the
+ * list labels follow midnight, a snooze or a timezone change without the
+ * composable deciding what "next" means.
+ */
+@Composable
+private fun rememberClock(): ClockTick {
+    var tick by remember { mutableStateOf(ClockTick.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(CLOCK_TICK_MILLIS)
+            tick = ClockTick.now()
+        }
+    }
+    return tick
+}
+
+private data class ClockTick(
+    val now: Instant,
+    val zone: ZoneId,
+) {
+    companion object {
+        fun now(): ClockTick = ClockTick(Instant.now(), ZoneId.systemDefault())
+    }
+}
+
+private enum class LoadState { Loading, Loaded, Failed }
+
+private const val CLOCK_TICK_MILLIS = 30_000L

@@ -511,8 +511,9 @@ A step that outgrows its scope is split and stacked, not merged wide.
 
 ### UI PRs
 
-- [ ] State is hoisted; composables do not own policy decisions, repositories or clocks.
+- [ ] State is hoisted and the "next ring" decision lives in a pure read model fed by explicit `now`/`zone`; composables only format it.
 - [ ] Every write goes through `ScheduleEditor`/`AlarmRuntime`; no click handler writes the repository directly.
+- [ ] Schedule writes run in the app scope and surface a typed outcome (`Saved`, `SavedNotArmed`, `Failed`); leaving the screen cannot cancel the reconcile after the commit.
 - [ ] Empty, loading and error states exist, with semantics and touch targets checked per `docs/testing.md`.
 - [ ] The PR lists the new strings and the §7 case IDs the flow exercises.
 

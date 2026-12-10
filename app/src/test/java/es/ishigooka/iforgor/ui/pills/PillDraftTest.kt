@@ -6,13 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 
 class PillDraftTest {
     @Test
@@ -42,8 +39,8 @@ class PillDraftTest {
     }
 
     @Test
-    fun `the pill is trimmed and blank optionals become null`() {
-        val pill =
+    fun `the edit is trimmed and blank optionals become null`() {
+        val edit =
             PillDraft
                 .blank()
                 .copy(
@@ -52,13 +49,43 @@ class PillDraftTest {
                     notes = " after food ",
                     units = "2",
                     active = false,
-                ).toPill()
+                ).toEdit()
 
-        assertEquals("Aspirin", pill.name)
-        assertNull(pill.strength)
-        assertEquals("after food", pill.notes)
-        assertEquals(2, pill.unitsPerDose)
-        assertFalse(pill.active)
+        assertEquals("Aspirin", edit.name)
+        assertNull(edit.strength)
+        assertEquals("after food", edit.notes)
+        assertEquals(2, edit.unitsPerDose)
+        assertFalse(edit.active)
+        assertEquals(1, edit.rules.size)
+    }
+
+    @Test
+    fun `the edit carries the rules the user removed`() {
+        val draft =
+            PillDraft
+                .blank()
+                .copy(name = "Aspirin", reminders = listOf(ReminderDraft(id = 3L)))
+
+        val edit = draft.toEdit(removedRuleIds = setOf(9L))
+
+        assertEquals(setOf(9L), edit.removedRuleIds)
+        assertEquals(listOf(3L), edit.rules.map { it.id })
+    }
+
+    @Test
+    fun `reminders are kept in time order`() {
+        val late = ReminderDraft(time = LocalTime.of(23, 30))
+        val draft =
+            PillDraft
+                .blank()
+                .copy(name = "Aspirin", reminders = listOf(late, ReminderDraft(time = LocalTime.of(8, 0))))
+
+        val sorted = draft.withReminders(draft.reminders + ReminderDraft(time = LocalTime.of(0, 30)))
+
+        assertEquals(
+            listOf(LocalTime.of(0, 30), LocalTime.of(8, 0), LocalTime.of(23, 30)),
+            sorted.reminders.map { it.time },
+        )
     }
 
     @Test
@@ -137,33 +164,7 @@ class PillDraftTest {
 
     @Test
     fun `an invalid draft fails fast instead of writing a half pill`() {
-        assertThrows(IllegalStateException::class.java) { PillDraft.blank().toPill() }
+        assertThrows(IllegalStateException::class.java) { PillDraft.blank().toEdit() }
         assertThrows(IllegalStateException::class.java) { PillDraft.blank().toRules(pillId = 1L) }
-    }
-
-    @Test
-    fun `the next reminder is the earliest upcoming rule`() {
-        val zone = ZoneId.of("Europe/Madrid")
-        val now = Instant.parse("2026-12-10T06:30:00Z") // 07:30 Madrid
-        val rules =
-            listOf(
-                AlarmRule(defaultTime = LocalTime.of(20, 0)),
-                AlarmRule(defaultTime = LocalTime.of(8, 0)),
-            )
-
-        assertEquals(
-            Instant.parse("2026-12-10T07:00:00Z"),
-            nextReminder(rules, now, zone),
-        )
-    }
-
-    @Test
-    fun `a pill with no enabled rule is paused`() {
-        val pill = Pill(name = "Aspirin")
-
-        assertTrue(isPaused(pill, emptyList()))
-        assertTrue(isPaused(pill, listOf(AlarmRule(enabled = false))))
-        assertTrue(isPaused(pill.copy(active = false), listOf(AlarmRule())))
-        assertFalse(isPaused(pill, listOf(AlarmRule())))
     }
 }

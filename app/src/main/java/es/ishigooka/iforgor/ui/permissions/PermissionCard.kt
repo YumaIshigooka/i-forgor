@@ -38,7 +38,6 @@ fun PermissionCard(
     onFullScreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (permissions.allGranted) return
     Card(modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),

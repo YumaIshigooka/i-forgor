@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.ui.pills
 
+import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
 import java.time.DayOfWeek
@@ -49,23 +50,31 @@ data class PillDraft(
             if (reminders.isEmpty()) add(PillDraftError.NO_REMINDERS)
         }
 
-    /** Maps the draft to the domain model; requires [errors] to be empty. */
-    fun toPill(): Pill {
+    /**
+     * Maps the draft to an edit intent; requires [errors] to be empty.
+     *
+     * Only the editable fields are carried: the repository keeps the stored
+     * colour, stock, sound, ring style and untouched rules. [removedRuleIds]
+     * are the rules the user removed from the form.
+     */
+    fun toEdit(removedRuleIds: Set<Long> = emptySet()): PillEdit {
         check(errors().isEmpty()) { "draft is not valid: ${errors()}" }
-        return Pill(
-            id = id,
+        return PillEdit(
+            pillId = id,
             name = name.trim(),
             strength = strength.trim().ifEmpty { null },
             notes = notes.trim().ifEmpty { null },
             unitsPerDose = units.toInt(),
             active = active,
+            rules = toRules(pillId = id),
+            removedRuleIds = removedRuleIds,
         )
     }
 
-    /** Maps the reminders to rules of [pillId], preserving ids and hidden fields. */
+    /** Maps the reminders to rules of [pillId], sorted by time, preserving ids. */
     fun toRules(pillId: Long): List<AlarmRule> {
         check(errors().isEmpty()) { "draft is not valid: ${errors()}" }
-        return reminders.map { reminder ->
+        return reminders.sortedBy { it.time }.map { reminder ->
             AlarmRule(
                 id = reminder.id,
                 pillId = pillId,
@@ -77,6 +86,9 @@ data class PillDraft(
             )
         }
     }
+
+    /** Replaces the reminder list and keeps it in time order. */
+    fun withReminders(reminders: List<ReminderDraft>): PillDraft = copy(reminders = reminders.sortedBy { it.time })
 
     companion object {
         fun blank(): PillDraft = PillDraft()
