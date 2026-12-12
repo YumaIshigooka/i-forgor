@@ -1,6 +1,7 @@
 package es.ishigooka.iforgor.ui.pills
 
 import androidx.compose.runtime.saveable.SaverScope
+import es.ishigooka.iforgor.domain.AlarmRule
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.DayOfWeek
@@ -22,17 +23,18 @@ class PillDraftSaverTest {
                 notes = "after food",
                 units = "2",
                 active = false,
-                reminders =
+                rules =
                     listOf(
-                        ReminderDraft(
+                        AlarmRule(
                             id = 3L,
-                            time = LocalTime.of(6, 5),
+                            pillId = 7L,
+                            defaultTime = LocalTime.of(6, 5),
                             enabled = false,
                             overrides = mapOf(DayOfWeek.MONDAY to LocalTime.of(7, 0)),
                             startDate = LocalDate.of(2026, 1, 2),
                             endDate = LocalDate.of(2026, 2, 3),
                         ),
-                        ReminderDraft(time = LocalTime.of(20, 0)),
+                        AlarmRule(pillId = 7L, defaultTime = LocalTime.of(20, 0)),
                     ),
             )
 
@@ -41,5 +43,23 @@ class PillDraftSaverTest {
         val restored = PillDraftSaver.restore(saved ?: error("the draft did not save"))
 
         assertEquals(draft, restored)
+    }
+
+    @Test
+    fun `the rule codec keeps overrides and dates`() {
+        val rules =
+            listOf(
+                AlarmRule(
+                    id = 4L,
+                    defaultTime = LocalTime.of(6, 5),
+                    enabled = false,
+                    overrides = mapOf(DayOfWeek.MONDAY to LocalTime.of(7, 0), DayOfWeek.FRIDAY to LocalTime.of(8, 45)),
+                    startDate = LocalDate.of(2026, 1, 2),
+                    endDate = LocalDate.of(2026, 12, 31),
+                ),
+                AlarmRule(defaultTime = LocalTime.of(20, 0)),
+            )
+
+        assertEquals(rules, decodeRules(encodeRules(rules)))
     }
 }

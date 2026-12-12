@@ -4,23 +4,42 @@ import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.util.Locale
 
-/** Locale-formatted date for the "next ring" label. */
-fun formatDate(date: LocalDate): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(date)
+/**
+ * The one time-format decision: 12/24-hour plus a locale.
+ *
+ * Pure and explicit so the picker, the rows and the summary cannot disagree;
+ * the screen supplies the device setting through [rememberTimeFormat].
+ */
+class TimeFormat(
+    val is24Hour: Boolean,
+    val locale: Locale = Locale.getDefault(),
+) {
+    private val formatter = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", locale)
 
-/** Locale- and 24-hour-setting-aware time label, matching the time picker. */
+    fun format(time: LocalTime): String = formatter.format(time)
+}
+
 @Composable
-fun formatTime(time: LocalTime): String {
+fun rememberTimeFormat(): TimeFormat {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
-    val formatter =
-        remember(is24Hour) {
-            DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", Locale.getDefault())
-        }
-    return formatter.format(time)
+    return remember(is24Hour) { TimeFormat(is24Hour) }
 }
+
+fun formatDate(
+    date: LocalDate,
+    locale: Locale = Locale.getDefault(),
+): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date)
+
+fun formatDay(
+    day: DayOfWeek,
+    locale: Locale = Locale.getDefault(),
+): String = day.getDisplayName(TextStyle.SHORT, locale)

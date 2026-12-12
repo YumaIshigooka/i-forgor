@@ -40,8 +40,7 @@ object Schedule {
         zone: ZoneId,
     ): Instant? {
         if (!rule.enabled) return null
-        if (rule.startDate != null && date.isBefore(rule.startDate)) return null
-        if (rule.endDate != null && date.isAfter(rule.endDate)) return null
+        if (!rule.courseWindow.contains(date)) return null
         return ZonedDateTime.of(date, effectiveTime(rule, date.dayOfWeek), zone).toInstant()
     }
 
@@ -52,12 +51,13 @@ object Schedule {
         zone: ZoneId,
     ): Instant? {
         if (!rule.enabled) return null
+        val window = rule.courseWindow
         var date = after.atZone(zone).toLocalDate()
-        if (rule.startDate != null && date.isBefore(rule.startDate)) date = rule.startDate
+        if (window.start != null && date.isBefore(window.start)) date = window.start
         repeat(SEARCH_DAYS) {
             val occurrence = occurrenceOn(rule, date, zone)
             if (occurrence != null && occurrence.isAfter(after)) return occurrence
-            if (rule.endDate != null && !date.isBefore(rule.endDate)) return null
+            if (window.end != null && !date.isBefore(window.end)) return null
             date = date.plusDays(1)
         }
         return null
