@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">I Forgor</string>
-    <string name="app_status">Pre-alpha: the alarm runtime is wired; the UI is next</string>
+    <string name="app_status">Pre-alpha: add a pill and a time; alarms work offline</string>
 
     <string name="notification_channel_ring">Alarms</string>
     <string name="notification_channel_ring_fallback">Alarms (system sound)</string>
@@ -18,11 +18,68 @@
     <string name="ring_empty">This reminder is no longer active.</string>
     <string name="ring_locked_message">Unlock to see which medicine is due.</string>
 
+    <string name="permission_title">Alarm permissions</string>
     <string name="permission_notifications_title">Notifications are off; ring and missed actions will not be visible.</string>
     <string name="permission_allow_notifications">Allow notifications</string>
     <string name="permission_exact_title">Alarms may be late; allow exact alarms for on-time reminders.</string>
     <string name="permission_allow_exact">Allow alarms &amp; reminders</string>
     <string name="permission_full_screen_title">Full-screen alerts are off.</string>
     <string name="permission_allow_full_screen">Allow full-screen alerts</string>
-    <string name="permission_ready">Permissions ready.</string>
+
+    <string name="pills_title">Your pills</string>
+    <string name="pills_empty_title">No pills yet</string>
+    <string name="pills_empty_body">Add a pill and a reminder time. The alarm rings even when the app is closed.</string>
+    <string name="pills_load_failed">Could not load your pills.</string>
+    <string name="pill_due_now">Due now</string>
+    <plurals name="pills_corrupt_rows">
+        <item quantity="one">Skipped %1$d unreadable row.</item>
+        <item quantity="other">Skipped %1$d unreadable rows.</item>
+    </plurals>
+    <string name="pill_add">Add pill</string>
+    <string name="pill_edit">Edit %1$s</string>
+    <string name="pill_paused">Paused</string>
+    <string name="pill_no_upcoming">No upcoming reminder</string>
+    <string name="pill_next_today">Next at %1$s</string>
+    <string name="pill_next_tomorrow">Tomorrow at %1$s</string>
+    <string name="pill_next_other">Next %1$s at %2$s</string>
+    <plurals name="pill_units">
+        <item quantity="one">%1$d per dose</item>
+        <item quantity="other">%1$d per dose</item>
+    </plurals>
+    <string name="pill_delete_title">Delete %1$s?</string>
+    <string name="pill_delete_body">Pending reminders are removed. Dose history is kept.</string>
+
+    <string name="editor_new_title">New pill</string>
+    <string name="editor_edit_title">Edit pill</string>
+    <string name="editor_not_found">That pill no longer exists.</string>
+    <string name="editor_load_failed">Could not load this pill.</string>
+    <string name="field_name">Pill name</string>
+    <string name="field_strength">Strength (optional)</string>
+    <string name="field_notes">Notes (optional)</string>
+    <string name="field_units">Units per dose</string>
+    <string name="field_active">Active</string>
+    <string name="field_active_hint">Inactive pills do not ring.</string>
+    <string name="reminders_title">Reminder times</string>
+    <string name="reminder_add">Add another time</string>
+    <string name="reminder_time">Reminder time</string>
+    <string name="reminder_time_value">At %1$s</string>
+    <string name="error_name">Enter a pill name.</string>
+    <string name="error_units">Units must be a whole number, at least 1.</string>
+    <string name="error_no_reminders">Add at least one reminder time.</string>
+    <string name="error_save">Could not save. Try again.</string>
+    <string name="error_save_not_armed">Saved, but the alarm could not be re-armed. Try again before closing.</string>
+    <string name="error_delete">Could not delete. Try again.</string>
+    <string name="reminder_enabled_label">Reminder at %1$s</string>
+    <string name="reminder_remove_label">Remove reminder at %1$s</string>
+    <string name="pill_delete_label">Delete %1$s</string>
+
+    <string name="action_save">Save</string>
+    <string name="action_saving">Saving…</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_set">Set</string>
+    <string name="action_back">Back</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_dismiss">Dismiss</string>
 </resources>

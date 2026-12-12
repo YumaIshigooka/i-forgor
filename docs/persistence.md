@@ -64,6 +64,12 @@ Key decisions:
   deletes, reschedules and missed transitions, each with the same status guard
   as the single-row method. It publishes one snapshot after commit; a failed
   batch leaves no partial rows and publishes nothing (P29).
+- `applyPillEdit` is the editor's write path. The repository merges the stored
+  pill (colour, stock, sound, ring style) and writes only the fields the edit
+  names. Stored rules that the edit neither updates nor explicitly removes stay
+  untouched — including unreadable rows — so an edit cannot delete evidence the
+  `suspectRuleIds()` fail-safe is protecting (P28). Removing a reminder is an
+  explicit rule-id list, never "whatever the form did not send".
 - Every repository operation is serialized by a `Mutex`, and `readAll` runs in
   a non-exclusive transaction, so the published snapshot is never torn or
   overwritten by an older read.

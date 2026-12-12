@@ -6,6 +6,7 @@ import android.util.Log
 import es.ishigooka.iforgor.alarm.AlarmRuntime
 import es.ishigooka.iforgor.alarm.AlarmScheduler
 import es.ishigooka.iforgor.alarm.NotificationCenter
+import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.RingSession
 import es.ishigooka.iforgor.alarm.ScheduleEditor
 import es.ishigooka.iforgor.data.Db
@@ -19,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 /** Manual composition root; no Hilt/DI framework. */
 class AppContainer(
     context: Context,
+    val appScope: CoroutineScope,
 ) {
     val db = Db(context)
     val repository = PillsRepository(db)
@@ -28,6 +30,7 @@ class AppContainer(
     val ringSession = RingSession()
     val runtime = AlarmRuntime(context, repository, settings, scheduler, notifications, ringSession)
     val scheduleEditor = ScheduleEditor(repository, runtime)
+    val pillWrites = PillWriteController(scheduleEditor, appScope)
 }
 
 class IForgorApp : Application() {
@@ -44,7 +47,7 @@ class IForgorApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, appScope)
         container.notifications.createChannels()
     }
 }

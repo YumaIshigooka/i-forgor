@@ -1,0 +1,376 @@
+package es.ishigooka.iforgor.ui.pills
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.PillWriteController
+import es.ishigooka.iforgor.alarm.WriteKind
+import es.ishigooka.iforgor.alarm.WriteState
+import es.ishigooka.iforgor.data.PillsRepository
+import kotlinx.coroutines.CancellationException
+import java.time.LocalTime
+
+/**
+ * Create or edit one pill.
+ *
+ * The write is handed to an app-scoped [PillWriteController], so leaving this
+ * screen can never cancel the reconcile after the commit. The controller's
+ * outcome closes the editor on success, adopts the new pill id after a partial
+ * reconcile, and keeps the draft for a retry after a failure.
+ */
+@Composable
+fun PillEditorScreen(
+    pillId: Long?,
+    repository: PillsRepository,
+    pillWrites: PillWriteController,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val snapshot by repository.snapshot.collectAsState()
+    var loaded by remember(pillId) { mutableStateOf(false) }
+    var loadFailed by remember(pillId) { mutableStateOf(false) }
+    val pill = pillId?.let { id -> snapshot.pills.firstOrNull { it.id == id } }
+
+    LaunchedEffect(pillId) {
+        loadFailed =
+            try {
+                repository.refresh()
+                false
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                true
+            }
+        loaded = true
+    }
+
+    when {
+        pillId == null -> {
+            EditorForm(
+                initial = PillDraft.blank(),
+                saveKey = null,
+                pillWrites = pillWrites,
+                onClose = onClose,
+                modifier = modifier,
+            )
+        }
+
+        !loaded -> {
+            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+
+        loadFailed || pill == null -> {
+            EditorMessage(
+                message =
+                    stringResource(
+                        if (loadFailed) R.string.editor_load_failed else R.string.editor_not_found,
+                    ),
+                onClose = onClose,
+                modifier = modifier,
+            )
+        }
+
+        else -> {
+            val rules = remember(snapshot, pillId) { snapshot.rules.filter { it.pillId == pillId } }
+            EditorForm(
+                initial = PillDraft.from(pill, rules),
+                saveKey = pillId,
+                pillWrites = pillWrites,
+                onClose = onClose,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorForm(
+    initial: PillDraft,
+    saveKey: Long?,
+    pillWrites: PillWriteController,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var draft by rememberSaveable(saveKey, stateSaver = PillDraftSaver) { mutableStateOf(initial) }
+    var attempted by rememberSaveable { mutableStateOf(false) }
+    var timePickerIndex by rememberSaveable { mutableIntStateOf(-1) }
+    val writeState by pillWrites.state.collectAsState()
+    val busy = writeState is WriteState.Running
+    val errors = if (attempted) draft.errors() else emptySet()
+    val isNew = draft.id == 0L
+    val initialRuleIds =
+        remember(saveKey) {
+            initial.reminders
+                .map { it.id }
+                .filter { it != 0L }
+                .toSet()
+        }
+
+    LaunchedEffect(writeState) {
+        when (val state = writeState) {
+            is WriteState.Saved -> {
+                if (state.kind == WriteKind.SAVE) {
+                    pillWrites.consume()
+                    onClose()
+                }
+            }
+
+            is WriteState.SavedNotArmed -> {
+                // The rows are committed: adopt the id so a retry updates instead
+                // of inserting a duplicate pill.
+                if (state.kind == WriteKind.SAVE && draft.id == 0L) {
+                    draft = draft.copy(id = state.pillId)
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    val writeError =
+        when (val state = writeState) {
+            is WriteState.Failed -> if (state.kind == WriteKind.SAVE) stringResource(R.string.error_save) else null
+            is WriteState.SavedNotArmed ->
+                if (state.kind == WriteKind.SAVE) stringResource(R.string.error_save_not_armed) else null
+
+            else -> null
+        }
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text =
+                    stringResource(
+                        if (isNew) R.string.editor_new_title else R.string.editor_edit_title,
+                    ),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+            )
+            TextButton(onClick = onClose, enabled = !busy) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+
+        OutlinedTextField(
+            value = draft.name,
+            onValueChange = { draft = draft.copy(name = it) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.field_name)) },
+            singleLine = true,
+            enabled = !busy,
+            isError = PillDraftError.NAME in errors,
+            supportingText = errorText(PillDraftError.NAME in errors, R.string.error_name),
+        )
+        OutlinedTextField(
+            value = draft.strength,
+            onValueChange = { draft = draft.copy(strength = it) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.field_strength)) },
+            singleLine = true,
+            enabled = !busy,
+        )
+        OutlinedTextField(
+            value = draft.notes,
+            onValueChange = { draft = draft.copy(notes = it) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.field_notes)) },
+            minLines = 2,
+            maxLines = 4,
+            enabled = !busy,
+        )
+        OutlinedTextField(
+            value = draft.units,
+            onValueChange = { draft = draft.copy(units = it) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.field_units)) },
+            singleLine = true,
+            enabled = !busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = PillDraftError.UNITS in errors,
+            supportingText = errorText(PillDraftError.UNITS in errors, R.string.error_units),
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.field_active), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = stringResource(R.string.field_active_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = draft.active,
+                onCheckedChange = { draft = draft.copy(active = it) },
+                enabled = !busy,
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.reminders_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        draft.reminders.forEachIndexed { index, reminder ->
+            val time = formatTime(reminder.time)
+            val reminderLabel = stringResource(R.string.reminder_enabled_label, time)
+            val removeLabel = stringResource(R.string.reminder_remove_label, time)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { timePickerIndex = index },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                ) {
+                    Text(stringResource(R.string.reminder_time_value, time))
+                }
+                Switch(
+                    checked = reminder.enabled,
+                    onCheckedChange = { checked ->
+                        draft = draft.withReminders(draft.reminders.replaceAt(index) { it.copy(enabled = checked) })
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = reminderLabel },
+                )
+                TextButton(
+                    onClick = { draft = draft.withReminders(draft.reminders.filterIndexed { i, _ -> i != index }) },
+                    enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = removeLabel },
+                ) {
+                    Text(stringResource(R.string.action_remove))
+                }
+            }
+        }
+        if (PillDraftError.NO_REMINDERS in errors) {
+            Text(
+                text = stringResource(R.string.error_no_reminders),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        OutlinedButton(
+            onClick = {
+                val nextTime =
+                    draft.reminders
+                        .lastOrNull()
+                        ?.time
+                        ?.plusHours(1) ?: LocalTime.of(8, 0)
+                draft = draft.withReminders(draft.reminders + ReminderDraft(time = nextTime))
+            },
+            enabled = !busy,
+        ) {
+            Text(stringResource(R.string.reminder_add))
+        }
+
+        writeError?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Button(
+            onClick = {
+                attempted = true
+                if (draft.errors().isNotEmpty()) return@Button
+                val removed = initialRuleIds - draft.reminders.map { it.id }.toSet()
+                pillWrites.save(draft.toEdit(removedRuleIds = removed))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+        ) {
+            Text(stringResource(if (busy) R.string.action_saving else R.string.action_save))
+        }
+    }
+
+    val editedReminder = draft.reminders.getOrNull(timePickerIndex)
+    if (editedReminder != null) {
+        TimePickerDialog(
+            initial = editedReminder.time,
+            onConfirm = { time ->
+                draft = draft.withReminders(draft.reminders.replaceAt(timePickerIndex) { it.copy(time = time) })
+            },
+            onDismiss = { timePickerIndex = -1 },
+        )
+    }
+}
+
+@Composable
+private fun EditorMessage(
+    message: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(message)
+        TextButton(onClick = onClose) {
+            Text(stringResource(R.string.action_back))
+        }
+    }
+}
+
+@Composable
+private fun errorText(
+    show: Boolean,
+    message: Int,
+): (@Composable () -> Unit)? =
+    if (show) {
+        { Text(stringResource(message)) }
+    } else {
+        null
+    }
+
+private fun <T> List<T>.replaceAt(
+    index: Int,
+    transform: (T) -> T,
+): List<T> = mapIndexed { i, item -> if (i == index) transform(item) else item }

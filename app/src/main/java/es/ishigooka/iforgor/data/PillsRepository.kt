@@ -122,11 +122,12 @@ class PillsRepository(
     // ---------------------------------------------------------------- pills
 
     /**
-     * Inserts or updates a pill and replaces its rules.
+     * Inserts or updates a pill and replaces its complete rule set.
      *
-     * [rules] is the complete set for this pill: removed rules and rules whose
-     * schedule changed lose their `PENDING` doses (O1/O2). Terminal history is
-     * never touched. Returns the pill id.
+     * Removed rules and rules whose schedule changed lose their `PENDING`
+     * doses (O1/O2); terminal history is never touched. Prefer [applyPillEdit]
+     * from UI code — this method trusts the caller for every pill column and
+     * for the complete rule set.
      */
     suspend fun savePill(
         pill: Pill,
@@ -137,63 +138,62 @@ class PillsRepository(
             val pillId =
                 db.transaction {
                     val id = upsertPill(db, pill)
-                    val duplicateIds =
-                        rules
-                            .map { it.id }
-                            .filter { it != 0L }
-                            .groupingBy { it }
-                            .eachCount()
-                            .filterValues { it > 1 }
-                            .keys
-                    require(duplicateIds.isEmpty()) {
-                        "duplicate rule ids: $duplicateIds"
-                    }
-
-                    for (rule in rules) {
-                        require(rule.pillId == 0L || rule.pillId == id) {
-                            "rule ${rule.id} is labelled for pill ${rule.pillId}, not $id"
-                        }
-                        if (rule.id != 0L) {
-                            val owner = ruleOwner(db, rule.id)
-                            if (owner == null) {
-                                throw NoSuchElementException("alarm rule ${rule.id} not found")
-                            }
-                            require(owner == id) {
-                                "rule ${rule.id} is owned by pill $owner, not $id"
-                            }
-                        }
-                    }
-
-                    val existing = readRulesForPill(db, id)
+                    val existing = readRulesForPill(db, id).associateBy { it.id }
                     val incomingIds = rules.map { it.id }.filter { it != 0L }.toSet()
+                    writeRules(
+                        db = db,
+                        pillId = id,
+                        rules = rules,
+                        removedRuleIds = existing.keys - incomingIds,
+                        existing = existing,
+                    )
+                    id
+                }
+            reloadLocked()
+            pillId
+        }
 
-                    for (old in existing) {
-                        if (old.id !in incomingIds) {
-                            deletePendingDoses(db, "rule_id = ?", arrayOf(old.id.toString()))
-                            db.delete("alarm_rules", "id = ?", arrayOf(old.id.toString()))
+    /**
+     * Applies only what the user changed, merging the rest inside the write
+     * transaction.
+     *
+     * The stored pill supplies every field the edit does not mention (colour,
+     * stock, sound, ring style). Stored rules that are neither edited nor in
+     * [PillEdit.removedRuleIds] stay untouched — including rows the snapshot
+     * skipped as corrupt — so an edit can never delete evidence the P28
+     * fail-safe is protecting. Only an explicit removal deletes a rule and its
+     * `PENDING` doses (O1/O2). Returns the pill id.
+     */
+    suspend fun applyPillEdit(edit: PillEdit): Long =
+        locked {
+            val db = helper.writableDatabase
+            val pillId =
+                db.transaction {
+                    val stored =
+                        edit.pillId.takeIf { it != 0L }?.let { id ->
+                            readPill(db, id) ?: throw NoSuchElementException("pill $id not found")
                         }
-                    }
-
-                    for (rule in rules) {
-                        val old = existing.firstOrNull { it.id == rule.id }
-                        if (old != null && scheduleChanged(old, rule)) {
-                            deletePendingDoses(db, "rule_id = ?", arrayOf(rule.id.toString()))
-                        }
-                        val ruleId = upsertRule(db, rule, id)
-                        db.delete("day_overrides", "rule_id = ?", arrayOf(ruleId.toString()))
-                        for ((day, time) in rule.overrides) {
-                            db.insertOrThrow(
-                                "day_overrides",
-                                null,
-                                ContentValues().apply {
-                                    put("rule_id", ruleId)
-                                    put("day_of_week", day.value)
-                                    put("minutes", toMinutes(time))
-                                },
-                            )
-                        }
-                    }
-
+                    val pill =
+                        Pill(
+                            id = edit.pillId,
+                            name = edit.name.trim(),
+                            strength = edit.strength?.trim()?.ifEmpty { null },
+                            notes = edit.notes?.trim()?.ifEmpty { null },
+                            colorArgb = stored?.colorArgb ?: Pill.DEFAULT_COLOR,
+                            stockCount = stored?.stockCount,
+                            unitsPerDose = edit.unitsPerDose,
+                            soundPath = stored?.soundPath,
+                            ringStyle = stored?.ringStyle,
+                            active = edit.active,
+                        )
+                    val id = upsertPill(db, pill)
+                    writeRules(
+                        db = db,
+                        pillId = id,
+                        rules = edit.rules,
+                        removedRuleIds = edit.removedRuleIds,
+                        existing = readRulesForPillLenient(db, id),
+                    )
                     id
                 }
             reloadLocked()
@@ -762,6 +762,112 @@ class PillsRepository(
             old.startDate != new.startDate ||
             old.endDate != new.endDate ||
             old.enabled != new.enabled
+
+    /**
+     * Writes the edited rules, deletes only [removedRuleIds], and drops the
+     * `PENDING` doses of a rule whose schedule changed.
+     *
+     * [existing] is the lenient view of the stored rules: a corrupt row is
+     * absent there and therefore never deleted by omission.
+     */
+    private fun writeRules(
+        db: SQLiteDatabase,
+        pillId: Long,
+        rules: List<AlarmRule>,
+        removedRuleIds: Set<Long>,
+        existing: Map<Long, AlarmRule>,
+    ) {
+        val editedIds = rules.map { it.id }.toSet()
+        val duplicateIds =
+            rules
+                .map { it.id }
+                .filter { it != 0L }
+                .groupingBy { it }
+                .eachCount()
+                .filterValues { it > 1 }
+                .keys
+        require(duplicateIds.isEmpty()) { "duplicate rule ids: $duplicateIds" }
+        require(removedRuleIds.intersect(editedIds).isEmpty()) {
+            "a rule cannot be edited and removed at once: ${removedRuleIds.intersect(editedIds)}"
+        }
+
+        for (rule in rules) {
+            require(rule.pillId == 0L || rule.pillId == pillId) {
+                "rule ${rule.id} is labelled for pill ${rule.pillId}, not $pillId"
+            }
+            if (rule.id != 0L) {
+                val owner =
+                    ruleOwner(db, rule.id)
+                        ?: throw NoSuchElementException("alarm rule ${rule.id} not found")
+                require(owner == pillId) {
+                    "rule ${rule.id} is owned by pill $owner, not $pillId"
+                }
+            }
+        }
+
+        for (ruleId in removedRuleIds) {
+            val owner =
+                ruleOwner(db, ruleId)
+                    ?: throw NoSuchElementException("alarm rule $ruleId not found")
+            require(owner == pillId) {
+                "rule $ruleId is owned by pill $owner, not $pillId"
+            }
+            deletePendingDoses(db, "rule_id = ?", arrayOf(ruleId.toString()))
+            db.delete("alarm_rules", "id = ?", arrayOf(ruleId.toString()))
+        }
+
+        for (rule in rules) {
+            val old = existing[rule.id]
+            if (old != null && scheduleChanged(old, rule)) {
+                deletePendingDoses(db, "rule_id = ?", arrayOf(rule.id.toString()))
+            }
+            val ruleId = upsertRule(db, rule, pillId)
+            db.delete("day_overrides", "rule_id = ?", arrayOf(ruleId.toString()))
+            for ((day, time) in rule.overrides) {
+                db.insertOrThrow(
+                    "day_overrides",
+                    null,
+                    ContentValues().apply {
+                        put("rule_id", ruleId)
+                        put("day_of_week", day.value)
+                        put("minutes", toMinutes(time))
+                    },
+                )
+            }
+        }
+    }
+
+    private fun readPill(
+        db: SQLiteDatabase,
+        pillId: Long,
+    ): Pill? =
+        db
+            .rawQuery("SELECT * FROM pills WHERE id = ?", arrayOf(pillId.toString()))
+            .use { cursor -> if (cursor.moveToFirst()) cursor.toPill() else null }
+
+    /** [readRulesForPill] for edits: unreadable rows are skipped, not fatal (P28). */
+    private fun readRulesForPillLenient(
+        db: SQLiteDatabase,
+        pillId: Long,
+    ): Map<Long, AlarmRule> {
+        val overrides = readOverridesForPill(db, pillId)
+        return db
+            .rawQuery(
+                "SELECT * FROM alarm_rules WHERE pill_id = ? ORDER BY id",
+                arrayOf(pillId.toString()),
+            ).use { cursor ->
+                buildMap {
+                    while (cursor.moveToNext()) {
+                        val id =
+                            runCatching { cursor.getLong(cursor.getColumnIndexOrThrow("id")) }
+                                .getOrNull() ?: continue
+                        runCatching { cursor.toAlarmRule(overrides[id].orEmpty()) }
+                            .getOrNull()
+                            ?.let { put(id, it) }
+                    }
+                }
+            }
+    }
 
     // ------------------------------------------------------------- mapping
 
