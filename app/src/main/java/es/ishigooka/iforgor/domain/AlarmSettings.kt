@@ -19,6 +19,9 @@ data class AlarmSettings(
         require(ringTimeoutSeconds in RING_TIMEOUT_SECONDS) {
             "ringTimeoutSeconds must be in $RING_TIMEOUT_SECONDS"
         }
+        require(ringTimeoutSeconds % 60 == 0) {
+            "ringTimeoutSeconds must be whole minutes"
+        }
         require(defaultSnoozeMinutes in DEFAULT_SNOOZE_MINUTES) {
             "defaultSnoozeMinutes must be in $DEFAULT_SNOOZE_MINUTES"
         }
@@ -33,6 +36,9 @@ data class AlarmSettings(
     companion object {
         val GRACE_MINUTES: IntRange = 0..240
         val RING_TIMEOUT_SECONDS: IntRange = 600..1800
+
+        /** The same bound in the unit the settings screen edits. */
+        val RING_TIMEOUT_MINUTES: IntRange = 10..30
         val DEFAULT_SNOOZE_MINUTES: IntRange = 1..60
         val AUTO_SNOOZE_BASE_MINUTES: IntRange = 1..60
         val AUTO_SNOOZE_MAX: IntRange = 0..10

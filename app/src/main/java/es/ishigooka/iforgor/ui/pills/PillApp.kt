@@ -1,26 +1,25 @@
 package es.ishigooka.iforgor.ui.pills
 
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import es.ishigooka.iforgor.AppContainer
+import es.ishigooka.iforgor.alarm.SettingsWriteState
 import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.settings.SettingsScreen
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 /**
- * Home routing: list, editor and settings, in one saveable route value.
+ * Home routing: list, editor and settings as one typed, saveable route.
  *
- * Back is absorbed while a write is running: the editor stays until the
- * app-scoped write reports an outcome, so the write is never orphaned.
+ * Back policy is per route: the editor absorbs Back while a pill write runs,
+ * settings absorbs it only while its own write runs, and closing a route drops
+ * only that route's write outcome.
  */
 @Composable
 fun PillApp(
@@ -31,58 +30,58 @@ fun PillApp(
     onRequestFullScreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var route by rememberSaveable { mutableLongStateOf(ROUTE_LIST) }
-    val writeState by container.pillWrites.state.collectAsState()
+    var route by rememberSaveable(stateSaver = HomeRouteSaver) {
+        mutableStateOf<HomeRoute>(HomeRoute.List)
+    }
+    val pillWriteState by container.pillWrites.state.collectAsState()
+    val settingsWriteState by container.settingsWrites.state.collectAsState()
     val settings by container.settings.settings.collectAsState()
-    val busy = writeState is WriteState.Running
-    val settingsOpen = route == ROUTE_SETTINGS
-    val editorOpen = route != ROUTE_LIST && !settingsOpen
+    val pillBusy = pillWriteState is WriteState.Running
+    val settingsBusy = settingsWriteState is SettingsWriteState.Running
 
-    BackHandler(enabled = route != ROUTE_LIST) {
-        if (!busy) {
-            container.pillWrites.consume()
-            route = ROUTE_LIST
+    BackHandler(enabled = route !is HomeRoute.List) {
+        when (route) {
+            is HomeRoute.Settings ->
+                if (!settingsBusy) {
+                    container.settingsWrites.consume()
+                    route = HomeRoute.List
+                }
+
+            else ->
+                if (!pillBusy) {
+                    container.pillWrites.consume()
+                    route = HomeRoute.List
+                }
         }
     }
 
-    when {
-        settingsOpen -> {
+    when (val current = route) {
+        is HomeRoute.Settings -> {
             SettingsScreen(
                 initial = settings,
-                onSave = { updated ->
-                    container.settings.update(updated)
-                    // Persisted already; the reconcile re-arms with the new
-                    // grace/timeout even if the screen closes immediately.
-                    container.appScope.launch {
-                        try {
-                            container.runtime.onScheduleChanged()
-                        } catch (cancellation: CancellationException) {
-                            throw cancellation
-                        } catch (error: Throwable) {
-                            Log.w(TAG, "settings reconcile failed", error)
-                        }
-                    }
-                    route = ROUTE_LIST
+                writes = container.settingsWrites,
+                onClose = {
+                    container.settingsWrites.consume()
+                    route = HomeRoute.List
                 },
-                onClose = { route = ROUTE_LIST },
                 modifier = modifier,
             )
         }
 
-        editorOpen -> {
+        HomeRoute.NewPill, is HomeRoute.EditPill -> {
             PillEditorScreen(
-                pillId = route.takeIf { it > 0L },
+                pillId = (current as? HomeRoute.EditPill)?.pillId,
                 repository = container.repository,
                 pillWrites = container.pillWrites,
                 onClose = {
                     container.pillWrites.consume()
-                    route = ROUTE_LIST
+                    route = HomeRoute.List
                 },
                 modifier = modifier,
             )
         }
 
-        else -> {
+        HomeRoute.List -> {
             PillsScreen(
                 repository = container.repository,
                 pillWrites = container.pillWrites,
@@ -92,20 +91,18 @@ fun PillApp(
                 onRequestFullScreen = onRequestFullScreen,
                 onAdd = {
                     container.pillWrites.consume()
-                    route = ROUTE_NEW_PILL
+                    route = HomeRoute.NewPill
                 },
                 onEdit = { pillId ->
                     container.pillWrites.consume()
-                    route = pillId
+                    route = HomeRoute.EditPill(pillId)
                 },
-                onSettings = { route = ROUTE_SETTINGS },
+                onSettings = {
+                    container.settingsWrites.consume()
+                    route = HomeRoute.Settings
+                },
                 modifier = modifier,
             )
         }
     }
 }
-
-private const val TAG = "PillApp"
-private const val ROUTE_LIST = 0L
-private const val ROUTE_NEW_PILL = -1L
-private const val ROUTE_SETTINGS = -2L

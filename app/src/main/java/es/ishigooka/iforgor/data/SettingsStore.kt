@@ -41,7 +41,8 @@ class SettingsStore(
             ringTimeoutSeconds =
                 prefs
                     .getInt(KEY_RING_TIMEOUT, 900)
-                    .coerceIn(AlarmSettings.RING_TIMEOUT_SECONDS),
+                    .coerceIn(AlarmSettings.RING_TIMEOUT_SECONDS)
+                    .let { it - it % 60 },
             defaultSnoozeMinutes =
                 prefs
                     .getInt(KEY_SNOOZE, 10)

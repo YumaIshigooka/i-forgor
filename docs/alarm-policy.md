@@ -437,7 +437,7 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Schedule UI | #31 | pill list from the published snapshot; editor for name, strength, notes, units, active and multiple daily times; delete confirmation; inline permission card |
 | Schedule details | #32 | per-weekday custom times and optional course window in the editor; one `CourseWindow` predicate shared with `Schedule` |
 | Ring completion | #33 | snooze-until picker with the R4 crossing warning; per-pill ring style and sound in the editor (H4) |
-| Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save reconciles once |
+| Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save persists and re-arms through `AlarmRuntime.updateSettings` under the entry mutex |
 
 ### 8.2 Remaining
 

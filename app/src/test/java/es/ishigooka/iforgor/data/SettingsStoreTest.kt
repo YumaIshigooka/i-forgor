@@ -36,6 +36,23 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `P25 a non-minute stored timeout is normalized`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteSharedPreferences("alarm_settings")
+        try {
+            context
+                .getSharedPreferences("alarm_settings", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("ring_timeout_seconds", 615)
+                .commit()
+
+            assertEquals(600, SettingsStore(context).settings.value.ringTimeoutSeconds)
+        } finally {
+            context.deleteSharedPreferences("alarm_settings")
+        }
+    }
+
+    @Test
     fun `P25 settings bounds are shared and corrupted values clamp`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteSharedPreferences("alarm_settings")

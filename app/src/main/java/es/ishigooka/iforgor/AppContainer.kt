@@ -9,6 +9,7 @@ import es.ishigooka.iforgor.alarm.NotificationCenter
 import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.RingSession
 import es.ishigooka.iforgor.alarm.ScheduleEditor
+import es.ishigooka.iforgor.alarm.SettingsWriteController
 import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
@@ -31,6 +32,7 @@ class AppContainer(
     val runtime = AlarmRuntime(context, repository, settings, scheduler, notifications, ringSession)
     val scheduleEditor = ScheduleEditor(repository, runtime)
     val pillWrites = PillWriteController(scheduleEditor, appScope)
+    val settingsWrites = SettingsWriteController(runtime, appScope)
 }
 
 class IForgorApp : Application() {

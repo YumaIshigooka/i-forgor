@@ -13,19 +13,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.SettingsWriteController
+import es.ishigooka.iforgor.alarm.SettingsWriteState
 import es.ishigooka.iforgor.domain.AlarmSettings
 import kotlin.math.roundToInt
 
@@ -33,13 +40,14 @@ import kotlin.math.roundToInt
  * Global alarm timings.
  *
  * Every control is a slider bounded by [AlarmSettings]'s constants, so the
- * screen cannot produce an out-of-range value; Save hands one fully valid
- * [AlarmSettings] to the caller, which persists it and reconciles alarms once.
+ * screen cannot produce an out-of-range value. Save goes through the
+ * app-scoped [SettingsWriteController]: store write and reconcile are one
+ * outcome, and the screen stays open on a failure.
  */
 @Composable
 fun SettingsScreen(
     initial: AlarmSettings,
-    onSave: (AlarmSettings) -> Unit,
+    writes: SettingsWriteController,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -49,6 +57,21 @@ fun SettingsScreen(
     var snooze by rememberSaveable { mutableIntStateOf(draft.defaultSnoozeMinutes) }
     var autoBase by rememberSaveable { mutableIntStateOf(draft.autoSnoozeBaseMinutes) }
     var autoMax by rememberSaveable { mutableIntStateOf(draft.autoSnoozeMax) }
+    val state by writes.state.collectAsState()
+    val busy = state is SettingsWriteState.Running
+    val error =
+        when (state) {
+            is SettingsWriteState.Failed -> stringResource(R.string.error_save)
+            is SettingsWriteState.SavedNotArmed -> stringResource(R.string.error_save_not_armed)
+            else -> null
+        }
+
+    LaunchedEffect(state) {
+        if (state is SettingsWriteState.Saved) {
+            writes.consume()
+            onClose()
+        }
+    }
 
     Column(
         modifier =
@@ -67,7 +90,7 @@ fun SettingsScreen(
                         .weight(1f)
                         .semantics { heading() },
             )
-            TextButton(onClick = onClose) {
+            TextButton(onClick = onClose, enabled = !busy) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -85,7 +108,7 @@ fun SettingsScreen(
             body = stringResource(R.string.settings_ring_body),
             valueLabel = stringResource(R.string.settings_minutes, ringMinutes),
             value = ringMinutes,
-            range = AlarmSettings.RING_TIMEOUT_SECONDS.first / 60..AlarmSettings.RING_TIMEOUT_SECONDS.last / 60,
+            range = AlarmSettings.RING_TIMEOUT_MINUTES,
             onChange = { ringMinutes = it },
         )
         SettingSlider(
@@ -107,15 +130,22 @@ fun SettingsScreen(
         SettingSlider(
             title = stringResource(R.string.settings_auto_max_title),
             body = stringResource(R.string.settings_auto_max_body),
-            valueLabel = stringResource(R.string.settings_count, autoMax),
+            valueLabel = pluralStringResource(R.plurals.settings_snoozes, autoMax, autoMax),
             value = autoMax,
             range = AlarmSettings.AUTO_SNOOZE_MAX,
             onChange = { autoMax = it },
         )
 
+        error?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Button(
             onClick = {
-                onSave(
+                writes.save(
                     SettingsDraft(
                         graceMinutes = grace,
                         ringTimeoutMinutes = ringMinutes,
@@ -126,8 +156,9 @@ fun SettingsScreen(
                 )
             },
             modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
         ) {
-            Text(stringResource(R.string.action_save))
+            Text(stringResource(if (busy) R.string.action_saving else R.string.action_save))
         }
     }
 }
@@ -150,11 +181,25 @@ private fun SettingSlider(
             )
             Text(text = valueLabel, style = MaterialTheme.typography.bodyLarge)
         }
+        val steps = (range.last - range.first - 1).coerceAtLeast(0)
+        val sliderState =
+            rememberSliderState(
+                value.toFloat(),
+                steps,
+                range.first.toFloat()..range.last.toFloat(),
+            )
+        // Keep the slider in step with the saved integer after rotation/restore.
+        LaunchedEffect(value) {
+            if (sliderState.value != value.toFloat()) sliderState.value = value.toFloat()
+        }
         Slider(
-            value = value.toFloat(),
+            state = sliderState,
             onValueChange = { onChange(it.roundToInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            modifier = Modifier.semantics { contentDescription = title },
+            modifier =
+                Modifier.semantics {
+                    contentDescription = title
+                    stateDescription = valueLabel
+                },
         )
         Text(
             text = body,

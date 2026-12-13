@@ -5,16 +5,15 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 /**
  * The settings screen's editable values.
  *
- * The ring duration is edited in minutes while [AlarmSettings] stores seconds;
- * [toSettings] is the only conversion, and every value comes from a slider
- * bounded by the domain's own ranges.
+ * The ring duration is edited in minutes while [AlarmSettings] stores whole
+ * minutes of seconds; [toSettings] is the only conversion.
  */
 data class SettingsDraft(
-    val graceMinutes: Int = 60,
-    val ringTimeoutMinutes: Int = 15,
-    val defaultSnoozeMinutes: Int = 10,
-    val autoSnoozeBaseMinutes: Int = 10,
-    val autoSnoozeMax: Int = 4,
+    val graceMinutes: Int,
+    val ringTimeoutMinutes: Int,
+    val defaultSnoozeMinutes: Int,
+    val autoSnoozeBaseMinutes: Int,
+    val autoSnoozeMax: Int,
 ) {
     fun toSettings(): AlarmSettings =
         AlarmSettings(

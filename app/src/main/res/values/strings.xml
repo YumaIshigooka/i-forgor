@@ -131,5 +131,8 @@
     <string name="settings_auto_max_title">Automatic snooze limit</string>
     <string name="settings_auto_max_body">How many automatic snoozes before the dose is missed; 0 means the first timeout misses it.</string>
     <string name="settings_minutes">%1$d min</string>
-    <string name="settings_count">%1$d</string>
+    <plurals name="settings_snoozes">
+        <item quantity="one">%1$d snooze</item>
+        <item quantity="other">%1$d snoozes</item>
+    </plurals>
 </resources>
