@@ -21,8 +21,7 @@ import androidx.core.net.toUri
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
-import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.RingStyle
+import es.ishigooka.iforgor.domain.ringPresentation
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,12 +108,12 @@ class RingService : Service() {
                         it.id in begin.active.doseIds && it.status == DoseStatus.PENDING
                     }
                 val pills = snapshot.pills.associateBy { it.id }
-                val fullScreen = doses.any { pills[it.pillId]?.ringStyle == RingStyle.FULL_SCREEN }
+                val presentation = ringPresentation(doses, pills)
                 val exactAlarms = app.container.scheduler.canScheduleExactAlarms()
                 val hadPlayer = mediaPlayer != null
                 val player =
                     if (exactAlarms && !hadPlayer) {
-                        createPlayer(pills[doses.first().pillId])
+                        createPlayer(presentation.soundPath)
                     } else {
                         null
                     }
@@ -128,7 +127,7 @@ class RingService : Service() {
                     app.container.notifications.ringNotification(
                         doses = doses,
                         pills = pills,
-                        fullScreen = fullScreen,
+                        fullScreen = presentation.fullScreen,
                         snoozeMinutes = app.container.settings.settings.value.defaultSnoozeMinutes,
                         useSystemSound = useSystemSound,
                     )
@@ -164,7 +163,7 @@ class RingService : Service() {
      * Creates and prepares the player on the main thread; the service scope is
      * main-confined, so create, use and release all happen on one thread.
      */
-    private fun createPlayer(pill: Pill?): MediaPlayer? {
+    private fun createPlayer(soundPath: String?): MediaPlayer? {
         val player = MediaPlayer()
         return try {
             player.setAudioAttributes(
@@ -175,7 +174,7 @@ class RingService : Service() {
                     .build(),
             )
             player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
-            player.setDataSource(this, alarmUri(pill?.soundPath))
+            player.setDataSource(this, alarmUri(soundPath))
             player.isLooping = true
             // start() is only valid once prepared; never call it after
             // prepareAsync() directly.

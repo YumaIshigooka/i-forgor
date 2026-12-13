@@ -90,6 +90,9 @@ time**.
 Doses with the same `scheduledAt` (same local date and time) ring together:
 
 - one sound, one full-screen screen or notification,
+- full-screen wins if any pill in the group asks for it,
+- the sound is the first custom sound by ascending pill id, so a merged ring is
+  deterministic; with none, the system alarm sound plays,
 - the ring screen lists every dose in the group with its own action.
 
 The policy returns a **group**, not a single dose.

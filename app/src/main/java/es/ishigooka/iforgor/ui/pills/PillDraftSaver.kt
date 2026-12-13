@@ -25,7 +25,7 @@ val PillDraftSaver: Saver<PillDraft, Any> =
                 draft.units,
                 draft.active,
                 encodeRules(draft.rules),
-                draft.ringStyle?.name.orEmpty(),
+                draft.ringStyle.name,
                 draft.soundPath.orEmpty(),
             )
         },
@@ -40,9 +40,9 @@ val PillDraftSaver: Saver<PillDraft, Any> =
                 active = saved[5] as Boolean,
                 rules = decodeRules(saved[6] as String).map { it.copy(pillId = id) },
                 ringStyle =
-                    (saved.getOrNull(7) as? String)
-                        ?.ifEmpty { null }
-                        ?.let { name -> RingStyle.entries.firstOrNull { it.name == name } },
+                    (saved.getOrNull(7) as? String)?.let { name ->
+                        RingStyle.entries.firstOrNull { it.name == name }
+                    } ?: RingStyle.NOTIFICATION,
                 soundPath = (saved.getOrNull(8) as? String)?.ifEmpty { null },
             )
         },

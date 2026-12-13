@@ -21,6 +21,13 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
+/** The doses an action actually changed; empty means the runtime rejected it. */
+data class SnoozeOutcome(
+    val appliedDoseIds: List<Long>,
+) {
+    val applied: Boolean get() = appliedDoseIds.isNotEmpty()
+}
+
 /** Executes [AlarmPolicy] plans against persistence, alarms, notifications and the ring service. */
 class AlarmRuntime(
     private val context: Context,
@@ -95,35 +102,49 @@ class AlarmRuntime(
             evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
         }
 
+    /** Applies a user action and returns how many doses it actually changed. */
     suspend fun onAction(
         action: UserAction,
         doseIds: LongArray,
         fromRing: Boolean,
-    ) = entryMutex.withLock {
-        repository.refresh()
-        val now = Instant.now(clock)
-        val doses = repository.current().doses.associateBy { it.id }
-        when (action) {
-            UserAction.TAKEN ->
-                doseIds.forEach { id ->
-                    if (doses[id]?.let { AlarmPolicy.onUserAction(it, action) } == UserActionDecision.Apply) {
-                        repository.markTaken(id, now)
+    ): Int =
+        entryMutex.withLock {
+            repository.refresh()
+            val now = Instant.now(clock)
+            val doses = repository.current().doses.associateBy { it.id }
+            var applied = 0
+            when (action) {
+                UserAction.TAKEN ->
+                    doseIds.forEach { id ->
+                        val dose = doses[id] ?: return@forEach
+                        if (AlarmPolicy.onUserAction(dose, action) == UserActionDecision.Apply &&
+                            repository.markTaken(id, now)
+                        ) {
+                            applied++
+                        }
                     }
-                }
 
-            UserAction.SKIPPED ->
-                doseIds.forEach { id ->
-                    if (doses[id]?.let { AlarmPolicy.onUserAction(it, action) } == UserActionDecision.Apply) {
-                        repository.markSkipped(id, now)
+                UserAction.SKIPPED ->
+                    doseIds.forEach { id ->
+                        val dose = doses[id] ?: return@forEach
+                        if (AlarmPolicy.onUserAction(dose, action) == UserActionDecision.Apply &&
+                            repository.markSkipped(id, now)
+                        ) {
+                            applied++
+                        }
                     }
-                }
 
-            UserAction.DISMISS -> Unit
+                UserAction.DISMISS -> {
+                    // Dismissing a missed notification is a no-op that must still
+                    // clear its notification.
+                    finishInteraction(doseIds, fromRing)
+                }
+            }
+            if (applied > 0) finishInteraction(doseIds, fromRing)
+            applied
         }
-        finishInteraction(doseIds, fromRing)
-    }
 
-    suspend fun onSnooze(doseIds: LongArray) =
+    suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome =
         entryMutex.withLock {
             val now = Instant.now(clock)
             val until = now.plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
@@ -140,24 +161,31 @@ class AlarmRuntime(
     suspend fun onSnoozeUntil(
         doseIds: LongArray,
         until: Instant,
-    ) = entryMutex.withLock {
-        snoozeUntilLocked(doseIds, until, Instant.now(clock))
-    }
+    ): SnoozeOutcome =
+        entryMutex.withLock {
+            snoozeUntilLocked(doseIds, until, Instant.now(clock))
+        }
 
     private suspend fun snoozeUntilLocked(
         doseIds: LongArray,
         until: Instant,
         now: Instant,
-    ) {
+    ): SnoozeOutcome {
         repository.refresh()
         val doses = repository.current().doses.associateBy { it.id }
+        val applied = mutableListOf<Long>()
         doseIds.forEach { id ->
             val dose = doses[id] ?: return@forEach
-            if (AlarmPolicy.onManualSnooze(dose, until, now) is SnoozeDecision.Accepted) {
+            if (AlarmPolicy.onManualSnooze(dose, until, now) is SnoozeDecision.Accepted &&
                 repository.snooze(id, until, auto = false, now = now)
+            ) {
+                applied += id
             }
         }
-        finishInteraction(doseIds, fromRing = true)
+        // A rejected target must leave the live ring untouched; only a committed
+        // snooze cancels the timeout, the notification and the service.
+        if (applied.isNotEmpty()) finishInteraction(applied.toLongArray(), fromRing = true)
+        return SnoozeOutcome(applied)
     }
 
     suspend fun onRingTimeout(doseIds: List<Long>) =

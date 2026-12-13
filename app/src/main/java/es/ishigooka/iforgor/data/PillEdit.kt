@@ -11,8 +11,8 @@ import es.ishigooka.iforgor.domain.RingStyle
  * inside the write transaction, and keeps every stored rule the edit neither
  * lists nor removes — including rows the snapshot skipped as corrupt. A rule
  * that *is* listed is written as given, so its overrides and date window must be
- * included; only [removedRuleIds] delete a rule. A present [PillPreferences]
- * writes both presentation fields (nulls clear them); absent keeps them.
+ * included; only [removedRuleIds] delete a rule. [preferences] is always the
+ * desired presentation, so the edit is explicit about style and sound.
  */
 data class PillEdit(
     val pillId: Long = 0L,
@@ -23,11 +23,11 @@ data class PillEdit(
     val active: Boolean = true,
     val rules: List<AlarmRule> = emptyList(),
     val removedRuleIds: Set<Long> = emptySet(),
-    val preferences: PillPreferences? = null,
+    val preferences: PillPreferences = PillPreferences(),
 )
 
-/** Per-pill presentation overrides; present means "write both fields", so nulls clear them. */
+/** The presentation an edit wants: style is explicit, a null sound clears it. */
 data class PillPreferences(
-    val ringStyle: RingStyle? = null,
+    val ringStyle: RingStyle = RingStyle.NOTIFICATION,
     val soundPath: String? = null,
 )

@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,31 +25,45 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.Dose
-import es.ishigooka.iforgor.ui.pills.LocalDatePickerDialog
-import es.ishigooka.iforgor.ui.pills.formatDate
-import es.ishigooka.iforgor.ui.pills.rememberTimeFormat
+import es.ishigooka.iforgor.ui.common.LocalDatePickerDialog
+import es.ishigooka.iforgor.ui.common.formatDate
+import es.ishigooka.iforgor.ui.common.rememberTimeFormat
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+/** Resolves the picked local date and time in [zone]. */
+fun snoozeTarget(
+    date: LocalDate,
+    time: LocalTime,
+    zone: ZoneId,
+): Instant = date.atTime(time).atZone(zone).toInstant()
+
 /**
  * The "Snooze until…" picker: a date plus a time, with the R4 warning when the
- * chosen target crosses a later dose. A target that is not in the future is
- * shown as an error and cannot be confirmed.
+ * chosen target crosses a later dose (R2, resolved by [AlarmPolicy]).
+ *
+ * The clock ticks while the dialog is open, so a target cannot silently become
+ * past; a rejected runtime outcome is surfaced instead of closing the ring.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SnoozeUntilDialog(
-    now: Instant,
     initialTarget: Instant,
-    upcoming: List<Dose>,
+    pendingDoses: List<Dose>,
+    rejected: Boolean,
+    busy: Boolean,
+    onTargetChanged: () -> Unit,
     onConfirm: (Instant) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val zone = remember { ZoneId.systemDefault() }
-    val initial = initialTarget.atZone(zone)
+    val initial = remember(initialTarget) { initialTarget.atZone(zone) }
+    var now by remember { mutableStateOf(Instant.now()) }
     var dateEpochDay by rememberSaveable { mutableLongStateOf(initial.toLocalDate().toEpochDay()) }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
@@ -61,8 +76,18 @@ fun SnoozeUntilDialog(
     val date = LocalDate.ofEpochDay(dateEpochDay)
     val time = LocalTime.of(timeState.hour, timeState.minute)
     val target = snoozeTarget(date, time, zone)
-    val crossing = crossingDose(upcoming, now, target)
+    val crossing = AlarmPolicy.supersedingDose(pendingDoses, now, target)
     val timeFormat = rememberTimeFormat()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(NOW_TICK_MILLIS)
+            now = Instant.now()
+        }
+    }
+    LaunchedEffect(timeState.hour, timeState.minute, dateEpochDay) {
+        onTargetChanged()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -81,15 +106,18 @@ fun SnoozeUntilDialog(
                         text =
                             stringResource(
                                 R.string.snooze_crosses,
-                                timeFormat.format(crossing.scheduledAt.atZone(zone).toLocalTime()),
+                                timeFormat.format(crossing.dueAt.atZone(zone).toLocalTime()),
                             ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (!target.isAfter(now)) {
+                if (rejected || !target.isAfter(now)) {
                     Text(
-                        text = stringResource(R.string.snooze_target_past),
+                        text =
+                            stringResource(
+                                if (rejected) R.string.snooze_rejected else R.string.snooze_target_past,
+                            ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -99,13 +127,13 @@ fun SnoozeUntilDialog(
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(target) },
-                enabled = target.isAfter(now),
+                enabled = target.isAfter(now) && !busy,
             ) {
                 Text(stringResource(R.string.action_snooze))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !busy) {
                 Text(stringResource(R.string.action_cancel))
             }
         },
@@ -122,3 +150,5 @@ fun SnoozeUntilDialog(
         )
     }
 }
+
+private const val NOW_TICK_MILLIS = 15_000L

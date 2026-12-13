@@ -1,8 +1,5 @@
 package es.ishigooka.iforgor.ui.pills
 
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -20,7 +16,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,9 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -49,8 +42,11 @@ import es.ishigooka.iforgor.alarm.WriteKind
 import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
-import es.ishigooka.iforgor.domain.RingStyle
 import es.ishigooka.iforgor.domain.courseWindow
+import es.ishigooka.iforgor.ui.common.TimeFormat
+import es.ishigooka.iforgor.ui.common.formatDate
+import es.ishigooka.iforgor.ui.common.formatDay
+import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import kotlinx.coroutines.CancellationException
 import java.time.LocalTime
 
@@ -154,19 +150,6 @@ private fun EditorForm(
                 .toSet()
         }
     val timeFormat = rememberTimeFormat()
-    val context = LocalContext.current
-    val soundPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    )
-                }
-                draft = draft.copy(soundPath = uri.toString())
-            }
-        }
 
     LaunchedEffect(writeState) {
         when (val state = writeState) {
@@ -278,60 +261,13 @@ private fun EditorForm(
             )
         }
 
-        Text(
-            text = stringResource(R.string.ring_style_title),
-            style = MaterialTheme.typography.titleMedium,
+        RingPresentationSection(
+            ringStyle = draft.ringStyle,
+            soundPath = draft.soundPath,
+            enabled = !busy,
+            onRingStyleChange = { draft = draft.copy(ringStyle = it) },
+            onSoundPathChange = { draft = draft.copy(soundPath = it) },
         )
-        RingStyleOption(
-            style = null,
-            label = R.string.ring_style_default,
-            selected = draft.ringStyle,
-            enabled = !busy,
-        ) { draft = draft.copy(ringStyle = it) }
-        RingStyleOption(
-            style = RingStyle.FULL_SCREEN,
-            label = R.string.ring_style_full_screen,
-            selected = draft.ringStyle,
-            enabled = !busy,
-        ) { draft = draft.copy(ringStyle = it) }
-        RingStyleOption(
-            style = RingStyle.NOTIFICATION,
-            label = R.string.ring_style_notification,
-            selected = draft.ringStyle,
-            enabled = !busy,
-        ) { draft = draft.copy(ringStyle = it) }
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.ring_sound_title), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text =
-                    stringResource(
-                        if (draft.soundPath == null) {
-                            R.string.ring_sound_default
-                        } else {
-                            R.string.ring_sound_custom
-                        },
-                    ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    onClick = { soundPicker.launch(arrayOf("audio/*")) },
-                    enabled = !busy,
-                ) {
-                    Text(stringResource(R.string.ring_sound_choose))
-                }
-                if (draft.soundPath != null) {
-                    TextButton(
-                        onClick = { draft = draft.copy(soundPath = null) },
-                        enabled = !busy,
-                    ) {
-                        Text(stringResource(R.string.ring_sound_clear))
-                    }
-                }
-            }
-        }
 
         Text(
             text = stringResource(R.string.reminders_title),
@@ -560,34 +496,6 @@ private fun EditorMessage(
         TextButton(onClick = onClose) {
             Text(stringResource(R.string.action_back))
         }
-    }
-}
-
-@Composable
-private fun RingStyleOption(
-    style: RingStyle?,
-    label: Int,
-    selected: RingStyle?,
-    enabled: Boolean,
-    onSelect: (RingStyle?) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .selectable(
-                    selected = selected == style,
-                    enabled = enabled,
-                    role = Role.RadioButton,
-                    onClick = { onSelect(style) },
-                ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected == style, onClick = null, enabled = enabled)
-        Text(
-            text = stringResource(label),
-            modifier = Modifier.padding(start = 8.dp),
-        )
     }
 }
 

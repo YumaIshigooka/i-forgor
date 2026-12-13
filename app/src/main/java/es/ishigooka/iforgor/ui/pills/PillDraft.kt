@@ -25,7 +25,7 @@ data class PillDraft(
     val notes: String = "",
     val units: String = "1",
     val active: Boolean = true,
-    val ringStyle: RingStyle? = null,
+    val ringStyle: RingStyle = RingStyle.NOTIFICATION,
     val soundPath: String? = null,
     val rules: List<AlarmRule> = listOf(AlarmRule()),
 ) {

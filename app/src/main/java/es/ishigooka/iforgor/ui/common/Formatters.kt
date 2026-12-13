@@ -1,4 +1,4 @@
-package es.ishigooka.iforgor.ui.pills
+package es.ishigooka.iforgor.ui.common
 
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable

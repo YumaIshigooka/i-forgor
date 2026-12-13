@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.ui.common.formatDay
+import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import java.time.DayOfWeek
 import java.time.LocalTime
 

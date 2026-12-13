@@ -43,6 +43,8 @@ import es.ishigooka.iforgor.alarm.WriteKind
 import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.ui.common.formatDate
+import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import kotlinx.coroutines.CancellationException

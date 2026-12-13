@@ -11,8 +11,8 @@ enum class RingStyle { FULL_SCREEN, NOTIFICATION }
 enum class DoseStatus { PENDING, TAKEN, SKIPPED, MISSED }
 
 /**
- * A medication the user takes. [soundPath] and [ringStyle] are per-pill
- * overrides; null means "use the global default".
+ * A medication the user takes. [soundPath] null means the system alarm sound;
+ * [ringStyle] is always explicit (the notification presentation is the default).
  */
 data class Pill(
     val id: Long = 0L,
@@ -23,7 +23,7 @@ data class Pill(
     val stockCount: Int? = null,
     val unitsPerDose: Int = 1,
     val soundPath: String? = null,
-    val ringStyle: RingStyle? = null,
+    val ringStyle: RingStyle = RingStyle.NOTIFICATION,
     val active: Boolean = true,
 ) {
     init {
@@ -81,6 +81,10 @@ data class Dose(
     val autoSnoozeCount: Int = 0,
     val snoozeCount: Int = 0,
 ) {
+    /** When this dose is due: its snooze target if it has one, else its schedule. */
+    val dueAt: Instant
+        get() = snoozedUntil ?: scheduledAt
+
     init {
         require(autoSnoozeCount >= 0) { "autoSnoozeCount must be >= 0" }
         require(snoozeCount >= 0) { "snoozeCount must be >= 0" }
