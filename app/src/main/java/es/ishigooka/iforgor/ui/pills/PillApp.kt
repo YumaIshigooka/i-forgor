@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.ui.pills
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -11,9 +12,12 @@ import androidx.compose.ui.Modifier
 import es.ishigooka.iforgor.AppContainer
 import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.ui.permissions.Permissions
+import es.ishigooka.iforgor.ui.settings.SettingsScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
- * List/editor routing for the home screen; one state, no navigation library.
+ * Home routing: list, editor and settings, in one saveable route value.
  *
  * Back is absorbed while a write is running: the editor stays until the
  * app-scoped write reports an outcome, so the write is never orphaned.
@@ -27,48 +31,81 @@ fun PillApp(
     onRequestFullScreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var editorTarget by rememberSaveable { mutableLongStateOf(CLOSED) }
+    var route by rememberSaveable { mutableLongStateOf(ROUTE_LIST) }
     val writeState by container.pillWrites.state.collectAsState()
+    val settings by container.settings.settings.collectAsState()
     val busy = writeState is WriteState.Running
-    val editorOpen = editorTarget != CLOSED
-    val closeEditor = {
-        container.pillWrites.consume()
-        editorTarget = CLOSED
+    val settingsOpen = route == ROUTE_SETTINGS
+    val editorOpen = route != ROUTE_LIST && !settingsOpen
+
+    BackHandler(enabled = route != ROUTE_LIST) {
+        if (!busy) {
+            container.pillWrites.consume()
+            route = ROUTE_LIST
+        }
     }
 
-    BackHandler(enabled = editorOpen) {
-        if (!busy) closeEditor()
-    }
+    when {
+        settingsOpen -> {
+            SettingsScreen(
+                initial = settings,
+                onSave = { updated ->
+                    container.settings.update(updated)
+                    // Persisted already; the reconcile re-arms with the new
+                    // grace/timeout even if the screen closes immediately.
+                    container.appScope.launch {
+                        try {
+                            container.runtime.onScheduleChanged()
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (error: Throwable) {
+                            Log.w(TAG, "settings reconcile failed", error)
+                        }
+                    }
+                    route = ROUTE_LIST
+                },
+                onClose = { route = ROUTE_LIST },
+                modifier = modifier,
+            )
+        }
 
-    if (editorOpen) {
-        PillEditorScreen(
-            pillId = editorTarget.takeIf { it > 0L },
-            repository = container.repository,
-            pillWrites = container.pillWrites,
-            onClose = closeEditor,
-            modifier = modifier,
-        )
-    } else {
-        PillsScreen(
-            repository = container.repository,
-            pillWrites = container.pillWrites,
-            permissions = permissions,
-            onRequestNotifications = onRequestNotifications,
-            onRequestExactAlarms = onRequestExactAlarms,
-            onRequestFullScreen = onRequestFullScreen,
-            onAdd = {
-                container.pillWrites.consume()
-                editorTarget = NEW_PILL
-            },
-            onEdit = { pillId ->
-                container.pillWrites.consume()
-                editorTarget = pillId
-            },
-            modifier = modifier,
-        )
+        editorOpen -> {
+            PillEditorScreen(
+                pillId = route.takeIf { it > 0L },
+                repository = container.repository,
+                pillWrites = container.pillWrites,
+                onClose = {
+                    container.pillWrites.consume()
+                    route = ROUTE_LIST
+                },
+                modifier = modifier,
+            )
+        }
+
+        else -> {
+            PillsScreen(
+                repository = container.repository,
+                pillWrites = container.pillWrites,
+                permissions = permissions,
+                onRequestNotifications = onRequestNotifications,
+                onRequestExactAlarms = onRequestExactAlarms,
+                onRequestFullScreen = onRequestFullScreen,
+                onAdd = {
+                    container.pillWrites.consume()
+                    route = ROUTE_NEW_PILL
+                },
+                onEdit = { pillId ->
+                    container.pillWrites.consume()
+                    route = pillId
+                },
+                onSettings = { route = ROUTE_SETTINGS },
+                modifier = modifier,
+            )
+        }
     }
 }
 
-/** The editor is closed; any other value is a pill id, or [NEW_PILL]. */
-private const val CLOSED = 0L
-private const val NEW_PILL = -1L
+private const val TAG = "PillApp"
+private const val ROUTE_LIST = 0L
+private const val ROUTE_NEW_PILL = -1L
+private const val ROUTE_SETTINGS = -2L
