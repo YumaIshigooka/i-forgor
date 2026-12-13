@@ -7,6 +7,7 @@ import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import kotlinx.coroutines.runBlocking
@@ -34,6 +35,7 @@ class AlarmRuntimeTest {
     private lateinit var repository: PillsRepository
     private lateinit var notifications: NotificationCenter
     private lateinit var ringSession: RingSession
+    private lateinit var settingsStore: SettingsStore
     private lateinit var runtime: AlarmRuntime
     private val zone: ZoneId = ZoneId.of("Europe/Madrid")
     private val now: Instant = Instant.parse("2026-12-07T07:00:00Z") // 08:00 Madrid
@@ -46,11 +48,12 @@ class AlarmRuntimeTest {
         notifications = NotificationCenter(context)
         notifications.createChannels()
         ringSession = RingSession()
+        settingsStore = SettingsStore(context)
         runtime =
             AlarmRuntime(
                 context = context,
                 repository = repository,
-                settings = SettingsStore(context),
+                settings = settingsStore,
                 scheduler = AlarmScheduler(context),
                 notifications = notifications,
                 ringSession = ringSession,
@@ -105,6 +108,24 @@ class AlarmRuntimeTest {
             runtime.onBoot(allowService = false)
 
             assertNotNull(postedNotification(RingService.NOTIFICATION_ID))
+        }
+
+    @Test
+    fun `R5 updating settings persists them and reconciles`() =
+        runBlocking {
+            val updated =
+                AlarmSettings(
+                    graceMinutes = 5,
+                    ringTimeoutSeconds = 600,
+                    defaultSnoozeMinutes = 5,
+                    autoSnoozeBaseMinutes = 5,
+                    autoSnoozeMax = 2,
+                )
+
+            val outcome = runtime.updateSettings(updated)
+
+            assertEquals(SettingsOutcome.Saved, outcome)
+            assertEquals(updated, settingsStore.settings.value)
         }
 
     @Test

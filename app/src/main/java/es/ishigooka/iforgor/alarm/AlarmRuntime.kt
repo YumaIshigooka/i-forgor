@@ -8,6 +8,7 @@ import es.ishigooka.iforgor.data.RescheduleRequest
 import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Schedule
@@ -15,6 +16,7 @@ import es.ishigooka.iforgor.domain.SnoozeDecision
 import es.ishigooka.iforgor.domain.TimeoutDecision
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
@@ -38,7 +40,8 @@ class AlarmRuntime(
     private val ringSession: RingSession,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
-) : ScheduleReconciler {
+) : ScheduleReconciler,
+    SettingsUpdater {
     private val entryMutex = Mutex()
 
     /**
@@ -50,6 +53,33 @@ class AlarmRuntime(
         entryMutex.withLock {
             repository.refresh()
             evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+        }
+
+    /**
+     * Persists global settings and re-arms under the same entry mutex as every
+     * other runtime pass (settings are read live inside the policy).
+     *
+     * The preferences are written first; if the reconcile then fails the caller
+     * gets [SettingsOutcome.SavedNotArmed] and may retry safely.
+     */
+    override suspend fun updateSettings(settings: AlarmSettings): SettingsOutcome =
+        entryMutex.withLock {
+            try {
+                this.settings.update(settings)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                return@withLock SettingsOutcome.Failed(error)
+            }
+            try {
+                repository.refresh()
+                evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+                SettingsOutcome.Saved
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                SettingsOutcome.SavedNotArmed(error)
+            }
         }
 
     suspend fun onBoot(allowService: Boolean = true) =

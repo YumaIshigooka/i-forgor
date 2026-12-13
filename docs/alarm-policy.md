@@ -437,17 +437,17 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Schedule UI | #31 | pill list from the published snapshot; editor for name, strength, notes, units, active and multiple daily times; delete confirmation; inline permission card |
 | Schedule details | #32 | per-weekday custom times and optional course window in the editor; one `CourseWindow` predicate shared with `Schedule` |
 | Ring completion | #33 | snooze-until picker with the R4 crossing warning; per-pill ring style and sound in the editor (H4) |
+| Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save persists and re-arms through `AlarmRuntime.updateSettings` under the entry mutex |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 3 | `ui/settings` | Settings screen over `AlarmSettings`/`SettingsStore`: grace 0–240 min, ring timeout 10–30 min, default snooze 1–60 min, auto-snooze base 1–60 and max 0–10. Bounds come from the `AlarmSettings` constants, not copies; saving reconciles alarms once so a changed grace or timeout applies without waiting for the next pass. | — | P9, P25 boundaries; round-trip across a new store instance; no out-of-range value can be saved; the visible timeout matches `RING_TIMEOUT_SECONDS` |
 | 4 | `ui/today-history` | Today's pending doses with Taken/Skip/Snooze through the same `AlarmRuntime` entry points as the ring screen; missed doses with Taken late/Skip only; day-grouped history from `dosesBetween`; a multi-day gap shown honestly with no backfill (O3); empty state; no bulk actions (H5). | — | P13, P14; D1–D5 display; terminal rows are not actionable |
 | 5 | `data/retention` | Bounded snapshot: retention window plus targeted refresh so a cold start stops reading all history, as promised in `docs/persistence.md`; open and snoozed doses stay regardless of age. | 4 | P1–P31 unchanged; window boundary tests (exactly N days, older, `PENDING` inside/outside); migration steps if the change needs one |
 | 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | 4 | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
 | 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | 4 | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
-| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | 3–4 | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
+| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | 4 | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
 | 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
 | 10 | `release` | Distribution readiness: LICENSE, signing with the keystore outside the repo, versioning (already environment-driven), privacy statement and store text. | 9 | a signed release build from CI secrets; the README licence statement replaced |
 
