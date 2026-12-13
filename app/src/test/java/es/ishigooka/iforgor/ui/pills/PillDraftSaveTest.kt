@@ -59,10 +59,10 @@ class PillDraftSaveTest {
                         name = "Aspirin",
                         strength = "100 mg",
                         units = "2",
-                        reminders =
+                        rules =
                             listOf(
-                                ReminderDraft(time = LocalTime.of(20, 0)),
-                                ReminderDraft(time = LocalTime.of(8, 0)),
+                                AlarmRule(defaultTime = LocalTime.of(20, 0)),
+                                AlarmRule(defaultTime = LocalTime.of(8, 0)),
                             ),
                     )
 
@@ -90,7 +90,7 @@ class PillDraftSaveTest {
             val draft =
                 PillDraft
                     .from(repository.current().pills.single(), repository.current().rules)
-                    .copy(reminders = listOf(ReminderDraft(id = rule.id, time = LocalTime.of(9, 0))))
+                    .copy(rules = listOf(rule.copy(defaultTime = LocalTime.of(9, 0))))
 
             editor.savePill(draft.toEdit())
 
@@ -134,17 +134,7 @@ class PillDraftSaveTest {
             val draft =
                 PillDraft
                     .from(repository.current().pills.single(), repository.current().rules)
-                    .copy(
-                        reminders =
-                            listOf(
-                                ReminderDraft(
-                                    id = rule.id,
-                                    time = LocalTime.of(9, 0),
-                                    overrides = overrides,
-                                    startDate = start,
-                                ),
-                            ),
-                    )
+                    .copy(rules = listOf(rule.copy(defaultTime = LocalTime.of(9, 0))))
             editor.savePill(draft.toEdit())
 
             val saved = repository.current().rules.single()
@@ -248,10 +238,10 @@ class PillDraftSaveTest {
                         .blank()
                         .copy(
                             name = "Aspirin",
-                            reminders =
+                            rules =
                                 listOf(
-                                    ReminderDraft(time = LocalTime.of(8, 0)),
-                                    ReminderDraft(time = LocalTime.of(20, 0)),
+                                    AlarmRule(defaultTime = LocalTime.of(8, 0)),
+                                    AlarmRule(defaultTime = LocalTime.of(20, 0)),
                                 ),
                         ).toEdit(),
                 ),
@@ -264,11 +254,102 @@ class PillDraftSaveTest {
             val draft =
                 PillDraft
                     .from(repository.current().pills.single(), repository.current().rules)
-                    .copy(reminders = listOf(ReminderDraft(id = kept.id, time = LocalTime.of(8, 0))))
+                    .copy(rules = listOf(kept))
             editor.savePill(draft.toEdit(removedRuleIds = setOf(removed.id)))
 
             assertEquals(listOf(kept.id), repository.current().rules.map { it.id })
             assertTrue(repository.current().doses.isEmpty())
+        }
+
+    @Test
+    fun `P1 a weekday override and course window survive a save`() =
+        runBlocking {
+            val overrides = mapOf(DayOfWeek.SATURDAY to LocalTime.of(10, 0))
+            val start = LocalDate.of(2026, 1, 1)
+            val end = LocalDate.of(2026, 2, 1)
+
+            editor.savePill(
+                PillDraft
+                    .blank()
+                    .copy(
+                        name = "Aspirin",
+                        rules =
+                            listOf(
+                                AlarmRule(
+                                    defaultTime = LocalTime.of(8, 0),
+                                    overrides = overrides,
+                                    startDate = start,
+                                    endDate = end,
+                                ),
+                            ),
+                    ).toEdit(),
+            )
+
+            val saved = repository.current().rules.single()
+            assertEquals(overrides, saved.overrides)
+            assertEquals(start, saved.startDate)
+            assertEquals(end, saved.endDate)
+        }
+
+    @Test
+    fun `P7 changing only a weekday override drops the pending dose`() =
+        runBlocking {
+            savedId(editor.savePill(PillDraft.blank().copy(name = "Aspirin").toEdit()))
+            val rule = repository.current().rules.single()
+            repository.ensureDose(rule, Instant.parse("2026-12-10T07:00:00Z"), zone)
+            assertEquals(1, repository.current().doses.size)
+
+            val draft =
+                PillDraft
+                    .from(repository.current().pills.single(), repository.current().rules)
+                    .copy(
+                        rules =
+                            listOf(
+                                rule.copy(overrides = mapOf(DayOfWeek.SUNDAY to LocalTime.of(9, 0))),
+                            ),
+                    )
+            editor.savePill(draft.toEdit())
+
+            assertTrue(repository.current().doses.isEmpty())
+            assertEquals(
+                mapOf(DayOfWeek.SUNDAY to LocalTime.of(9, 0)),
+                repository
+                    .current()
+                    .rules
+                    .single()
+                    .overrides,
+            )
+        }
+
+    @Test
+    fun `removing a weekday override clears it in storage`() =
+        runBlocking {
+            val overrides = mapOf(DayOfWeek.SATURDAY to LocalTime.of(10, 0))
+            editor.savePill(
+                PillDraft
+                    .blank()
+                    .copy(
+                        name = "Aspirin",
+                        rules = listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), overrides = overrides)),
+                    ).toEdit(),
+            )
+            val rule = repository.current().rules.single()
+            assertEquals(overrides, rule.overrides)
+
+            val draft =
+                PillDraft
+                    .from(repository.current().pills.single(), repository.current().rules)
+                    .copy(rules = listOf(rule.copy(overrides = emptyMap())))
+            editor.savePill(draft.toEdit())
+
+            assertTrue(
+                repository
+                    .current()
+                    .rules
+                    .single()
+                    .overrides
+                    .isEmpty(),
+            )
         }
 
     @Test

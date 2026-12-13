@@ -432,12 +432,12 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Android runtime | #16, #17, #19, #21, #25 | AlarmManager/boot/ring/notification wiring, per-dose notification identity, one ring owner, startup/fallback/sound hardening |
 | Ring surface | #18, #22/#26 | full-screen ring screen; write-then-reconcile schedule seam (R8, F3) |
 | Schedule UI | #31 | pill list from the published snapshot; editor for name, strength, notes, units, active and multiple daily times; delete confirmation; inline permission card |
+| Schedule details | #32 | per-weekday custom times and optional course window in the editor; one `CourseWindow` predicate shared with `Schedule` |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 1b | `ui/schedule-details` | Expose weekday overrides and the optional start/end date in the editor, keeping the rule id and the draft's minute precision. | — | P26 and R8 through the editor; an edited rule keeps the P7/P12 behaviour; start/end bounds stay inclusive per `Schedule.occurrenceOn` |
 | 2 | `ui/ring-completion` | Snooze-until on the ring screen: `AlarmRuntime.onSnoozeUntil(doseIds, until)` over `repository.snooze(auto = false)`, rejecting a target before `now` or before the dose's effective due time (R4) and warning when it crosses a later dose (R2); expose per-pill ring style and sound (`Pill.ringStyle`, `Pill.soundPath`) in the editor and prove the ring honours them. | — | B1–B3, B7; H4 on device; a failing test for the "before due time" rejection |
 | 3 | `ui/settings` | Settings screen over `AlarmSettings`/`SettingsStore`: grace 0–240 min, ring timeout 10–30 min, default snooze 1–60 min, auto-snooze base 1–60 and max 0–10. Bounds come from the `AlarmSettings` constants, not copies; saving reconciles alarms once so a changed grace or timeout applies without waiting for the next pass. | 2 | P9, P25 boundaries; round-trip across a new store instance; no out-of-range value can be saved; the visible timeout matches `RING_TIMEOUT_SECONDS` |
 | 4 | `ui/today-history` | Today's pending doses with Taken/Skip/Snooze through the same `AlarmRuntime` entry points as the ring screen; missed doses with Taken late/Skip only; day-grouped history from `dosesBetween`; a multi-day gap shown honestly with no backfill (O3); empty state; no bulk actions (H5). | 2 | P13, P14; D1–D5 display; terminal rows are not actionable |

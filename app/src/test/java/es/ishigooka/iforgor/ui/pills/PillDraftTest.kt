@@ -17,8 +17,8 @@ class PillDraftTest {
         val draft = PillDraft.blank()
 
         assertEquals(setOf(PillDraftError.NAME), draft.errors())
-        assertEquals(1, draft.reminders.size)
-        assertEquals(LocalTime.of(8, 0), draft.reminders.single().time)
+        assertEquals(1, draft.rules.size)
+        assertEquals(LocalTime.of(8, 0), draft.rules.single().defaultTime)
     }
 
     @Test
@@ -33,9 +33,28 @@ class PillDraftTest {
 
     @Test
     fun `a pill needs at least one reminder`() {
-        val draft = PillDraft.blank().copy(name = "Aspirin", reminders = emptyList())
+        val draft = PillDraft.blank().copy(name = "Aspirin", rules = emptyList())
 
         assertEquals(setOf(PillDraftError.NO_REMINDERS), draft.errors())
+    }
+
+    @Test
+    fun `a course that ends before its start is rejected`() {
+        val march = LocalDate.of(2026, 3, 1)
+        val february = LocalDate.of(2026, 2, 1)
+        val draft = PillDraft.blank().copy(name = "Aspirin")
+
+        val inverted =
+            draft.copy(
+                rules = listOf(AlarmRule(startDate = march, endDate = february)),
+            )
+        val valid =
+            draft.copy(
+                rules = listOf(AlarmRule(startDate = february, endDate = march)),
+            )
+
+        assertEquals(setOf(PillDraftError.DATE_WINDOW), inverted.errors())
+        assertEquals(emptySet<PillDraftError>(), valid.errors())
     }
 
     @Test
@@ -64,7 +83,7 @@ class PillDraftTest {
         val draft =
             PillDraft
                 .blank()
-                .copy(name = "Aspirin", reminders = listOf(ReminderDraft(id = 3L)))
+                .copy(name = "Aspirin", rules = listOf(AlarmRule(id = 3L)))
 
         val edit = draft.toEdit(removedRuleIds = setOf(9L))
 
@@ -73,18 +92,18 @@ class PillDraftTest {
     }
 
     @Test
-    fun `reminders are kept in time order`() {
-        val late = ReminderDraft(time = LocalTime.of(23, 30))
+    fun `rules are kept in time order`() {
+        val late = AlarmRule(defaultTime = LocalTime.of(23, 30))
         val draft =
             PillDraft
                 .blank()
-                .copy(name = "Aspirin", reminders = listOf(late, ReminderDraft(time = LocalTime.of(8, 0))))
+                .copy(name = "Aspirin", rules = listOf(late, AlarmRule(defaultTime = LocalTime.of(8, 0))))
 
-        val sorted = draft.withReminders(draft.reminders + ReminderDraft(time = LocalTime.of(0, 30)))
+        val sorted = draft.withRules(draft.rules + AlarmRule(defaultTime = LocalTime.of(0, 30)))
 
         assertEquals(
             listOf(LocalTime.of(0, 30), LocalTime.of(8, 0), LocalTime.of(23, 30)),
-            sorted.reminders.map { it.time },
+            sorted.rules.map { it.defaultTime },
         )
     }
 
@@ -93,7 +112,7 @@ class PillDraftTest {
         val rules =
             PillDraft
                 .blank()
-                .copy(name = "Aspirin", reminders = listOf(ReminderDraft(time = LocalTime.of(7, 30))))
+                .copy(name = "Aspirin", rules = listOf(AlarmRule(defaultTime = LocalTime.of(7, 30))))
                 .toRules(pillId = 7L)
 
         assertEquals(7L, rules.single().pillId)
@@ -117,11 +136,11 @@ class PillDraftTest {
 
         val draft = PillDraft.from(pill, listOf(rule))
 
-        assertEquals(3L, draft.reminders.single().id)
-        assertEquals(false, draft.reminders.single().enabled)
-        assertEquals(rule.overrides, draft.reminders.single().overrides)
-        assertEquals(rule.startDate, draft.reminders.single().startDate)
-        assertEquals(rule.endDate, draft.reminders.single().endDate)
+        assertEquals(3L, draft.rules.single().id)
+        assertEquals(false, draft.rules.single().enabled)
+        assertEquals(rule.overrides, draft.rules.single().overrides)
+        assertEquals(rule.startDate, draft.rules.single().startDate)
+        assertEquals(rule.endDate, draft.rules.single().endDate)
         assertEquals("100 mg", draft.strength)
         assertEquals(3, draft.units.toInt())
     }
@@ -144,27 +163,7 @@ class PillDraftTest {
     }
 
     @Test
-    fun `the reminder encoding round-trips ids overrides and dates`() {
-        val reminders =
-            listOf(
-                ReminderDraft(
-                    id = 4L,
-                    time = LocalTime.of(6, 5),
-                    enabled = false,
-                    overrides = mapOf(DayOfWeek.MONDAY to LocalTime.of(7, 0), DayOfWeek.FRIDAY to LocalTime.of(8, 45)),
-                    startDate = LocalDate.of(2026, 1, 2),
-                    endDate = LocalDate.of(2026, 12, 31),
-                ),
-                ReminderDraft(time = LocalTime.of(20, 0)),
-            )
-
-        assertEquals(reminders, decodeReminders(encodeReminders(reminders)))
-        assertEquals(emptyList<ReminderDraft>(), decodeReminders(""))
-    }
-
-    @Test
     fun `an invalid draft fails fast instead of writing a half pill`() {
         assertThrows(IllegalStateException::class.java) { PillDraft.blank().toEdit() }
-        assertThrows(IllegalStateException::class.java) { PillDraft.blank().toRules(pillId = 1L) }
     }
 }

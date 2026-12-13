@@ -312,7 +312,7 @@ private fun nextLabel(
 ): String {
     val nextDateTime = at.atZone(zone)
     val today = now.atZone(zone).toLocalDate()
-    val time = formatTime(nextDateTime.toLocalTime())
+    val time = rememberTimeFormat().format(nextDateTime.toLocalTime())
     return when (nextDateTime.toLocalDate()) {
         today -> stringResource(R.string.pill_next_today, time)
         today.plusDays(1) -> stringResource(R.string.pill_next_tomorrow, time)

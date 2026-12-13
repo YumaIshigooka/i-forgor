@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +41,8 @@ import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.WriteKind
 import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
+import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.courseWindow
 import kotlinx.coroutines.CancellationException
 import java.time.LocalTime
 
@@ -129,17 +132,20 @@ private fun EditorForm(
     var draft by rememberSaveable(saveKey, stateSaver = PillDraftSaver) { mutableStateOf(initial) }
     var attempted by rememberSaveable { mutableStateOf(false) }
     var timePickerIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var daysIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var datesIndex by rememberSaveable { mutableIntStateOf(-1) }
     val writeState by pillWrites.state.collectAsState()
     val busy = writeState is WriteState.Running
     val errors = if (attempted) draft.errors() else emptySet()
     val isNew = draft.id == 0L
     val initialRuleIds =
         remember(saveKey) {
-            initial.reminders
+            initial.rules
                 .map { it.id }
                 .filter { it != 0L }
                 .toSet()
         }
+    val timeFormat = rememberTimeFormat()
 
     LaunchedEffect(writeState) {
         when (val state = writeState) {
@@ -255,38 +261,21 @@ private fun EditorForm(
             text = stringResource(R.string.reminders_title),
             style = MaterialTheme.typography.titleMedium,
         )
-        draft.reminders.forEachIndexed { index, reminder ->
-            val time = formatTime(reminder.time)
-            val reminderLabel = stringResource(R.string.reminder_enabled_label, time)
-            val removeLabel = stringResource(R.string.reminder_remove_label, time)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { timePickerIndex = index },
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                ) {
-                    Text(stringResource(R.string.reminder_time_value, time))
-                }
-                Switch(
-                    checked = reminder.enabled,
-                    onCheckedChange = { checked ->
-                        draft = draft.withReminders(draft.reminders.replaceAt(index) { it.copy(enabled = checked) })
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = reminderLabel },
-                )
-                TextButton(
-                    onClick = { draft = draft.withReminders(draft.reminders.filterIndexed { i, _ -> i != index }) },
-                    enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = removeLabel },
-                ) {
-                    Text(stringResource(R.string.action_remove))
-                }
-            }
+        draft.rules.forEachIndexed { index, rule ->
+            ReminderCard(
+                rule = rule,
+                timeFormat = timeFormat,
+                enabled = !busy,
+                onTimeClick = { timePickerIndex = index },
+                onEnabledChange = { checked ->
+                    draft = draft.withRules(draft.rules.replaceAt(index) { it.copy(enabled = checked) })
+                },
+                onRemove = {
+                    draft = draft.withRules(draft.rules.filterIndexed { i, _ -> i != index })
+                },
+                onDaysClick = { daysIndex = index },
+                onDatesClick = { datesIndex = index },
+            )
         }
         if (PillDraftError.NO_REMINDERS in errors) {
             Text(
@@ -298,11 +287,11 @@ private fun EditorForm(
         OutlinedButton(
             onClick = {
                 val nextTime =
-                    draft.reminders
+                    draft.rules
                         .lastOrNull()
-                        ?.time
+                        ?.defaultTime
                         ?.plusHours(1) ?: LocalTime.of(8, 0)
-                draft = draft.withReminders(draft.reminders + ReminderDraft(time = nextTime))
+                draft = draft.withRules(draft.rules + AlarmRule(defaultTime = nextTime))
             },
             enabled = !busy,
         ) {
@@ -320,7 +309,7 @@ private fun EditorForm(
             onClick = {
                 attempted = true
                 if (draft.errors().isNotEmpty()) return@Button
-                val removed = initialRuleIds - draft.reminders.map { it.id }.toSet()
+                val removed = initialRuleIds - draft.rules.map { it.id }.toSet()
                 pillWrites.save(draft.toEdit(removedRuleIds = removed))
             },
             modifier = Modifier.fillMaxWidth(),
@@ -330,16 +319,155 @@ private fun EditorForm(
         }
     }
 
-    val editedReminder = draft.reminders.getOrNull(timePickerIndex)
-    if (editedReminder != null) {
+    val editedRule = draft.rules.getOrNull(timePickerIndex)
+    if (editedRule != null) {
         TimePickerDialog(
-            initial = editedReminder.time,
+            initial = editedRule.defaultTime,
             onConfirm = { time ->
-                draft = draft.withReminders(draft.reminders.replaceAt(timePickerIndex) { it.copy(time = time) })
+                draft =
+                    draft.withRules(
+                        draft.rules.replaceAt(timePickerIndex) {
+                            it.copy(defaultTime = time, overrides = normalizedOverrides(time, it.overrides))
+                        },
+                    )
             },
             onDismiss = { timePickerIndex = -1 },
         )
     }
+
+    val daysRule = draft.rules.getOrNull(daysIndex)
+    if (daysRule != null) {
+        WeekdayTimesDialog(
+            rule = daysRule,
+            enabled = !busy,
+            onOverridesChange = { overrides ->
+                draft = draft.withRules(draft.rules.replaceAt(daysIndex) { it.copy(overrides = overrides) })
+            },
+            onDismiss = { daysIndex = -1 },
+        )
+    }
+
+    val datesRule = draft.rules.getOrNull(datesIndex)
+    if (datesRule != null) {
+        CourseDatesDialog(
+            rule = datesRule,
+            enabled = !busy,
+            onWindowChange = { window ->
+                draft =
+                    draft.withRules(
+                        draft.rules.replaceAt(datesIndex) {
+                            it.copy(startDate = window.start, endDate = window.end)
+                        },
+                    )
+            },
+            onDismiss = { datesIndex = -1 },
+        )
+    }
+}
+
+@Composable
+private fun ReminderCard(
+    rule: AlarmRule,
+    timeFormat: TimeFormat,
+    enabled: Boolean,
+    onTimeClick: () -> Unit,
+    onEnabledChange: (Boolean) -> Unit,
+    onRemove: () -> Unit,
+    onDaysClick: () -> Unit,
+    onDatesClick: () -> Unit,
+) {
+    val time = timeFormat.format(rule.defaultTime)
+    val reminderLabel = stringResource(R.string.reminder_enabled_label, time)
+    val removeLabel = stringResource(R.string.reminder_remove_label, time)
+    val daysLabel = stringResource(R.string.reminder_weekday_label, time)
+    val datesLabel = stringResource(R.string.reminder_dates_label, time)
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onTimeClick,
+                    modifier = Modifier.weight(1f),
+                    enabled = enabled,
+                ) {
+                    Text(stringResource(R.string.reminder_time_value, time))
+                }
+                Switch(
+                    checked = rule.enabled,
+                    onCheckedChange = onEnabledChange,
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = reminderLabel },
+                )
+                TextButton(
+                    onClick = onRemove,
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = removeLabel },
+                ) {
+                    Text(stringResource(R.string.action_remove))
+                }
+            }
+            Text(
+                text = summaryText(rule, timeFormat),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!rule.courseWindow.isValid) {
+                Text(
+                    text = stringResource(R.string.error_date_window),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row {
+                TextButton(
+                    onClick = onDaysClick,
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = daysLabel },
+                ) {
+                    Text(stringResource(R.string.weekday_times_title))
+                }
+                TextButton(
+                    onClick = onDatesClick,
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = datesLabel },
+                ) {
+                    Text(stringResource(R.string.course_dates_title))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun summaryText(
+    rule: AlarmRule,
+    timeFormat: TimeFormat,
+): String {
+    val summary = reminderSummary(rule)
+    val base = stringResource(R.string.reminder_every_day_at, timeFormat.format(summary.defaultTime))
+    val overrides =
+        summary.overrides
+            .joinToString(", ") { (day, time) -> "${formatDay(day)} ${timeFormat.format(time)}" }
+    val days = if (overrides.isEmpty()) base else "$base · $overrides"
+    val window = summary.window
+    val start = window.start
+    val end = window.end
+    val windowText =
+        when {
+            start != null && end != null ->
+                stringResource(R.string.reminder_window_between, formatDate(start), formatDate(end))
+
+            start != null -> stringResource(R.string.reminder_window_from, formatDate(start))
+            end != null -> stringResource(R.string.reminder_window_until, formatDate(end))
+            else -> null
+        }
+    return if (windowText == null) days else "$days · $windowText"
 }
 
 @Composable
