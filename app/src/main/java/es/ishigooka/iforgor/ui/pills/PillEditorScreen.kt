@@ -43,6 +43,10 @@ import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.courseWindow
+import es.ishigooka.iforgor.ui.common.TimeFormat
+import es.ishigooka.iforgor.ui.common.formatDate
+import es.ishigooka.iforgor.ui.common.formatDay
+import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import kotlinx.coroutines.CancellationException
 import java.time.LocalTime
 
@@ -256,6 +260,14 @@ private fun EditorForm(
                 enabled = !busy,
             )
         }
+
+        RingPresentationSection(
+            ringStyle = draft.ringStyle,
+            soundPath = draft.soundPath,
+            enabled = !busy,
+            onRingStyleChange = { draft = draft.copy(ringStyle = it) },
+            onSoundPathChange = { draft = draft.copy(soundPath = it) },
+        )
 
         Text(
             text = stringResource(R.string.reminders_title),

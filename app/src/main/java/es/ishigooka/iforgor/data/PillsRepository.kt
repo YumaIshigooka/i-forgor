@@ -157,8 +157,9 @@ class PillsRepository(
      * Applies only what the user changed, merging the rest inside the write
      * transaction.
      *
-     * The stored pill supplies every field the edit does not mention (colour,
-     * stock, sound, ring style). Stored rules that are neither edited nor in
+     * The stored pill supplies the fields the edit does not name (colour and
+     * stock); presentation comes from [PillEdit.preferences] explicitly. Stored
+     * rules that are neither edited nor in
      * [PillEdit.removedRuleIds] stay untouched — including rows the snapshot
      * skipped as corrupt — so an edit can never delete evidence the P28
      * fail-safe is protecting. Only an explicit removal deletes a rule and its
@@ -182,8 +183,8 @@ class PillsRepository(
                             colorArgb = stored?.colorArgb ?: Pill.DEFAULT_COLOR,
                             stockCount = stored?.stockCount,
                             unitsPerDose = edit.unitsPerDose,
-                            soundPath = stored?.soundPath,
-                            ringStyle = stored?.ringStyle,
+                            soundPath = edit.preferences.soundPath,
+                            ringStyle = edit.preferences.ringStyle,
                             active = edit.active,
                         )
                     val id = upsertPill(db, pill)
@@ -710,7 +711,7 @@ class PillsRepository(
                 put("stock_count", pill.stockCount)
                 put("units_per_dose", pill.unitsPerDose)
                 put("sound_path", pill.soundPath)
-                put("ring_style", pill.ringStyle?.name)
+                put("ring_style", pill.ringStyle.name)
                 put("active", if (pill.active) 1 else 0)
                 if (pill.id == 0L) put("created_at", System.currentTimeMillis())
             }
@@ -885,7 +886,7 @@ class PillsRepository(
                 getStringOrNull("ring_style")?.let { raw ->
                     RingStyle.entries.firstOrNull { it.name == raw }
                         ?: error("Unknown ring style: $raw")
-                },
+                } ?: RingStyle.NOTIFICATION,
             active = getInt(getColumnIndexOrThrow("active")) != 0,
         )
 

@@ -152,7 +152,7 @@ object AlarmPolicy {
             active += updated
         }
 
-        val due = active.filter { it.scheduledAt <= now || dueAt(it) <= now }
+        val due = active.filter { it.scheduledAt <= now || it.dueAt <= now }
         val newest = due.maxOfOrNull { it.scheduledAt }
         val missed = mutableListOf<Dose>()
 
@@ -211,8 +211,6 @@ object AlarmPolicy {
     }
 
     /** For a snoozed dose the user's chosen time wins over `scheduledAt`. */
-    private fun dueAt(dose: Dose): Instant = dose.snoozedUntil ?: dose.scheduledAt
-
     private fun isRingable(
         dose: Dose,
         now: Instant,
@@ -257,7 +255,7 @@ object AlarmPolicy {
     ): TimeoutDecision {
         if (dose.status != DoseStatus.PENDING) return TimeoutDecision.Ignored
         if (dose.snoozedUntil?.isAfter(now) == true) return TimeoutDecision.Ignored
-        if (now.isBefore(dueAt(dose))) return TimeoutDecision.Ignored
+        if (now.isBefore(dose.dueAt)) return TimeoutDecision.Ignored
         if (dose.autoSnoozeCount >= settings.autoSnoozeMax) {
             return TimeoutDecision.Miss(dose)
         }
@@ -286,10 +284,28 @@ object AlarmPolicy {
         now: Instant,
     ): SnoozeDecision {
         if (dose.status != DoseStatus.PENDING) return SnoozeDecision.Rejected
-        if (now.isBefore(dueAt(dose))) return SnoozeDecision.Rejected
+        if (now.isBefore(dose.dueAt)) return SnoozeDecision.Rejected
         if (!until.isAfter(now)) return SnoozeDecision.Rejected
         return SnoozeDecision.Accepted(until)
     }
+
+    /**
+     * The first pending dose, across every pill, that becomes due after [now]
+     * and at or before [target] (R2).
+     *
+     * The bound is inclusive: at exactly [target] the newer dose still
+     * supersedes, so a snooze that lands on another dose's due time must warn.
+     * A snoozed dose is compared by its [Dose.dueAt], not its original schedule.
+     */
+    fun supersedingDose(
+        doses: List<Dose>,
+        now: Instant,
+        target: Instant,
+    ): Dose? =
+        doses
+            .filter { it.status == DoseStatus.PENDING }
+            .filter { it.dueAt.isAfter(now) && !it.dueAt.isAfter(target) }
+            .minByOrNull { it.dueAt }
 
     /**
      * Validates a notification/ring-screen action (D3–D5).

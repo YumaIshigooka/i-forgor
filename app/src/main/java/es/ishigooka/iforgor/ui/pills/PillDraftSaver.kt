@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.ui.pills
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.RingStyle
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -24,6 +25,8 @@ val PillDraftSaver: Saver<PillDraft, Any> =
                 draft.units,
                 draft.active,
                 encodeRules(draft.rules),
+                draft.ringStyle.name,
+                draft.soundPath.orEmpty(),
             )
         },
         restore = { saved ->
@@ -36,6 +39,11 @@ val PillDraftSaver: Saver<PillDraft, Any> =
                 units = saved[4] as String,
                 active = saved[5] as Boolean,
                 rules = decodeRules(saved[6] as String).map { it.copy(pillId = id) },
+                ringStyle =
+                    (saved.getOrNull(7) as? String)?.let { name ->
+                        RingStyle.entries.firstOrNull { it.name == name }
+                    } ?: RingStyle.NOTIFICATION,
+                soundPath = (saved.getOrNull(8) as? String)?.ifEmpty { null },
             )
         },
     )

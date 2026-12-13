@@ -2,6 +2,7 @@ package es.ishigooka.iforgor.ui.pills
 
 import androidx.compose.runtime.saveable.SaverScope
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.RingStyle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.DayOfWeek
@@ -23,6 +24,8 @@ class PillDraftSaverTest {
                 notes = "after food",
                 units = "2",
                 active = false,
+                ringStyle = RingStyle.FULL_SCREEN,
+                soundPath = "content://sounds/a.mp3",
                 rules =
                     listOf(
                         AlarmRule(

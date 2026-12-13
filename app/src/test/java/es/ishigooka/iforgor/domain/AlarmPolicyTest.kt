@@ -181,6 +181,46 @@ class AlarmPolicyTest {
         assertTrue(p.rearm.snoozes.isEmpty())
     }
 
+    @Test
+    fun `R2 the superseding dose uses its snooze target and includes the target instant`() {
+        val snoozed =
+            dose(
+                id = 2,
+                scheduledAt = at("2026-12-07T07:00:00Z"),
+                snoozedUntil = at("2026-12-07T09:00:00Z"),
+            )
+        val boundary = dose(id = 3, scheduledAt = at("2026-12-07T10:00:00Z"))
+        val now = at("2026-12-07T08:00:00Z")
+
+        assertEquals(
+            snoozed,
+            AlarmPolicy.supersedingDose(listOf(snoozed, boundary), now, at("2026-12-07T09:00:00Z")),
+        )
+        assertEquals(
+            boundary,
+            AlarmPolicy.supersedingDose(listOf(boundary), now, at("2026-12-07T10:00:00Z")),
+        )
+        assertNull(AlarmPolicy.supersedingDose(listOf(boundary), now, at("2026-12-07T09:59:00Z")))
+    }
+
+    @Test
+    fun `R2 a superseding dose is global and must still be pending`() {
+        val now = at("2026-12-07T08:00:00Z")
+        val otherPill =
+            dose(
+                id = 4,
+                rule = rule(id = 4, pillId = 99, time = "09:30"),
+                scheduledAt = at("2026-12-07T09:00:00Z"),
+            )
+        val terminal = dose(id = 5, status = DoseStatus.TAKEN)
+
+        assertEquals(
+            otherPill,
+            AlarmPolicy.supersedingDose(listOf(otherPill, terminal), now, at("2026-12-07T12:00:00Z")),
+        )
+        assertNull(AlarmPolicy.supersedingDose(listOf(terminal), now, at("2026-12-07T12:00:00Z")))
+    }
+
     // ---------------------------------------------------------------- B
 
     @Test

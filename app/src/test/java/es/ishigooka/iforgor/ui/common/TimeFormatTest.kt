@@ -1,4 +1,4 @@
-package es.ishigooka.iforgor.ui.pills
+package es.ishigooka.iforgor.ui.common
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

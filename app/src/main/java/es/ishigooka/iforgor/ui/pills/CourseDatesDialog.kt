@@ -4,14 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,9 +23,9 @@ import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.CourseWindow
 import es.ishigooka.iforgor.domain.courseWindow
-import java.time.Instant
+import es.ishigooka.iforgor.ui.common.LocalDatePickerDialog
+import es.ishigooka.iforgor.ui.common.formatDate
 import java.time.LocalDate
-import java.time.ZoneOffset
 
 /**
  * The optional inclusive course window for one reminder.
@@ -133,47 +129,5 @@ private fun DateRow(
         ) {
             Text(stringResource(R.string.action_clear))
         }
-    }
-}
-
-/** Material date picker with a `LocalDate` in/out and UTC-midnight conversion. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun LocalDatePickerDialog(
-    initial: LocalDate?,
-    onConfirm: (LocalDate) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val state =
-        rememberDatePickerState(
-            initialSelectedDateMillis =
-                initial
-                    ?.atStartOfDay(ZoneOffset.UTC)
-                    ?.toInstant()
-                    ?.toEpochMilli(),
-        )
-    val selected = state.selectedDateMillis
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    selected?.let { millis ->
-                        onConfirm(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
-                    }
-                    onDismiss()
-                },
-                enabled = selected != null,
-            ) {
-                Text(stringResource(R.string.action_set))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    ) {
-        DatePicker(state = state)
     }
 }

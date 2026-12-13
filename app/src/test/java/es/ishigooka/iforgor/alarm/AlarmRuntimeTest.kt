@@ -12,6 +12,7 @@ import es.ishigooka.iforgor.domain.Pill
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -104,6 +105,66 @@ class AlarmRuntimeTest {
             runtime.onBoot(allowService = false)
 
             assertNotNull(postedNotification(RingService.NOTIFICATION_ID))
+        }
+
+    @Test
+    fun `B2 onSnoozeUntil sleeps until the chosen target`() =
+        runBlocking {
+            val (_, doseId) = saveDose()
+            val until = now.plusSeconds(15 * 60)
+
+            val outcome = runtime.onSnoozeUntil(longArrayOf(doseId), until)
+
+            assertTrue(outcome.applied)
+            val dose = repository.current().doses.single { it.id == doseId }
+            assertEquals(DoseStatus.PENDING, dose.status)
+            assertEquals(until, dose.snoozedUntil)
+            assertEquals(1, dose.snoozeCount)
+            assertEquals(0, dose.autoSnoozeCount)
+        }
+
+    @Test
+    fun `B3 onSnoozeUntil ignores a target that is not in the future`() =
+        runBlocking {
+            val (_, doseId) = saveDose()
+
+            val outcome = runtime.onSnoozeUntil(longArrayOf(doseId), now)
+
+            assertFalse(outcome.applied)
+            val dose = repository.current().doses.single { it.id == doseId }
+            assertEquals(DoseStatus.PENDING, dose.status)
+            assertEquals(null, dose.snoozedUntil)
+        }
+
+    @Test
+    fun `B3 onSnoozeUntil ignores a target before the dose is due`() =
+        runBlocking {
+            val (_, rule, _) = saveNamedDose("Aspirin")
+            val futureDose =
+                requireNotNull(
+                    repository.ensureDose(rule, now.plusSeconds(26 * 60 * 60), zone),
+                )
+
+            runtime.onSnoozeUntil(longArrayOf(futureDose.id), now.plusSeconds(27 * 60 * 60))
+
+            val dose = repository.current().doses.single { it.id == futureDose.id }
+            assertEquals(DoseStatus.PENDING, dose.status)
+            assertEquals(null, dose.snoozedUntil)
+        }
+
+    @Test
+    fun `B3 a rejected snooze leaves the live ring and its notification up`() =
+        runBlocking {
+            val (pill, doseId) = saveDose()
+            val dose = requireNotNull(repository.current().doses.firstOrNull { it.id == doseId })
+            notifications.showRingFallback(listOf(dose), mapOf(pill.id to pill), snoozeMinutes = 10)
+            ringSession.begin(listOf(doseId), now.plusSeconds(900))
+
+            val outcome = runtime.onSnoozeUntil(longArrayOf(doseId), now.minusSeconds(60))
+
+            assertFalse(outcome.applied)
+            assertNotNull(postedNotification(RingService.NOTIFICATION_ID))
+            assertNotNull(ringSession.active())
         }
 
     @Test
