@@ -17,6 +17,10 @@
     <string name="ring_title">Take your medicine</string>
     <string name="ring_empty">This reminder is no longer active.</string>
     <string name="ring_locked_message">Unlock to see which medicine is due.</string>
+    <string name="snooze_until_action">Snooze until…</string>
+    <string name="snooze_until_title">Snooze until</string>
+    <string name="snooze_crosses">A later dose at %1$s will replace this reminder.</string>
+    <string name="snooze_target_past">Choose a time in the future.</string>
 
     <string name="permission_title">Alarm permissions</string>
     <string name="permission_notifications_title">Notifications are off; ring and missed actions will not be visible.</string>
@@ -59,6 +63,15 @@
     <string name="field_units">Units per dose</string>
     <string name="field_active">Active</string>
     <string name="field_active_hint">Inactive pills do not ring.</string>
+    <string name="ring_style_title">Ring style</string>
+    <string name="ring_style_default">System default</string>
+    <string name="ring_style_full_screen">Full screen</string>
+    <string name="ring_style_notification">Notification</string>
+    <string name="ring_sound_title">Sound</string>
+    <string name="ring_sound_default">System alarm sound</string>
+    <string name="ring_sound_custom">Custom sound</string>
+    <string name="ring_sound_choose">Choose sound</string>
+    <string name="ring_sound_clear">Clear sound</string>
     <string name="reminders_title">Reminder times</string>
     <string name="reminder_add">Add another time</string>
     <string name="reminder_time">Reminder time</string>
@@ -100,5 +113,6 @@
     <string name="action_set">Set</string>
     <string name="action_back">Back</string>
     <string name="action_retry">Retry</string>
+    <string name="action_snooze">Snooze</string>
     <string name="action_dismiss">Dismiss</string>
 </resources>

@@ -11,6 +11,7 @@ import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Schedule
+import es.ishigooka.iforgor.domain.SnoozeDecision
 import es.ishigooka.iforgor.domain.TimeoutDecision
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
@@ -126,21 +127,38 @@ class AlarmRuntime(
         entryMutex.withLock {
             val now = Instant.now(clock)
             val until = now.plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
-            repository.refresh()
-            val doses = repository.current().doses.associateBy { it.id }
-            doseIds.forEach { id ->
-                val dose = doses[id] ?: return@forEach
-                if (AlarmPolicy.onManualSnooze(
-                        dose,
-                        until,
-                        Instant.now(clock),
-                    ) is es.ishigooka.iforgor.domain.SnoozeDecision.Accepted
-                ) {
-                    repository.snooze(id, until, auto = false, now = now)
-                }
-            }
-            finishInteraction(doseIds, fromRing = true)
+            snoozeUntilLocked(doseIds, until, now)
         }
+
+    /**
+     * Snoozes until an explicit target (R4, B2).
+     *
+     * [AlarmPolicy.onManualSnooze] ignores a target that is not after [now] or a
+     * dose that is not due yet (B3), so a bad target leaves the ring untouched
+     * instead of silently moving it.
+     */
+    suspend fun onSnoozeUntil(
+        doseIds: LongArray,
+        until: Instant,
+    ) = entryMutex.withLock {
+        snoozeUntilLocked(doseIds, until, Instant.now(clock))
+    }
+
+    private suspend fun snoozeUntilLocked(
+        doseIds: LongArray,
+        until: Instant,
+        now: Instant,
+    ) {
+        repository.refresh()
+        val doses = repository.current().doses.associateBy { it.id }
+        doseIds.forEach { id ->
+            val dose = doses[id] ?: return@forEach
+            if (AlarmPolicy.onManualSnooze(dose, until, now) is SnoozeDecision.Accepted) {
+                repository.snooze(id, until, auto = false, now = now)
+            }
+        }
+        finishInteraction(doseIds, fromRing = true)
+    }
 
     suspend fun onRingTimeout(doseIds: List<Long>) =
         entryMutex.withLock {

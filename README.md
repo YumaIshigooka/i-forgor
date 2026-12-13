@@ -15,12 +15,14 @@ on `main`, covered by unit and Robolectric tests:
   write-then-reconcile schedule seam and one batched dose plan per policy pass,
 - the full-screen ring screen and a non-blocking permission card,
 - a pill list and editor: name, strength, notes, units, active, one or more
-  daily times with per-weekday custom times and an optional course window, and
-  delete with confirmation. Saves go through `ScheduleEditor`, so alarms are
-  re-armed or cancelled immediately (R8).
+  daily times with per-weekday custom times and an optional course window, plus
+  per-pill ring style and sound; delete with confirmation. Saves go through
+  `ScheduleEditor`, so alarms are re-armed or cancelled immediately (R8),
+- snooze-until on the ring screen, warning when a later dose will supersede the
+  chosen target (R4/R2).
 
-Settings, history, the snooze-until picker, per-pill sound and ring style, the
-widget and export/import are still missing; the ordered PR sequence is
+Settings, history, the widget and export/import are still missing; the ordered
+PR sequence is
 [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The H1–H8 runtime
 matrix is **wired but not device-verified**; see
 [`docs/runtime-verification.md`](docs/runtime-verification.md).
@@ -79,8 +81,7 @@ it and uploads the unsigned artifact.
   permission card; without them a ring can be silent, invisible or not
   full-screen.
 - Direct Boot is not supported: alarms are restored after the first unlock.
-- The settings screen, history, snooze-until picker, per-pill ring style/sound,
-  widget and export/import are not built yet.
+- The settings screen, history, widget and export/import are not built yet.
 - Dose history is unbounded and the snapshot is still read in full; retention
   and targeted refresh are planned with the history screen
   ([persistence](docs/persistence.md)).

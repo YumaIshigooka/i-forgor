@@ -173,6 +173,7 @@ class PillsRepository(
                         edit.pillId.takeIf { it != 0L }?.let { id ->
                             readPill(db, id) ?: throw NoSuchElementException("pill $id not found")
                         }
+                    val preferences = edit.preferences
                     val pill =
                         Pill(
                             id = edit.pillId,
@@ -182,8 +183,8 @@ class PillsRepository(
                             colorArgb = stored?.colorArgb ?: Pill.DEFAULT_COLOR,
                             stockCount = stored?.stockCount,
                             unitsPerDose = edit.unitsPerDose,
-                            soundPath = stored?.soundPath,
-                            ringStyle = stored?.ringStyle,
+                            soundPath = if (preferences != null) preferences.soundPath else stored?.soundPath,
+                            ringStyle = if (preferences != null) preferences.ringStyle else stored?.ringStyle,
                             active = edit.active,
                         )
                     val id = upsertPill(db, pill)

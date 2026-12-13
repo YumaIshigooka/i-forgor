@@ -107,6 +107,49 @@ class AlarmRuntimeTest {
         }
 
     @Test
+    fun `B2 onSnoozeUntil sleeps until the chosen target`() =
+        runBlocking {
+            val (_, doseId) = saveDose()
+            val until = now.plusSeconds(15 * 60)
+
+            runtime.onSnoozeUntil(longArrayOf(doseId), until)
+
+            val dose = repository.current().doses.single { it.id == doseId }
+            assertEquals(DoseStatus.PENDING, dose.status)
+            assertEquals(until, dose.snoozedUntil)
+            assertEquals(1, dose.snoozeCount)
+            assertEquals(0, dose.autoSnoozeCount)
+        }
+
+    @Test
+    fun `B3 onSnoozeUntil ignores a target that is not in the future`() =
+        runBlocking {
+            val (_, doseId) = saveDose()
+
+            runtime.onSnoozeUntil(longArrayOf(doseId), now)
+
+            val dose = repository.current().doses.single { it.id == doseId }
+            assertEquals(DoseStatus.PENDING, dose.status)
+            assertEquals(null, dose.snoozedUntil)
+        }
+
+    @Test
+    fun `B3 onSnoozeUntil ignores a target before the dose is due`() =
+        runBlocking {
+            val (_, rule, _) = saveNamedDose("Aspirin")
+            val futureDose =
+                requireNotNull(
+                    repository.ensureDose(rule, now.plusSeconds(26 * 60 * 60), zone),
+                )
+
+            runtime.onSnoozeUntil(longArrayOf(futureDose.id), now.plusSeconds(27 * 60 * 60))
+
+            val dose = repository.current().doses.single { it.id == futureDose.id }
+            assertEquals(DoseStatus.PENDING, dose.status)
+            assertEquals(null, dose.snoozedUntil)
+        }
+
+    @Test
     fun `H6 a rejected ring service still posts the notification fallback`() =
         runBlocking {
             val (_, doseId) = saveDose()

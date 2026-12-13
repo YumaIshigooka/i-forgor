@@ -14,6 +14,7 @@ import es.ishigooka.iforgor.domain.RingStyle
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -289,6 +290,34 @@ class PillDraftSaveTest {
             assertEquals(overrides, saved.overrides)
             assertEquals(start, saved.startDate)
             assertEquals(end, saved.endDate)
+        }
+
+    @Test
+    fun `P1 ring style and sound survive a save and can be cleared`() =
+        runBlocking {
+            editor.savePill(
+                PillDraft
+                    .blank()
+                    .copy(
+                        name = "Aspirin",
+                        ringStyle = RingStyle.NOTIFICATION,
+                        soundPath = "content://sounds/a.mp3",
+                    ).toEdit(),
+            )
+
+            val saved = repository.current().pills.single()
+            assertEquals(RingStyle.NOTIFICATION, saved.ringStyle)
+            assertEquals("content://sounds/a.mp3", saved.soundPath)
+
+            val cleared =
+                PillDraft
+                    .from(saved, repository.current().rules)
+                    .copy(ringStyle = null, soundPath = null)
+            editor.savePill(cleared.toEdit())
+
+            val after = repository.current().pills.single()
+            assertNull(after.ringStyle)
+            assertNull(after.soundPath)
         }
 
     @Test

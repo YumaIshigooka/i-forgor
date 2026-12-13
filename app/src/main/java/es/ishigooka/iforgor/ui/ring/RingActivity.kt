@@ -28,10 +28,12 @@ import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 /** Full-screen ring surface for FULL_SCREEN pills; notification taps also land here. */
 class RingActivity : ComponentActivity() {
@@ -94,6 +96,8 @@ private fun RingRoute(
     val app = context.applicationContext as IForgorApp
     var doses by remember { mutableStateOf<List<Dose>>(emptyList()) }
     var pills by remember { mutableStateOf<Map<Long, Pill>>(emptyMap()) }
+    var showSnoozeUntil by remember { mutableStateOf(false) }
+    var upcoming by remember { mutableStateOf<List<Dose>>(emptyList()) }
     val settings by app.container.settings.settings
         .collectAsState()
     val snoozeMinutes = settings.defaultSnoozeMinutes
@@ -162,6 +166,25 @@ private fun RingRoute(
         }
         Button(
             onClick = {
+                val now = Instant.now()
+                val ringingPillIds = doses.map { it.pillId }.toSet()
+                upcoming =
+                    app.container.repository
+                        .current()
+                        .doses
+                        .filter {
+                            it.status == DoseStatus.PENDING &&
+                                it.pillId in ringingPillIds &&
+                                it.id !in ids &&
+                                it.scheduledAt.isAfter(now)
+                        }
+                showSnoozeUntil = true
+            },
+        ) {
+            Text(stringResource(R.string.snooze_until_action))
+        }
+        Button(
+            onClick = {
                 app.appScope.launch {
                     app.container.runtime.onAction(UserAction.SKIPPED, ids.toLongArray(), fromRing = true)
                     (context as? Activity)?.finish()
@@ -170,5 +193,21 @@ private fun RingRoute(
         ) {
             Text(stringResource(R.string.notification_skip))
         }
+    }
+
+    if (showSnoozeUntil) {
+        val now = Instant.now()
+        SnoozeUntilDialog(
+            now = now,
+            initialTarget = now.plusSeconds(snoozeMinutes * 60L),
+            upcoming = upcoming,
+            onConfirm = { until ->
+                app.appScope.launch {
+                    app.container.runtime.onSnoozeUntil(ids.toLongArray(), until)
+                    (context as? Activity)?.finish()
+                }
+            },
+            onDismiss = { showSnoozeUntil = false },
+        )
     }
 }

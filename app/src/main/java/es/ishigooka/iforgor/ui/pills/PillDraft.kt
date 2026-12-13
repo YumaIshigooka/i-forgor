@@ -1,8 +1,10 @@
 package es.ishigooka.iforgor.ui.pills
 
 import es.ishigooka.iforgor.data.PillEdit
+import es.ishigooka.iforgor.data.PillPreferences
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.RingStyle
 import es.ishigooka.iforgor.domain.courseWindow
 
 /** Why the editor refuses to save; the screen maps each one to a message. */
@@ -23,6 +25,8 @@ data class PillDraft(
     val notes: String = "",
     val units: String = "1",
     val active: Boolean = true,
+    val ringStyle: RingStyle? = null,
+    val soundPath: String? = null,
     val rules: List<AlarmRule> = listOf(AlarmRule()),
 ) {
     fun errors(): Set<PillDraftError> =
@@ -51,6 +55,7 @@ data class PillDraft(
             active = active,
             rules = toRules(pillId = id),
             removedRuleIds = removedRuleIds,
+            preferences = PillPreferences(ringStyle = ringStyle, soundPath = soundPath),
         )
     }
 
@@ -75,6 +80,8 @@ data class PillDraft(
                 notes = pill.notes.orEmpty(),
                 units = pill.unitsPerDose.toString(),
                 active = pill.active,
+                ringStyle = pill.ringStyle,
+                soundPath = pill.soundPath,
                 rules = rules.sortedBy { it.defaultTime }.map { it.copy(pillId = pill.id) },
             )
         }
