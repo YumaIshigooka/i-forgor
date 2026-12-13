@@ -44,11 +44,11 @@ import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.ui.common.formatDate
+import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 
@@ -64,10 +64,11 @@ fun PillsScreen(
     onAdd: () -> Unit,
     onEdit: (Long) -> Unit,
     onSettings: () -> Unit,
+    onHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snapshot by repository.snapshot.collectAsState()
-    val clock = rememberClock()
+    val clock = rememberClockTick()
     val overview = remember(snapshot, clock) { pillsOverview(snapshot, clock.now, clock.zone) }
     val writeState by pillWrites.state.collectAsState()
     var loadState by remember { mutableStateOf(LoadState.Loading) }
@@ -120,6 +121,9 @@ fun PillsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                TextButton(onClick = onHistory) {
+                    Text(stringResource(R.string.action_history))
                 }
                 TextButton(onClick = onSettings) {
                     Text(stringResource(R.string.action_settings))
@@ -358,32 +362,6 @@ private fun EmptyPills(onAdd: () -> Unit) {
                 Text(stringResource(R.string.pill_add))
             }
         }
-    }
-}
-
-/**
- * The app shell's clock: re-reads wall time and the zone every tick, so the
- * list labels follow midnight, a snooze or a timezone change without the
- * composable deciding what "next" means.
- */
-@Composable
-private fun rememberClock(): ClockTick {
-    var tick by remember { mutableStateOf(ClockTick.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(CLOCK_TICK_MILLIS)
-            tick = ClockTick.now()
-        }
-    }
-    return tick
-}
-
-private data class ClockTick(
-    val now: Instant,
-    val zone: ZoneId,
-) {
-    companion object {
-        fun now(): ClockTick = ClockTick(Instant.now(), ZoneId.systemDefault())
     }
 }
 

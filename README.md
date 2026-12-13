@@ -21,10 +21,11 @@ on `main`, covered by unit and Robolectric tests:
 - snooze-until on the ring screen, warning when a later dose will supersede the
   chosen target (R4/R2),
 - a settings screen for the grace period, ring duration, snooze defaults and the
-  automatic-snooze limit; saving reconciles the alarms once.
+  automatic-snooze limit; saving reconciles the alarms once,
+- today and history: per-dose Taken/Skip/Snooze for today, Taken late/Skip for
+  missed doses, and a day-grouped history that counts multi-day gaps.
 
-History, the widget and export/import are still missing; the ordered PR
-sequence is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The
+The widget and export/import are still missing; the ordered PR sequence is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The
 H1–H8 runtime matrix is **wired but not device-verified**; see
 [`docs/runtime-verification.md`](docs/runtime-verification.md).
 
@@ -82,10 +83,9 @@ it and uploads the unsigned artifact.
   permission card; without them a ring can be silent, invisible or not
   full-screen.
 - Direct Boot is not supported: alarms are restored after the first unlock.
-- History, the widget and export/import are not built yet.
-- Dose history is unbounded and the snapshot is still read in full; retention
-  and targeted refresh are planned with the history screen
-  ([persistence](docs/persistence.md)).
+- The widget and export/import are not built yet.
+- The snapshot is still read in full; a retention window and targeted refresh
+  are the next persistence change ([persistence](docs/persistence.md)).
 
 ## License
 
