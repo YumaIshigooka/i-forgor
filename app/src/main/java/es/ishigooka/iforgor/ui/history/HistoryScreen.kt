@@ -22,12 +22,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -35,7 +35,6 @@ import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
 import es.ishigooka.iforgor.data.PillsRepository
-import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
@@ -47,9 +46,10 @@ import java.time.ZoneId
 /**
  * Today's doses and the last [DEFAULT_HISTORY_DAYS] days, one row per dose.
  *
- * Actions go through [DoseActionController] (app-scoped) and the same runtime
- * entry points as the ring screen; there is no bulk action (H5). Missing days
- * are shown as a counted gap instead of being backfilled (O3).
+ * The snapshot is the single source: its doses are already windowed by
+ * [historyView]. Actions go through the app-scoped [DoseActionController] and
+ * the same runtime entry points as the ring screen; there is no bulk action
+ * (H5). Missing days are shown as a counted gap instead of being backfilled (O3).
  */
 @Composable
 fun HistoryScreen(
@@ -65,20 +65,14 @@ fun HistoryScreen(
     val timeFormat = rememberTimeFormat()
     val actionState by actions.state.collectAsState()
     val busy = actionState is DoseActionState.Running
-    var history by remember { mutableStateOf<List<Dose>>(emptyList()) }
-    var loaded by rememberSaveable { mutableStateOf(false) }
-    var loadFailed by rememberSaveable { mutableStateOf(false) }
-    var retry by rememberSaveable { mutableIntStateOf(0) }
+    var loaded by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) { repository.refresh() }
-    LaunchedEffect(today, snapshot, retry) {
+    LaunchedEffect(retry) {
         loadFailed =
             try {
-                history =
-                    repository.dosesBetween(
-                        from = today.minusDays(DEFAULT_HISTORY_DAYS.toLong()),
-                        to = today,
-                    )
+                repository.refresh()
                 false
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -88,20 +82,20 @@ fun HistoryScreen(
         loaded = true
     }
     val view =
-        remember(history, snapshot.pills, today, clock.now) {
+        remember(snapshot.doses, snapshot.pills, today, clock.now) {
             historyView(
-                doses = history,
+                doses = snapshot.doses,
                 pills = snapshot.pills.associateBy { it.id },
                 today = today,
                 now = clock.now,
             )
         }
-
-    LaunchedEffect(actionState) {
-        if (actionState is DoseActionState.Applied) actions.consume()
-    }
-    val actionFailed =
-        actionState is DoseActionState.Rejected || actionState is DoseActionState.Failed
+    val actionError =
+        when (actionState) {
+            is DoseActionState.Rejected -> stringResource(R.string.history_action_rejected)
+            is DoseActionState.Failed -> stringResource(R.string.history_action_failed)
+            else -> null
+        }
 
     val dispatch: (DoseAction, Long) -> Unit = { action, doseId ->
         when (action) {
@@ -126,16 +120,16 @@ fun HistoryScreen(
                             .weight(1f)
                             .semantics { heading() },
                 )
-                TextButton(onClick = onClose) {
+                TextButton(onClick = onClose, enabled = !busy) {
                     Text(stringResource(R.string.action_back))
                 }
             }
         }
-        if (actionFailed) {
+        if (actionError != null) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = stringResource(R.string.history_action_failed),
+                        text = actionError,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
@@ -147,17 +141,6 @@ fun HistoryScreen(
             }
         }
         when {
-            !loaded -> {
-                item {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-            }
-
             loadFailed -> {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -170,6 +153,17 @@ fun HistoryScreen(
                         TextButton(onClick = { retry++ }) {
                             Text(stringResource(R.string.action_retry))
                         }
+                    }
+                }
+            }
+
+            !loaded && snapshot.doses.isEmpty() -> {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
                     }
                 }
             }
@@ -222,42 +216,45 @@ fun HistoryScreen(
                         )
                     }
                 }
-                item {
-                    Text(
-                        text = stringResource(R.string.history_past),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                }
-                view.days.forEach { day ->
-                    if (day.gapBefore > 0) {
-                        item(key = "gap-${day.date}") {
+                if (view.days.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.history_past),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
+                    view.days.forEach { day ->
+                        if (day.gapBefore > 0) {
+                            item(key = "gap-${day.date}") {
+                                Text(
+                                    text =
+                                        pluralStringResource(
+                                            R.plurals.history_gap_days,
+                                            day.gapBefore,
+                                            day.gapBefore,
+                                        ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        item(key = "day-${day.date}") {
                             Text(
-                                text =
-                                    pluralStringResource(
-                                        R.plurals.history_gap_days,
-                                        day.gapBefore,
-                                        day.gapBefore,
-                                    ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = formatDate(day.date),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() },
                             )
                         }
-                    }
-                    item(key = "day-${day.date}") {
-                        Text(
-                            text = formatDate(day.date),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    items(day.rows, key = { "dose-${it.dose.id}" }) { row ->
-                        DoseCard(
-                            row = row,
-                            timeFormat = timeFormat,
-                            zone = zone,
-                            busy = busy,
-                            onAction = dispatch,
-                        )
+                        items(day.rows, key = { "dose-${it.dose.id}" }) { row ->
+                            DoseCard(
+                                row = row,
+                                timeFormat = timeFormat,
+                                zone = zone,
+                                busy = busy,
+                                onAction = dispatch,
+                            )
+                        }
                     }
                 }
             }
@@ -275,6 +272,7 @@ private fun DoseCard(
 ) {
     val dose = row.dose
     val time = timeFormat.format(dose.dueAt.atZone(zone).toLocalTime())
+    val pillLabel = row.pillName ?: stringResource(R.string.history_unknown_pill)
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -283,7 +281,7 @@ private fun DoseCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = row.pillName ?: stringResource(R.string.history_unknown_pill),
+                    text = pillLabel,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -300,36 +298,16 @@ private fun DoseCard(
             )
             if (row.actions.isNotEmpty()) {
                 Row {
-                    if (DoseAction.TAKE in row.actions) {
+                    row.actions.forEach { action ->
+                        val label = actionLabel(action, late = row.late)
+                        val description =
+                            stringResource(R.string.history_action_content, label, pillLabel, time)
                         TextButton(
-                            onClick = { onAction(DoseAction.TAKE, dose.id) },
+                            onClick = { onAction(action, dose.id) },
                             enabled = !busy,
+                            modifier = Modifier.semantics { contentDescription = description },
                         ) {
-                            Text(
-                                stringResource(
-                                    if (dose.status == DoseStatus.MISSED) {
-                                        R.string.notification_taken_late
-                                    } else {
-                                        R.string.notification_taken
-                                    },
-                                ),
-                            )
-                        }
-                    }
-                    if (DoseAction.SKIP in row.actions) {
-                        TextButton(
-                            onClick = { onAction(DoseAction.SKIP, dose.id) },
-                            enabled = !busy,
-                        ) {
-                            Text(stringResource(R.string.notification_skip))
-                        }
-                    }
-                    if (DoseAction.SNOOZE in row.actions) {
-                        TextButton(
-                            onClick = { onAction(DoseAction.SNOOZE, dose.id) },
-                            enabled = !busy,
-                        ) {
-                            Text(stringResource(R.string.action_snooze))
+                            Text(label)
                         }
                     }
                 }
@@ -337,6 +315,21 @@ private fun DoseCard(
         }
     }
 }
+
+@Composable
+private fun actionLabel(
+    action: DoseAction,
+    late: Boolean,
+): String =
+    when (action) {
+        DoseAction.TAKE ->
+            stringResource(
+                if (late) R.string.notification_taken_late else R.string.notification_taken,
+            )
+
+        DoseAction.SKIP -> stringResource(R.string.notification_skip)
+        DoseAction.SNOOZE -> stringResource(R.string.action_snooze)
+    }
 
 @Composable
 private fun statusLabel(status: DoseStatus): String =

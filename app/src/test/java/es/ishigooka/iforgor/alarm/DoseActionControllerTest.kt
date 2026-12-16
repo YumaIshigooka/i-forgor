@@ -1,137 +1,95 @@
 package es.ishigooka.iforgor.alarm
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import es.ishigooka.iforgor.data.Db
-import es.ishigooka.iforgor.data.PillsRepository
-import es.ishigooka.iforgor.data.SettingsStore
-import es.ishigooka.iforgor.domain.AlarmRule
-import es.ishigooka.iforgor.domain.DoseStatus
-import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.UserAction
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import java.time.Clock
-import java.time.Instant
-import java.time.LocalTime
-import java.time.ZoneId
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26])
 class DoseActionControllerTest {
-    private lateinit var db: Db
-    private lateinit var repository: PillsRepository
-    private lateinit var controller: DoseActionController
-    private val zone: ZoneId = ZoneId.of("Europe/Madrid")
-    private val now: Instant = Instant.parse("2026-12-13T10:00:00Z")
+    private class FakeRuntime : DoseActionRuntime {
+        var applied: Boolean = true
+        var failure: Throwable? = null
+        var gate: CompletableDeferred<Unit>? = null
+        val calls = mutableListOf<String>()
 
-    @Before
-    fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Db(context, name = null)
-        repository = PillsRepository(db)
-        val runtime =
-            AlarmRuntime(
-                context = context,
-                repository = repository,
-                settings = SettingsStore(context),
-                scheduler = AlarmScheduler(context, Clock.fixed(now, zone), { zone }),
-                notifications = NotificationCenter(context).also { it.createChannels() },
-                ringSession = RingSession(),
-                clock = Clock.fixed(now, zone),
-                zoneProvider = { zone },
-            )
-        controller =
-            DoseActionController(
-                runtime,
-                CoroutineScope(Dispatchers.IO),
-            )
-    }
-
-    @After
-    fun tearDown() {
-        db.close()
-    }
-
-    private fun saveDose(): Long =
-        runBlocking {
-            val pill = Pill(name = "Aspirin")
-            val pillId = repository.savePill(pill, listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
-            repository.refresh()
-            val rule = repository.current().rules.single { it.pillId == pillId }
-            requireNotNull(repository.ensureDose(rule, now, zone)).id
+        override suspend fun onAction(
+            action: UserAction,
+            doseIds: LongArray,
+        ): Int {
+            gate?.await()
+            calls += "$action:${doseIds.single()}"
+            failure?.let { throw it }
+            return if (applied) doseIds.size else 0
         }
 
-    private fun awaitOutcome(): DoseActionState =
-        runBlocking {
-            withTimeout(5_000) {
-                controller.state.first { it !is DoseActionState.Running && it !is DoseActionState.Idle }
-            }
+        override suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome {
+            gate?.await()
+            calls += "SNOOZE:${doseIds.single()}"
+            failure?.let { throw it }
+            return SnoozeOutcome(if (applied) doseIds.toList() else emptyList())
         }
-
-    @Test
-    fun `taking a due dose applies and updates the row`() {
-        val doseId = saveDose()
-
-        controller.take(doseId)
-
-        assertEquals(DoseActionState.Applied, awaitOutcome())
-        assertEquals(
-            DoseStatus.TAKEN,
-            repository
-                .current()
-                .doses
-                .single { it.id == doseId }
-                .status,
-        )
     }
 
-    @Test
-    fun `snoozing a due dose applies`() {
-        val doseId = saveDose()
-
-        controller.snooze(doseId)
-
-        assertEquals(DoseActionState.Applied, awaitOutcome())
-        assertNotNull(
-            repository
-                .current()
-                .doses
-                .single { it.id == doseId }
-                .snoozedUntil,
-        )
-    }
+    private val runtime = FakeRuntime()
+    private val controller = DoseActionController(runtime, CoroutineScope(Dispatchers.Unconfined))
 
     @Test
-    fun `a terminal dose is rejected`() {
-        val doseId = saveDose()
-        controller.take(doseId)
-        assertEquals(DoseActionState.Applied, awaitOutcome())
-        controller.consume()
-
-        controller.take(doseId)
-
-        assertEquals(DoseActionState.Rejected, awaitOutcome())
-    }
-
-    @Test
-    fun `consume drops an applied outcome`() {
-        val doseId = saveDose()
-        controller.take(doseId)
-        assertEquals(DoseActionState.Applied, awaitOutcome())
-
-        controller.consume()
+    fun `take applies and returns to idle`() {
+        controller.take(7L)
 
         assertEquals(DoseActionState.Idle, controller.state.value)
+        assertEquals(listOf("TAKEN:7"), runtime.calls)
+    }
+
+    @Test
+    fun `skip maps to the skipped action`() {
+        controller.skip(7L)
+
+        assertEquals(DoseActionState.Idle, controller.state.value)
+        assertEquals(listOf("SKIPPED:7"), runtime.calls)
+    }
+
+    @Test
+    fun `snooze uses the snooze entry`() {
+        controller.snooze(7L)
+
+        assertEquals(DoseActionState.Idle, controller.state.value)
+        assertEquals(listOf("SNOOZE:7"), runtime.calls)
+    }
+
+    @Test
+    fun `a rejected action publishes Rejected`() {
+        runtime.applied = false
+
+        controller.take(7L)
+
+        assertEquals(DoseActionState.Rejected, controller.state.value)
+    }
+
+    @Test
+    fun `a thrown action publishes Failed`() {
+        val cause = IllegalStateException("db")
+        runtime.failure = cause
+
+        controller.take(7L)
+
+        assertEquals(DoseActionState.Failed(cause), controller.state.value)
+    }
+
+    @Test
+    fun `a second action while one is running is ignored`() {
+        val gate = CompletableDeferred<Unit>()
+        runtime.gate = gate
+
+        controller.take(1L)
+        assertEquals(DoseActionState.Running, controller.state.value)
+        controller.skip(2L)
+
+        gate.complete(Unit)
+
+        assertEquals(DoseActionState.Idle, controller.state.value)
+        assertEquals(listOf("TAKEN:1"), runtime.calls)
     }
 }

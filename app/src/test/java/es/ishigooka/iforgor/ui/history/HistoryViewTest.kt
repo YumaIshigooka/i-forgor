@@ -34,19 +34,60 @@ class HistoryViewTest {
     private fun pills() = mapOf(1L to Pill(id = 1L, name = "Aspirin"))
 
     @Test
-    fun `actions follow status and due time`() {
+    fun `R4 a pending dose offers snooze only once due`() {
         val due = dose(1L, scheduledAt = now.minusSeconds(60))
         val future = dose(2L, scheduledAt = now.plusSeconds(3600))
+
+        val view = historyView(listOf(due, future), pills(), today, now)
+        val byId = view.today.associateBy { it.dose.id }
+
+        assertEquals(
+            listOf(DoseAction.TAKE, DoseAction.SKIP, DoseAction.SNOOZE),
+            byId.getValue(1L).actions,
+        )
+        assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(2L).actions)
+    }
+
+    @Test
+    fun `P13 missed doses allow late take and skip only`() {
         val missed = dose(3L, status = DoseStatus.MISSED)
         val taken = dose(4L, status = DoseStatus.TAKEN)
 
-        val view = historyView(listOf(due, future, missed, taken), pills(), today, now)
+        val view = historyView(listOf(missed, taken), pills(), today, now)
         val byId = view.today.associateBy { it.dose.id }
 
-        assertEquals(setOf(DoseAction.TAKE, DoseAction.SKIP, DoseAction.SNOOZE), byId.getValue(1L).actions)
-        assertEquals(setOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(2L).actions)
-        assertEquals(setOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(3L).actions)
+        assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(3L).actions)
+        assertTrue(byId.getValue(3L).late)
         assertTrue(byId.getValue(4L).actions.isEmpty())
+        assertTrue(!byId.getValue(4L).late)
+    }
+
+    @Test
+    fun `a gap is counted when the newest day is older than yesterday`() {
+        val view =
+            historyView(
+                listOf(dose(1L, date = today.minusDays(5))),
+                pills(),
+                today,
+                now,
+            )
+
+        assertEquals(4, view.days.single().gapBefore)
+    }
+
+    @Test
+    fun `P13 missed rows in history keep their late action`() {
+        val missed = dose(1L, date = today.minusDays(2), status = DoseStatus.MISSED)
+
+        val row =
+            historyView(listOf(missed), pills(), today, now)
+                .days
+                .single()
+                .rows
+                .single()
+
+        assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), row.actions)
+        assertTrue(row.late)
     }
 
     @Test

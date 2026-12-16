@@ -1,8 +1,11 @@
 package es.ishigooka.iforgor.ui.history
 
+import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.UserAction
+import es.ishigooka.iforgor.domain.UserActionDecision
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -13,7 +16,9 @@ enum class DoseAction { TAKE, SKIP, SNOOZE }
 data class DoseRow(
     val dose: Dose,
     val pillName: String?,
-    val actions: Set<DoseAction>,
+    /** A missed dose offers "Taken late" rather than "Taken". */
+    val late: Boolean,
+    val actions: List<DoseAction>,
 )
 
 /** One past day, with the number of empty days between it and the newer one. */
@@ -31,8 +36,9 @@ data class HistoryView(
 /**
  * The today/history read model.
  *
- * Pure: it decides which actions each status allows (P13, R4) and how many
- * days a gap spans, so the screen only formats and forwards clicks.
+ * Pure: it asks [AlarmPolicy] which actions apply (P13, R4) and counts the
+ * empty days between sections, so the screen only formats and forwards clicks.
+ * The window is [historyDays] past days plus today.
  */
 fun historyView(
     doses: List<Dose>,
@@ -77,25 +83,22 @@ private fun doseRow(
     DoseRow(
         dose = dose,
         pillName = pills[dose.pillId]?.name,
+        late = dose.status == DoseStatus.MISSED,
         actions = actionsFor(dose, now),
     )
 
 private fun actionsFor(
     dose: Dose,
     now: Instant,
-): Set<DoseAction> =
-    when (dose.status) {
-        DoseStatus.PENDING ->
-            buildSet {
-                add(DoseAction.TAKE)
-                add(DoseAction.SKIP)
-                // Snooze is only meaningful once the dose is due; the runtime
-                // would reject it before that (R4).
-                if (!dose.dueAt.isAfter(now)) add(DoseAction.SNOOZE)
-            }
-
-        DoseStatus.MISSED -> setOf(DoseAction.TAKE, DoseAction.SKIP)
-        DoseStatus.TAKEN, DoseStatus.SKIPPED -> emptySet()
+): List<DoseAction> =
+    buildList {
+        if (AlarmPolicy.onUserAction(dose, UserAction.TAKEN) == UserActionDecision.Apply) {
+            add(DoseAction.TAKE)
+        }
+        if (AlarmPolicy.onUserAction(dose, UserAction.SKIPPED) == UserActionDecision.Apply) {
+            add(DoseAction.SKIP)
+        }
+        if (AlarmPolicy.canSnooze(dose, now)) add(DoseAction.SNOOZE)
     }
 
 const val DEFAULT_HISTORY_DAYS: Int = 30

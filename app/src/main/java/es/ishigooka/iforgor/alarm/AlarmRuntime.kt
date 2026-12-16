@@ -41,7 +41,8 @@ class AlarmRuntime(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ScheduleReconciler,
-    SettingsUpdater {
+    SettingsUpdater,
+    DoseActionRuntime {
     private val entryMutex = Mutex()
 
     /**
@@ -133,16 +134,15 @@ class AlarmRuntime(
         }
 
     /** Applies a user action and returns how many doses it actually changed. */
-    suspend fun onAction(
+    override suspend fun onAction(
         action: UserAction,
         doseIds: LongArray,
-        fromRing: Boolean,
     ): Int =
         entryMutex.withLock {
             repository.refresh()
             val now = Instant.now(clock)
             val doses = repository.current().doses.associateBy { it.id }
-            var applied = 0
+            val applied = mutableListOf<Long>()
             when (action) {
                 UserAction.TAKEN ->
                     doseIds.forEach { id ->
@@ -150,7 +150,7 @@ class AlarmRuntime(
                         if (AlarmPolicy.onUserAction(dose, action) == UserActionDecision.Apply &&
                             repository.markTaken(id, now)
                         ) {
-                            applied++
+                            applied += id
                         }
                     }
 
@@ -160,21 +160,22 @@ class AlarmRuntime(
                         if (AlarmPolicy.onUserAction(dose, action) == UserActionDecision.Apply &&
                             repository.markSkipped(id, now)
                         ) {
-                            applied++
+                            applied += id
                         }
                     }
 
                 UserAction.DISMISS -> {
                     // Dismissing a missed notification is a no-op that must still
                     // clear its notification.
-                    finishInteraction(doseIds, fromRing)
+                    finishInteraction(doseIds)
+                    return@withLock 0
                 }
             }
-            if (applied > 0) finishInteraction(doseIds, fromRing)
-            applied
+            if (applied.isNotEmpty()) finishInteraction(applied.toLongArray())
+            applied.size
         }
 
-    suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome =
+    override suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome =
         entryMutex.withLock {
             val now = Instant.now(clock)
             val until = now.plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
@@ -214,7 +215,7 @@ class AlarmRuntime(
         }
         // A rejected target must leave the live ring untouched; only a committed
         // snooze cancels the timeout, the notification and the service.
-        if (applied.isNotEmpty()) finishInteraction(applied.toLongArray(), fromRing = true)
+        if (applied.isNotEmpty()) finishInteraction(applied.toLongArray())
         return SnoozeOutcome(applied)
     }
 
@@ -268,18 +269,23 @@ class AlarmRuntime(
             if (doses.isNotEmpty()) showFallback(doses, snapshot, Instant.now(clock))
         }
 
-    private suspend fun finishInteraction(
-        doseIds: LongArray,
-        fromRing: Boolean,
-    ) {
+    /**
+     * Finishes the interaction for the doses an action actually changed.
+     *
+     * Whether the ring stops is an invariant of the runtime, not of the caller:
+     * the live ring is torn down only when one of its doses was acted on, and a
+     * missed notification is cleared for every applied dose.
+     */
+    private suspend fun finishInteraction(doseIds: LongArray) {
         doseIds.forEach { scheduler.cancelSnooze(it) }
         scheduler.cancelRingTimeout(doseIds)
-        if (fromRing) {
+        val ring = ringSession.active()
+        if (ring != null && doseIds.any { it in ring.doseIds }) {
             notifications.cancelRing()
             RingService.stop(context)
         }
         repository.refresh()
-        if (!fromRing) notifications.cancelMissed(doseIds)
+        notifications.cancelMissed(doseIds)
         evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
     }
 

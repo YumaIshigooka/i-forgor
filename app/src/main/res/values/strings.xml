@@ -148,6 +148,8 @@
     <string name="history_status_skipped">Skipped</string>
     <string name="history_status_missed">Missed</string>
     <string name="history_action_failed">Could not update the dose. Try again.</string>
+    <string name="history_action_rejected">That dose can no longer be changed.</string>
+    <string name="history_action_content">%1$s: %2$s at %3$s</string>
     <string name="history_load_failed">Could not load your doses.</string>
     <string name="history_unknown_pill">Unknown pill</string>
     <plurals name="history_gap_days">

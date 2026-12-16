@@ -366,5 +366,3 @@ private fun EmptyPills(onAdd: () -> Unit) {
 }
 
 private enum class LoadState { Loading, Loaded, Failed }
-
-private const val CLOCK_TICK_MILLIS = 30_000L

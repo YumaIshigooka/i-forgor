@@ -189,7 +189,7 @@ private fun RingRoute(
         Button(
             onClick = {
                 submit {
-                    app.container.runtime.onAction(UserAction.TAKEN, ids.toLongArray(), fromRing = true) > 0
+                    app.container.runtime.onAction(UserAction.TAKEN, ids.toLongArray()) > 0
                 }
             },
             enabled = !busy,
@@ -220,7 +220,7 @@ private fun RingRoute(
         Button(
             onClick = {
                 submit {
-                    app.container.runtime.onAction(UserAction.SKIPPED, ids.toLongArray(), fromRing = true) > 0
+                    app.container.runtime.onAction(UserAction.SKIPPED, ids.toLongArray()) > 0
                 }
             },
             enabled = !busy,

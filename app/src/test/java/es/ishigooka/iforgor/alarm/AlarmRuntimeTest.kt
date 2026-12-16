@@ -10,11 +10,13 @@ import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.UserAction
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -187,6 +189,69 @@ class AlarmRuntimeTest {
             assertNotNull(postedNotification(RingService.NOTIFICATION_ID))
             assertNotNull(ringSession.active())
         }
+
+    @Test
+    fun `R2 acting on the ringing dose stops the ring from any entry point`() =
+        runBlocking {
+            val (pill, doseId) = saveDose()
+            liveRing(pill, doseId)
+
+            runtime.onAction(UserAction.TAKEN, longArrayOf(doseId))
+
+            assertNull(postedNotification(RingService.NOTIFICATION_ID))
+            assertEquals(
+                DoseStatus.TAKEN,
+                repository
+                    .current()
+                    .doses
+                    .single { it.id == doseId }
+                    .status,
+            )
+        }
+
+    @Test
+    fun `acting on an unrelated due dose leaves the live ring up`() =
+        runBlocking {
+            val (pill, doseId) = saveDose()
+            val (_, _, otherDoseId) = saveNamedDose("Other")
+            liveRing(pill, doseId)
+
+            runtime.onAction(UserAction.TAKEN, longArrayOf(otherDoseId))
+
+            assertNotNull(postedNotification(RingService.NOTIFICATION_ID))
+        }
+
+    @Test
+    fun `snoozing an unrelated due dose leaves the live ring up`() =
+        runBlocking {
+            val (pill, doseId) = saveDose()
+            val (_, _, otherDoseId) = saveNamedDose("Other")
+            liveRing(pill, doseId)
+
+            runtime.onSnooze(longArrayOf(otherDoseId))
+
+            assertNotNull(postedNotification(RingService.NOTIFICATION_ID))
+        }
+
+    @Test
+    fun `snoozing the ringing dose stops the ring`() =
+        runBlocking {
+            val (pill, doseId) = saveDose()
+            liveRing(pill, doseId)
+
+            runtime.onSnooze(longArrayOf(doseId))
+
+            assertNull(postedNotification(RingService.NOTIFICATION_ID))
+        }
+
+    private fun liveRing(
+        pill: Pill,
+        doseId: Long,
+    ) {
+        val dose = requireNotNull(repository.current().doses.firstOrNull { it.id == doseId })
+        notifications.showRingFallback(listOf(dose), mapOf(pill.id to pill), snoozeMinutes = 10)
+        ringSession.begin(listOf(doseId), now.plusSeconds(900))
+    }
 
     @Test
     fun `H6 a rejected ring service still posts the notification fallback`() =

@@ -17,13 +17,12 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val app = context.applicationContext as IForgorApp
         val ids = intent.getLongArrayExtra(EXTRA_DOSE_IDS) ?: longArrayOf()
-        val fromRing = intent.getBooleanExtra(EXTRA_FROM_RING, false)
         app.appScope.launch {
             try {
                 runCatching {
                     when (intent.action) {
-                        ACTION_TAKEN -> app.container.runtime.onAction(UserAction.TAKEN, ids, fromRing)
-                        ACTION_SKIP -> app.container.runtime.onAction(UserAction.SKIPPED, ids, fromRing)
+                        ACTION_TAKEN -> app.container.runtime.onAction(UserAction.TAKEN, ids)
+                        ACTION_SKIP -> app.container.runtime.onAction(UserAction.SKIPPED, ids)
                         ACTION_SNOOZE -> app.container.runtime.onSnooze(ids)
                         ACTION_RING_DISMISSED -> app.container.runtime.onRingTimeout(ids.toList())
                     }
@@ -41,6 +40,5 @@ class AlarmActionReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE = "es.ishigooka.iforgor.action.SNOOZE"
         const val ACTION_RING_DISMISSED = "es.ishigooka.iforgor.action.RING_DISMISSED"
         const val EXTRA_DOSE_IDS = "dose_ids"
-        const val EXTRA_FROM_RING = "from_ring"
     }
 }

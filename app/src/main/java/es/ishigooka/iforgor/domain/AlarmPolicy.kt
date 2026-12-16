@@ -283,11 +283,20 @@ object AlarmPolicy {
         until: Instant,
         now: Instant,
     ): SnoozeDecision {
-        if (dose.status != DoseStatus.PENDING) return SnoozeDecision.Rejected
-        if (now.isBefore(dose.dueAt)) return SnoozeDecision.Rejected
+        if (!canSnooze(dose, now)) return SnoozeDecision.Rejected
         if (!until.isAfter(now)) return SnoozeDecision.Rejected
         return SnoozeDecision.Accepted(until)
     }
+
+    /**
+     * Whether a manual snooze could be applied to [dose] at [now] (R4): only a
+     * pending dose that is already due. Shared with the history read model so
+     * the screen never offers an action the runtime would reject.
+     */
+    fun canSnooze(
+        dose: Dose,
+        now: Instant,
+    ): Boolean = dose.status == DoseStatus.PENDING && !now.isBefore(dose.dueAt)
 
     /**
      * The first pending dose, across every pill, that becomes due after [now]
