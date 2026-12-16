@@ -17,6 +17,7 @@ class HomeRouteSaverTest {
                 HomeRoute.NewPill,
                 HomeRoute.EditPill(42L),
                 HomeRoute.Settings,
+                HomeRoute.History,
             )
 
         for (route in routes) {

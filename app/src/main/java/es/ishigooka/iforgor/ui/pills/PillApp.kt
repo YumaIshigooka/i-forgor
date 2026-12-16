@@ -9,8 +9,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import es.ishigooka.iforgor.AppContainer
+import es.ishigooka.iforgor.alarm.DoseActionState
 import es.ishigooka.iforgor.alarm.SettingsWriteState
 import es.ishigooka.iforgor.alarm.WriteState
+import es.ishigooka.iforgor.ui.history.HistoryScreen
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.settings.SettingsScreen
 
@@ -35,15 +37,23 @@ fun PillApp(
     }
     val pillWriteState by container.pillWrites.state.collectAsState()
     val settingsWriteState by container.settingsWrites.state.collectAsState()
+    val doseActionState by container.doseActions.state.collectAsState()
     val settings by container.settings.settings.collectAsState()
     val pillBusy = pillWriteState is WriteState.Running
     val settingsBusy = settingsWriteState is SettingsWriteState.Running
+    val doseBusy = doseActionState is DoseActionState.Running
 
     BackHandler(enabled = route !is HomeRoute.List) {
         when (route) {
             is HomeRoute.Settings ->
                 if (!settingsBusy) {
                     container.settingsWrites.consume()
+                    route = HomeRoute.List
+                }
+
+            HomeRoute.History ->
+                if (!doseBusy) {
+                    container.doseActions.consume()
                     route = HomeRoute.List
                 }
 
@@ -62,6 +72,18 @@ fun PillApp(
                 writes = container.settingsWrites,
                 onClose = {
                     container.settingsWrites.consume()
+                    route = HomeRoute.List
+                },
+                modifier = modifier,
+            )
+        }
+
+        HomeRoute.History -> {
+            HistoryScreen(
+                repository = container.repository,
+                actions = container.doseActions,
+                onClose = {
+                    container.doseActions.consume()
                     route = HomeRoute.List
                 },
                 modifier = modifier,
@@ -100,6 +122,10 @@ fun PillApp(
                 onSettings = {
                     container.settingsWrites.consume()
                     route = HomeRoute.Settings
+                },
+                onHistory = {
+                    container.doseActions.consume()
+                    route = HomeRoute.History
                 },
                 modifier = modifier,
             )

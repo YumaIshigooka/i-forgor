@@ -107,19 +107,19 @@ class NotificationCenter(
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion(ids, snoozeMinutes))
                 .setContentIntent(ringContentIntent(ids))
-                .setDeleteIntent(action(AlarmActionReceiver.ACTION_RING_DISMISSED, ids, 6, fromRing = true))
+                .setDeleteIntent(action(AlarmActionReceiver.ACTION_RING_DISMISSED, ids, 6))
                 .addAction(
                     0,
                     context.getString(R.string.notification_taken),
-                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 1, fromRing = true),
+                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 1),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_snooze, snoozeMinutes),
-                    action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2, fromRing = true),
+                    action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_skip),
-                    action(AlarmActionReceiver.ACTION_SKIP, ids, 3, fromRing = true),
+                    action(AlarmActionReceiver.ACTION_SKIP, ids, 3),
                 )
         if (fullScreen && canUseFullScreenIntent()) {
             builder.setFullScreenIntent(ringContentIntent(ids), true)
@@ -174,7 +174,6 @@ class NotificationCenter(
                         AlarmActionReceiver.ACTION_TAKEN,
                         ids,
                         missedActionRequest(dose.id, 0),
-                        fromRing = false,
                     ),
                 ).addAction(
                     0,
@@ -183,7 +182,6 @@ class NotificationCenter(
                         AlarmActionReceiver.ACTION_SKIP,
                         ids,
                         missedActionRequest(dose.id, 1),
-                        fromRing = false,
                     ),
                 ).build()
         compat.notify(missedId(dose.id), notification)
@@ -213,30 +211,28 @@ class NotificationCenter(
             .addAction(
                 0,
                 context.getString(R.string.notification_taken),
-                action(AlarmActionReceiver.ACTION_TAKEN, ids, 1, fromRing = true),
+                action(AlarmActionReceiver.ACTION_TAKEN, ids, 1),
             ).addAction(
                 0,
                 context.getString(R.string.notification_snooze, snoozeMinutes),
-                action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2, fromRing = true),
+                action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2),
             ).addAction(
                 0,
                 context.getString(R.string.notification_skip),
-                action(AlarmActionReceiver.ACTION_SKIP, ids, 3, fromRing = true),
+                action(AlarmActionReceiver.ACTION_SKIP, ids, 3),
             ).build()
 
     private fun action(
         action: String,
         ids: LongArray,
         request: Int,
-        fromRing: Boolean,
     ): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             request,
             Intent(context, AlarmActionReceiver::class.java)
                 .setAction(action)
-                .putExtra(AlarmActionReceiver.EXTRA_DOSE_IDS, ids)
-                .putExtra(AlarmActionReceiver.EXTRA_FROM_RING, fromRing),
+                .putExtra(AlarmActionReceiver.EXTRA_DOSE_IDS, ids),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

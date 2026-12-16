@@ -438,16 +438,16 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Schedule details | #32 | per-weekday custom times and optional course window in the editor; one `CourseWindow` predicate shared with `Schedule` |
 | Ring completion | #33 | snooze-until picker with the R4 crossing warning; per-pill ring style and sound in the editor (H4) |
 | Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save persists and re-arms through `AlarmRuntime.updateSettings` under the entry mutex |
+| Today & history | #35 | per-row Taken/Skip/Snooze for today, Taken late/Skip for missed, day-grouped history from the snapshot window with counted gaps (O3) |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 4 | `ui/today-history` | Today's pending doses with Taken/Skip/Snooze through the same `AlarmRuntime` entry points as the ring screen; missed doses with Taken late/Skip only; day-grouped history from `dosesBetween`; a multi-day gap shown honestly with no backfill (O3); empty state; no bulk actions (H5). | — | P13, P14; D1–D5 display; terminal rows are not actionable |
-| 5 | `data/retention` | Bounded snapshot: retention window plus targeted refresh so a cold start stops reading all history, as promised in `docs/persistence.md`; open and snoozed doses stay regardless of age. | 4 | P1–P31 unchanged; window boundary tests (exactly N days, older, `PENDING` inside/outside); migration steps if the change needs one |
-| 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | 4 | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
-| 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | 4 | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
-| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | 4 | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
+| 5 | `data/retention` | Bounded snapshot: retention window plus targeted refresh so a cold start stops reading all history, as promised in `docs/persistence.md`; open and snoozed doses stay regardless of age. | — | P1–P31 unchanged; window boundary tests (exactly N days, older, `PENDING` inside/outside); migration steps if the change needs one |
+| 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | — | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
+| 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | — | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
+| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | — | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
 | 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
 | 10 | `release` | Distribution readiness: LICENSE, signing with the keystore outside the repo, versioning (already environment-driven), privacy statement and store text. | 9 | a signed release build from CI secrets; the README licence statement replaced |
 
@@ -526,7 +526,7 @@ A step that outgrows its scope is split and stacked, not merged wide.
 |---|---|---|
 | O1 | Rule time edited while a dose is pending | **Resolved:** delete that rule's `PENDING` rows, keep terminal history, no missed notification (R8) |
 | O2 | Disabled/deleted rule with an outstanding pending dose | **Resolved:** delete `PENDING` rows, keep terminal history (R8) |
-| O3 | Multi-day phone-off gap | No backfill in v1; show the gap honestly. Revisit with history UX |
+| O3 | Multi-day phone-off gap | **Resolved for v1:** history shows "No doses recorded for N days"; no backfill |
 | O4 | Two pills at the same time, actions | One ring group; the ring screen gives each pill its own Taken action |
 | O5 | Force-stop by the user | Android cancels alarms; nothing can ring until the app runs again. Document, do not work around |
 | O6 | UI state ownership (ViewModel vs plain state holder) | **Resolved:** plain composables fed by `repository.snapshot`; the editor draft is kept across rotation/process death with `rememberSaveable` and a `Saver`, so no ViewModel dependency was needed |
