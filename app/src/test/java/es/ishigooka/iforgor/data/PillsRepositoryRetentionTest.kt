@@ -1,0 +1,189 @@
+package es.ishigooka.iforgor.data
+
+import android.content.ContentValues
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.domain.Pill
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [26])
+class PillsRepositoryRetentionTest {
+    private lateinit var db: Db
+    private lateinit var repo: PillsRepository
+    private val zone: ZoneId = ZoneId.of("Europe/Madrid")
+    private val today: LocalDate = LocalDate.of(2026, 12, 16)
+    private val clock: Clock = Clock.fixed(today.atTime(12, 0).atZone(zone).toInstant(), zone)
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Db(context, name = null)
+        repo = PillsRepository(db, clock)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun pillWithRule(): Pair<Long, AlarmRule> =
+        runBlocking {
+            val id =
+                repo.savePill(
+                    Pill(name = "Aspirin"),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                )
+            repo.refresh()
+            id to repo.current().rules.single()
+        }
+
+    private fun ensureDose(
+        rule: AlarmRule,
+        date: LocalDate,
+    ): Long =
+        runBlocking {
+            requireNotNull(
+                repo.ensureDose(rule, date.atTime(8, 0).atZone(zone).toInstant(), zone),
+            ).id
+        }
+
+    private fun terminal(
+        doseId: Long,
+        status: DoseStatus,
+    ) {
+        db.writableDatabase.execSQL(
+            "UPDATE doses SET status = ?, acted_at = ? WHERE id = ?",
+            arrayOf<Any>(status.name, clock.instant().toEpochMilli(), doseId),
+        )
+    }
+
+    private fun count(table: String): Int =
+        db.readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
+        }
+
+    @Test
+    fun `terminal doses outside the window are not loaded but stay in the database`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            val inside = ensureDose(rule, today.minusDays(30))
+            val outside = ensureDose(rule, today.minusDays(31))
+            terminal(inside, DoseStatus.TAKEN)
+            terminal(outside, DoseStatus.TAKEN)
+
+            repo.refresh()
+
+            assertEquals(
+                setOf(inside),
+                repo
+                    .current()
+                    .doses
+                    .map { it.id }
+                    .toSet(),
+            )
+            assertEquals(2, count("doses"))
+        }
+
+    @Test
+    fun `pending and snoozed doses stay regardless of age`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            val pending = ensureDose(rule, today.minusDays(60))
+            val snoozed = ensureDose(rule, today.minusDays(90))
+            db.writableDatabase.execSQL(
+                "UPDATE doses SET snoozed_until = ? WHERE id = ?",
+                arrayOf<Any>(clock.instant().plusSeconds(600).toEpochMilli(), snoozed),
+            )
+
+            repo.refresh()
+
+            assertEquals(
+                setOf(pending, snoozed),
+                repo
+                    .current()
+                    .doses
+                    .map { it.id }
+                    .toSet(),
+            )
+            assertTrue(repo.current().doses.all { it.status == DoseStatus.PENDING })
+        }
+
+    @Test
+    fun `a first dose-only write on a fresh repository loads pills and rules`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            val fresh = PillsRepository(db, clock)
+
+            requireNotNull(fresh.ensureDose(rule, today.atTime(8, 0).atZone(zone).toInstant(), zone))
+
+            assertEquals(1, fresh.current().pills.size)
+            assertEquals(1, fresh.current().rules.size)
+            assertEquals(1, fresh.current().doses.size)
+        }
+
+    @Test
+    fun `a corrupt old-date dose is still counted`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            db.writableDatabase.insertOrThrow(
+                "doses",
+                null,
+                ContentValues().apply {
+                    put("rule_id", rule.id)
+                    put("pill_id", rule.pillId)
+                    put("local_date", "not-a-date")
+                    put("scheduled_at", clock.instant().toEpochMilli())
+                    put("status", DoseStatus.TAKEN.name)
+                    put("auto_snooze_count", 0)
+                    put("snooze_count", 0)
+                },
+            )
+
+            repo.refresh()
+
+            assertEquals(1, repo.current().corruptRows)
+            assertTrue(rule.id in repo.current().corruptRuleIds)
+        }
+
+    @Test
+    fun `a dose-only refresh keeps pill and rule corruption`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            val doseId = ensureDose(rule, today)
+            db.writableDatabase.execSQL(
+                "UPDATE alarm_rules SET start_date = 'not-a-date' WHERE id = ?",
+                arrayOf(rule.id),
+            )
+            repo.refresh()
+            assertEquals(1, repo.current().corruptRows)
+
+            assertTrue(repo.markTaken(doseId, clock.instant()))
+
+            assertEquals(
+                DoseStatus.TAKEN,
+                repo
+                    .current()
+                    .doses
+                    .single { it.id == doseId }
+                    .status,
+            )
+            assertEquals(1, repo.current().corruptRows)
+            assertEquals(setOf(rule.id), repo.current().corruptRuleIds)
+        }
+}

@@ -105,12 +105,17 @@ global skip (fail safe). Unrelated stale doses are still deleted and their
 snoozes cancelled, and terminal history is never touched (P28).
 `ensureDoses` materializes a boot batch with one snapshot refresh (P29).
 
-v2 still keeps the full dose history and reloads the whole snapshot after a
-write that changes rows. `applyDosePlan` already collapses a policy pass to one
-transaction and one published snapshot, but a cold start still reads all
-history. That is the remaining performance debt: the `scheduled_at` index
-supports the sort, and a targeted refresh/retention window is the next
-persistence change before history grows.
+The snapshot loads only the last `DOSE_RETENTION_DAYS` (30) days of terminal
+doses plus every `PENDING` dose — open or snoozed, regardless of age. Older
+terminal rows stay in the database (so export/import can still read them) but
+are not loaded, which bounds a cold start and every full refresh. Malformed
+`local_date` values are still read so they can be counted as corrupt.
+
+Dose-only writes (taken, skipped, snoozed, missed, rescheduled, deleted
+pending, a dose plan, a batch `ensureDoses`) refresh only the dose window
+(`reloadDosesLocked`) and keep the pill/rule corruption baseline computed by
+the last full read; pill and rule edits do a full windowed read. `applyDosePlan`
+still collapses a policy pass to one transaction and one published snapshot.
 
 ## Migrations
 

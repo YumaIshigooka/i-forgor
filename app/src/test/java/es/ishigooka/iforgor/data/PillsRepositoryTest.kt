@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
@@ -40,12 +41,13 @@ class PillsRepositoryTest {
     private lateinit var repo: PillsRepository
     private val zone: ZoneId = ZoneId.of("Europe/Madrid")
     private val at: Instant = Instant.parse("2026-12-07T07:00:00Z") // 08:00 Madrid
+    private val clock: Clock = Clock.fixed(at, zone)
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null) // in-memory
-        repo = PillsRepository(db)
+        repo = PillsRepository(db, clock)
     }
 
     @After
@@ -394,7 +396,7 @@ class PillsRepositoryTest {
             val (pillId, rule) = savePillWithRule()
             val dose = requireNotNull(repo.ensureDose(rule, at, zone))
 
-            val fresh = PillsRepository(db)
+            val fresh = PillsRepository(db, clock)
             val existing = requireNotNull(fresh.ensureDose(rule, at, zone))
             assertEquals(dose.id, existing.id)
             assertEquals(1, fresh.snapshot.value.doses.size)
@@ -409,7 +411,7 @@ class PillsRepositoryTest {
             val name = "reopen-${System.nanoTime()}.db"
             val fileDb = Db(context, name)
             try {
-                val fileRepo = PillsRepository(fileDb)
+                val fileRepo = PillsRepository(fileDb, clock)
                 fileRepo.savePill(pill("Aspirin"), listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
                 fileRepo.refresh()
                 assertEquals(1, fileRepo.snapshot.value.pills.size)
@@ -419,7 +421,7 @@ class PillsRepositoryTest {
 
             val reopened = Db(context, name)
             try {
-                val reopenedRepo = PillsRepository(reopened)
+                val reopenedRepo = PillsRepository(reopened, clock)
                 reopenedRepo.refresh()
                 assertEquals(1, reopenedRepo.snapshot.value.pills.size)
                 assertEquals(

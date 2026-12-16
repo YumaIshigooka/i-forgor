@@ -46,7 +46,7 @@ class AlarmRuntimeTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null)
-        repository = PillsRepository(db)
+        repository = PillsRepository(db, Clock.fixed(now, zone))
         notifications = NotificationCenter(context)
         notifications.createChannels()
         ringSession = RingSession()
