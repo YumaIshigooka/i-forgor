@@ -107,15 +107,17 @@ snoozes cancelled, and terminal history is never touched (P28).
 
 The snapshot loads only the last `DOSE_RETENTION_DAYS` (30) days of terminal
 doses plus every `PENDING` dose — open or snoozed, regardless of age. Older
-terminal rows stay in the database (so export/import can still read them) but
-are not loaded, which bounds a cold start and every full refresh. Malformed
-`local_date` values are still read so they can be counted as corrupt.
+terminal rows stay in the database (so export/import and aged missed
+notifications can still act on them) but are not loaded. One windowed read
+runs after every write; `readSnapshot` is the single load seam.
 
-Dose-only writes (taken, skipped, snoozed, missed, rescheduled, deleted
-pending, a dose plan, a batch `ensureDoses`) refresh only the dose window
-(`reloadDosesLocked`) and keep the pill/rule corruption baseline computed by
-the last full read; pill and rule edits do a full windowed read. `applyDosePlan`
-still collapses a policy pass to one transaction and one published snapshot.
+The window query is two index-backed branches (pending by
+`idx_doses_status_scheduled`, dated rows by `idx_doses_local_date`) instead of
+an `OR`/`NOT GLOB` predicate, so the returned work is bounded and the planner
+does not fall back to scanning the whole table. The trade-off is explicit:
+corrupt-row detection covers the rows the window reads. A corrupt `PENDING`
+dose always loads; a corrupt terminal row whose date places it outside the
+window is treated like any other out-of-window row and is not counted.
 
 ## Migrations
 

@@ -254,6 +254,39 @@ class AlarmRuntimeTest {
     }
 
     @Test
+    fun `P13 an aged-out missed dose can still be taken late from its notification`() =
+        runBlocking {
+            val (pill, rule, _) = saveNamedDose("Aspirin")
+            val oldDate = now.atZone(zone).toLocalDate().minusDays(60)
+            val oldDose =
+                requireNotNull(
+                    repository.ensureDose(
+                        rule,
+                        oldDate.atTime(8, 0).atZone(zone).toInstant(),
+                        zone,
+                    ),
+                )
+            db.writableDatabase.execSQL(
+                "UPDATE doses SET status = ?, acted_at = ? WHERE id = ?",
+                arrayOf<Any>(DoseStatus.MISSED.name, now.toEpochMilli(), oldDose.id),
+            )
+            repository.refresh()
+            assertTrue(repository.current().doses.none { it.id == oldDose.id })
+            notifications.showMissed(oldDose, pill)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            assertEquals(1, shadowOf(manager).allNotifications.size)
+
+            val applied = runtime.onAction(UserAction.TAKEN, longArrayOf(oldDose.id))
+
+            assertEquals(1, applied)
+            assertEquals(
+                DoseStatus.TAKEN,
+                repository.dose(oldDose.id)?.status,
+            )
+            assertTrue(shadowOf(manager).allNotifications.isEmpty())
+        }
+
+    @Test
     fun `H6 a rejected ring service still posts the notification fallback`() =
         runBlocking {
             val (_, doseId) = saveDose()

@@ -125,7 +125,7 @@ class PillsRepositoryRetentionTest {
         }
 
     @Test
-    fun `a first dose-only write on a fresh repository loads pills and rules`() =
+    fun `a first dose write on a fresh repository loads pills and rules`() =
         runBlocking {
             val (_, rule) = pillWithRule()
             val fresh = PillsRepository(db, clock)
@@ -136,6 +136,73 @@ class PillsRepositoryRetentionTest {
             assertEquals(1, fresh.current().rules.size)
             assertEquals(1, fresh.current().doses.size)
         }
+
+    @Test
+    fun `an ISO-shaped invalid date inside the window is counted as corrupt`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            db.writableDatabase.insertOrThrow(
+                "doses",
+                null,
+                ContentValues().apply {
+                    put("rule_id", rule.id)
+                    put("pill_id", rule.pillId)
+                    put("local_date", "2026-12-32")
+                    put("scheduled_at", clock.instant().toEpochMilli())
+                    put("status", DoseStatus.TAKEN.name)
+                    put("auto_snooze_count", 0)
+                    put("snooze_count", 0)
+                },
+            )
+
+            repo.refresh()
+
+            assertEquals(1, repo.current().corruptRows)
+            assertTrue(rule.id in repo.current().corruptRuleIds)
+        }
+
+    @Test
+    fun `an invalid terminal date older than the window is outside the corruption scope`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            db.writableDatabase.insertOrThrow(
+                "doses",
+                null,
+                ContentValues().apply {
+                    put("rule_id", rule.id)
+                    put("pill_id", rule.pillId)
+                    put("local_date", "2020-02-30")
+                    put("scheduled_at", clock.instant().toEpochMilli())
+                    put("status", DoseStatus.TAKEN.name)
+                    put("auto_snooze_count", 0)
+                    put("snooze_count", 0)
+                },
+            )
+
+            repo.refresh()
+
+            assertTrue(repo.current().doses.isEmpty())
+            assertEquals(0, repo.current().corruptRows)
+        }
+
+    @Test
+    fun `the window query is index bounded`() {
+        val cutoff = today.minusDays(PillsRepository.DOSE_RETENTION_DAYS.toLong()).toString()
+        val plan =
+            db.readableDatabase
+                .rawQuery(
+                    "EXPLAIN QUERY PLAN $DOSE_WINDOW_SQL",
+                    arrayOf(DoseStatus.PENDING.name, cutoff, DoseStatus.PENDING.name),
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add(cursor.getString(3))
+                    }
+                }
+
+        assertTrue(plan.toString(), plan.none { it.contains("SCAN doses") })
+        assertTrue(plan.toString(), plan.any { it.contains("idx_doses_status_scheduled") })
+        assertTrue(plan.toString(), plan.any { it.contains("idx_doses_local_date") })
+    }
 
     @Test
     fun `a corrupt old-date dose is still counted`() =
@@ -162,7 +229,7 @@ class PillsRepositoryRetentionTest {
         }
 
     @Test
-    fun `a dose-only refresh keeps pill and rule corruption`() =
+    fun `a dose write keeps pill and rule corruption`() =
         runBlocking {
             val (_, rule) = pillWithRule()
             val doseId = ensureDose(rule, today)

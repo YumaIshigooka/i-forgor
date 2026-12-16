@@ -439,7 +439,7 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Ring completion | #33 | snooze-until picker with the R4 crossing warning; per-pill ring style and sound in the editor (H4) |
 | Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save persists and re-arms through `AlarmRuntime.updateSettings` under the entry mutex |
 | Today & history | #35 | per-row Taken/Skip/Snooze for today, Taken late/Skip for missed, day-grouped history from the snapshot window with counted gaps (O3) |
-| Snapshot retention | #38 | 30-day terminal-dose window in the snapshot; pending/snoozed always loaded; dose-only writes refresh the dose window and keep the pill/rule corruption baseline |
+| Snapshot retention | #38 | 30-day terminal-dose window in the snapshot; pending/snoozed always loaded; one windowed read per write; aged missed notifications still act on the row |
 
 ### 8.2 Remaining
 

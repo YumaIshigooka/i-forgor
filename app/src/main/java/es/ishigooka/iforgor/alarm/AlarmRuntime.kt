@@ -146,7 +146,9 @@ class AlarmRuntime(
             when (action) {
                 UserAction.TAKEN ->
                     doseIds.forEach { id ->
-                        val dose = doses[id] ?: return@forEach
+                        // Aged-out MISSED rows are outside the snapshot window;
+                        // resolve them at the mutation seam so late actions still work (P13, R6).
+                        val dose = doses[id] ?: repository.dose(id) ?: return@forEach
                         if (AlarmPolicy.onUserAction(dose, action) == UserActionDecision.Apply &&
                             repository.markTaken(id, now)
                         ) {
@@ -156,7 +158,7 @@ class AlarmRuntime(
 
                 UserAction.SKIPPED ->
                     doseIds.forEach { id ->
-                        val dose = doses[id] ?: return@forEach
+                        val dose = doses[id] ?: repository.dose(id) ?: return@forEach
                         if (AlarmPolicy.onUserAction(dose, action) == UserActionDecision.Apply &&
                             repository.markSkipped(id, now)
                         ) {

@@ -1,7 +1,6 @@
 package es.ishigooka.iforgor.data
 
 import android.content.ContentValues
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.core.database.sqlite.transaction
@@ -9,7 +8,6 @@ import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.RingStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,12 +16,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+/**
+ * The published view of the database.
+ *
+ * [doses] is a window, not the full table: every `PENDING` dose plus terminal
+ * doses inside the repository's retention window. Old terminal rows are not
+ * represented; mutations that must reach them (aged missed actions) resolve by
+ * id at the write seam.
+ */
 data class Snapshot(
     val pills: List<Pill> = emptyList(),
     val rules: List<AlarmRule> = emptyList(),
@@ -119,61 +124,8 @@ class PillsRepository(
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
     private fun reloadLocked() {
-        _snapshot.value = readAll()
-        rowsLoaded = true
+        _snapshot.value = readSnapshot(helper.writableDatabase, clock, retentionDays)
     }
-
-    /**
-     * Refreshes only the dose window, keeping the pill/rule baseline.
-     *
-     * Dose-only writes are the hot path; re-reading the small pill/rule tables
-     * on every taken/snoozed/missed transition would be wasted work, and
-     * re-reading all history is exactly what the retention window avoids.
-     */
-    private fun reloadDosesLocked() {
-        if (!rowsLoaded) {
-            reloadLocked()
-            return
-        }
-        val db = helper.writableDatabase
-        val section = db.transaction(exclusive = false) { readDoseSection(db) }
-        doseCorruption = section.corruption
-        val base = _snapshot.value
-        val pills = pillRuleCorruption
-        _snapshot.value =
-            base.copy(
-                doses = section.doses,
-                corruptRows = pills.rows + doseCorruption.rows,
-                corruptRuleIds = pills.ruleIds + doseCorruption.ruleIds,
-                corruptPillIds = pills.pillIds,
-                corruptUnattributed = pills.unattributed || doseCorruption.unattributed,
-            )
-    }
-
-    /** Corruption counters of the currently published snapshot, split by source. */
-    private data class Corruption(
-        var rows: Int = 0,
-        val ruleIds: MutableSet<Long> = mutableSetOf(),
-        val pillIds: MutableSet<Long> = mutableSetOf(),
-        var unattributed: Boolean = false,
-    )
-
-    private data class PillRuleSection(
-        val pills: List<Pill>,
-        val rules: List<AlarmRule>,
-        val corruption: Corruption,
-    )
-
-    private data class DoseSection(
-        val doses: List<Dose>,
-        val corruption: Corruption,
-    )
-
-    private var pillRuleCorruption = Corruption()
-    private var doseCorruption = Corruption()
-
-    /** False until a full (windowed) read has established the pill/rule baseline. */
-    private var rowsLoaded = false
 
     // ---------------------------------------------------------------- pills
 
@@ -308,7 +260,7 @@ class PillsRepository(
                         }
                     }
                 }
-            reloadDosesLocked()
+            reloadLocked()
             doses
         }
 
@@ -360,7 +312,7 @@ class PillsRepository(
                     }
                     statement.executeUpdateDelete()
                 }
-            if (updated > 0) reloadDosesLocked()
+            if (updated > 0) reloadLocked()
             updated > 0
         }
 
@@ -419,7 +371,7 @@ class PillsRepository(
                     }
                     statement.executeUpdateDelete()
                 }
-            if (updated > 0) reloadDosesLocked()
+            if (updated > 0) reloadLocked()
             updated > 0
         }
 
@@ -443,7 +395,7 @@ class PillsRepository(
                         statement.bindString(3, DoseStatus.PENDING.name)
                         statement.executeUpdateDelete()
                     }
-            if (updated > 0) reloadDosesLocked()
+            if (updated > 0) reloadLocked()
             updated > 0
         }
 
@@ -457,7 +409,7 @@ class PillsRepository(
                     "id = ? AND status = ?",
                     arrayOf(doseId.toString(), DoseStatus.PENDING.name),
                 )
-            if (deleted > 0) reloadDosesLocked()
+            if (deleted > 0) reloadLocked()
             deleted > 0
         }
 
@@ -508,7 +460,7 @@ class PillsRepository(
                         }
                     }
             }
-            if (deleted.isNotEmpty() || rescheduled.isNotEmpty() || missed.isNotEmpty()) reloadDosesLocked()
+            if (deleted.isNotEmpty() || rescheduled.isNotEmpty() || missed.isNotEmpty()) reloadLocked()
             DosePlanOutcome(
                 deletedDoseIds = deleted,
                 rescheduledDoseIds = rescheduled,
@@ -529,7 +481,7 @@ class PillsRepository(
                         statement.bindString(2, DoseStatus.PENDING.name)
                         statement.executeUpdateDelete()
                     }
-            if (updated > 0) reloadDosesLocked()
+            if (updated > 0) reloadLocked()
             updated > 0
         }
 
@@ -557,98 +509,6 @@ class PillsRepository(
         }
 
     // --------------------------------------------------------------- reads
-
-    private fun readAll(): Snapshot {
-        val db = helper.writableDatabase
-        return db.transaction(exclusive = false) {
-            val pillRule = readPillRuleSection(db)
-            val doseSection = readDoseSection(db)
-            pillRuleCorruption = pillRule.corruption
-            doseCorruption = doseSection.corruption
-            Snapshot(
-                pills = pillRule.pills,
-                rules = pillRule.rules,
-                doses = doseSection.doses,
-                corruptRows = pillRuleCorruption.rows + doseCorruption.rows,
-                corruptRuleIds = pillRuleCorruption.ruleIds + doseCorruption.ruleIds,
-                corruptPillIds = pillRuleCorruption.pillIds,
-                corruptUnattributed = pillRuleCorruption.unattributed || doseCorruption.unattributed,
-            )
-        }
-    }
-
-    private fun readPillRuleSection(db: SQLiteDatabase): PillRuleSection {
-        val corruption = Corruption()
-        val overrides =
-            readOverrides(db) { ruleId ->
-                corruption.rows++
-                if (ruleId == null) corruption.unattributed = true else corruption.ruleIds += ruleId
-            }
-        val pills =
-            db
-                .rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
-                .use { cursor ->
-                    buildList {
-                        while (cursor.moveToNext()) {
-                            val id =
-                                runCatching {
-                                    cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                                }.getOrNull()
-                            runCatching { cursor.toPill() }
-                                .onSuccess { add(it) }
-                                .onFailure {
-                                    corruption.rows++
-                                    if (id == null) corruption.unattributed = true else corruption.pillIds += id
-                                }
-                        }
-                    }
-                }
-        val rules =
-            db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) {
-                        val id =
-                            runCatching {
-                                cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                            }.getOrNull()
-                        runCatching {
-                            add(
-                                cursor.toAlarmRule(
-                                    if (id == null) emptyMap() else overrides[id].orEmpty(),
-                                ),
-                            )
-                        }.onFailure {
-                            corruption.rows++
-                            if (id == null) corruption.unattributed = true else corruption.ruleIds += id
-                        }
-                    }
-                }
-            }
-        return PillRuleSection(pills = pills, rules = rules, corruption = corruption)
-    }
-
-    /**
-     * Reads the dose window: every `PENDING` dose (open or snoozed, regardless
-     * of age) plus terminal doses whose local date is within [retentionDays].
-     * Malformed dates are always read so they can still be counted as corrupt.
-     */
-    private fun readDoseSection(db: SQLiteDatabase): DoseSection {
-        val corruption = Corruption()
-        val cutoff = LocalDate.now(clock).minusDays(retentionDays.toLong()).toString()
-        val doses =
-            db
-                .rawQuery(
-                    "SELECT * FROM doses WHERE status = ? OR local_date >= ? OR local_date NOT GLOB ? " +
-                        "ORDER BY scheduled_at DESC",
-                    arrayOf(DoseStatus.PENDING.name, cutoff, ISO_DATE_GLOB),
-                ).use { cursor ->
-                    cursor.readDoses { ruleId ->
-                        corruption.rows++
-                        if (ruleId == null) corruption.unattributed = true else corruption.ruleIds += ruleId
-                    }
-                }
-        return DoseSection(doses = doses, corruption = corruption)
-    }
 
     private fun ruleOwner(
         db: SQLiteDatabase,
@@ -723,45 +583,6 @@ class PillsRepository(
                     }
                 }
             }
-    }
-
-    private fun readOverrides(
-        db: SQLiteDatabase,
-        onCorrupt: (Long?) -> Unit = {},
-    ): Map<Long, Map<DayOfWeek, LocalTime>> =
-        db
-            .rawQuery("SELECT rule_id, day_of_week, minutes FROM day_overrides", null)
-            .use { cursor -> cursor.readOverrides(onCorrupt) }
-
-    private fun readOverridesForPill(
-        db: SQLiteDatabase,
-        pillId: Long,
-    ): Map<Long, Map<DayOfWeek, LocalTime>> =
-        db
-            .rawQuery(
-                """
-                SELECT o.rule_id, o.day_of_week, o.minutes
-                FROM day_overrides o
-                JOIN alarm_rules r ON r.id = o.rule_id
-                WHERE r.pill_id = ?
-                """.trimIndent(),
-                arrayOf(pillId.toString()),
-            ).use { cursor -> cursor.readOverrides() }
-
-    private fun Cursor.readOverrides(onCorrupt: (Long?) -> Unit = {}): Map<Long, Map<DayOfWeek, LocalTime>> {
-        val result = mutableMapOf<Long, MutableMap<DayOfWeek, LocalTime>>()
-        while (moveToNext()) {
-            val ruleId = runCatching { getLong(0) }.getOrNull()
-            if (ruleId == null) {
-                onCorrupt(null)
-                continue
-            }
-            runCatching {
-                val day = DayOfWeek.of(getInt(1))
-                result.getOrPut(ruleId) { mutableMapOf() }[day] = fromMinutes(getInt(2))
-            }.onFailure { onCorrupt(ruleId) }
-        }
-        return result
     }
 
     private fun queryDose(
@@ -951,84 +772,30 @@ class PillsRepository(
 
     // ------------------------------------------------------------- mapping
 
-    private fun Cursor.toPill(): Pill =
-        Pill(
-            id = getLong(getColumnIndexOrThrow("id")),
-            name = getString(getColumnIndexOrThrow("name")),
-            strength = getStringOrNull("strength"),
-            notes = getStringOrNull("notes"),
-            colorArgb = getInt(getColumnIndexOrThrow("color_argb")),
-            stockCount = getIntOrNull("stock_count"),
-            unitsPerDose = getInt(getColumnIndexOrThrow("units_per_dose")),
-            soundPath = getStringOrNull("sound_path"),
-            ringStyle =
-                getStringOrNull("ring_style")?.let { raw ->
-                    RingStyle.entries.firstOrNull { it.name == raw }
-                        ?: error("Unknown ring style: $raw")
-                } ?: RingStyle.NOTIFICATION,
-            active = getInt(getColumnIndexOrThrow("active")) != 0,
-        )
-
-    private fun Cursor.toAlarmRule(overrides: Map<DayOfWeek, LocalTime>): AlarmRule =
-        AlarmRule(
-            id = getLong(getColumnIndexOrThrow("id")),
-            pillId = getLong(getColumnIndexOrThrow("pill_id")),
-            defaultTime = fromMinutes(getInt(getColumnIndexOrThrow("default_minutes"))),
-            overrides = overrides,
-            enabled = getInt(getColumnIndexOrThrow("enabled")) != 0,
-            startDate = getStringOrNull("start_date")?.let(LocalDate::parse),
-            endDate = getStringOrNull("end_date")?.let(LocalDate::parse),
-        )
-
-    private fun Cursor.toDose(): Dose =
-        Dose(
-            id = getLong(getColumnIndexOrThrow("id")),
-            ruleId = getLong(getColumnIndexOrThrow("rule_id")),
-            pillId = getLong(getColumnIndexOrThrow("pill_id")),
-            localDate = LocalDate.parse(getString(getColumnIndexOrThrow("local_date"))),
-            scheduledAt = Instant.ofEpochMilli(getLong(getColumnIndexOrThrow("scheduled_at"))),
-            status =
-                getString(getColumnIndexOrThrow("status")).let { raw ->
-                    DoseStatus.entries.firstOrNull { it.name == raw }
-                        ?: error("Unknown dose status: $raw")
-                },
-            actedAt = getLongOrNull("acted_at")?.let(Instant::ofEpochMilli),
-            snoozedUntil = getLongOrNull("snoozed_until")?.let(Instant::ofEpochMilli),
-            autoSnoozeCount = getInt(getColumnIndexOrThrow("auto_snooze_count")),
-            snoozeCount = getInt(getColumnIndexOrThrow("snooze_count")),
-        )
-
-    private fun Cursor.readDoses(onCorrupt: (Long?) -> Unit = {}): List<Dose> =
-        buildList {
-            while (moveToNext()) {
-                val ruleId = runCatching { getLong(getColumnIndexOrThrow("rule_id")) }.getOrNull()
-                runCatching { add(toDose()) }.onFailure { onCorrupt(ruleId) }
-            }
-        }
-
-    private fun Cursor.getStringOrNull(column: String): String? {
-        val index = getColumnIndexOrThrow(column)
-        return if (isNull(index)) null else getString(index)
-    }
-
-    private fun Cursor.getIntOrNull(column: String): Int? {
-        val index = getColumnIndexOrThrow(column)
-        return if (isNull(index)) null else getInt(index)
-    }
-
-    private fun Cursor.getLongOrNull(column: String): Long? {
-        val index = getColumnIndexOrThrow(column)
-        return if (isNull(index)) null else getLong(index)
-    }
-
     private fun toMinutes(time: LocalTime): Int = time.hour * 60 + time.minute
 
-    private fun fromMinutes(minutes: Int): LocalTime = LocalTime.of(minutes / 60, minutes % 60)
+    /**
+     * One dose by id, including rows outside the snapshot window.
+     *
+     * Aged-out `MISSED` doses are no longer in the snapshot, but a notification
+     * action must still be able to take or skip them (P13, R6). Returns null for
+     * a missing or unreadable row.
+     */
+    suspend fun dose(doseId: Long): Dose? =
+        locked {
+            helper.readableDatabase
+                .rawQuery("SELECT * FROM doses WHERE id = ?", arrayOf(doseId.toString()))
+                .use { cursor ->
+                    if (!cursor.moveToFirst()) {
+                        null
+                    } else {
+                        runCatching { cursor.toDose() }.getOrNull()
+                    }
+                }
+        }
 
     companion object {
         /** Terminal-dose history kept in the snapshot: today plus this many past days. */
         const val DOSE_RETENTION_DAYS: Int = 30
-
-        private const val ISO_DATE_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
     }
 }
