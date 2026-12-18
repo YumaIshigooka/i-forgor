@@ -141,28 +141,36 @@
     <string name="settings_backup_action">Backup &amp; restore</string>
 
     <string name="backup_title">Backup &amp; restore</string>
-    <string name="backup_intro">Export your pills, reminders, history and settings to a file you choose. Nothing is uploaded.</string>
+    <string name="backup_intro">Export your pills, reminders, history and settings to a file you choose. The app does not upload it.</string>
     <string name="backup_export_title">Export backup</string>
-    <string name="backup_export_body">Save a JSON copy of everything in I Forgor. You choose where the file goes.</string>
+    <string name="backup_export_body">Save a JSON copy of your data where you choose. The file is plaintext and contains medication history; custom ring sounds are not included.</string>
     <string name="backup_export_action">Export backup</string>
     <string name="backup_exporting">Exporting…</string>
     <string name="backup_exported">Backup saved.</string>
     <string name="backup_export_failed">Could not save the backup. Try again.</string>
     <string name="backup_export_too_large">Your data is too large to save as one backup file.</string>
+    <string name="backup_export_invalid">Some data could not be included in the backup.</string>
+    <plurals name="backup_exported_skipped">
+        <item quantity="one">Backup saved, but %1$d row could not be exported.</item>
+        <item quantity="other">Backup saved, but %1$d rows could not be exported.</item>
+    </plurals>
     <string name="backup_import_title">Import backup</string>
-    <string name="backup_import_body">Choose a backup file. Importing replaces everything on this phone after you confirm.</string>
+    <string name="backup_import_body">Choose a backup file. Importing replaces everything on this phone after you confirm. Custom ring sounds are not restored; pills use the system alarm sound.</string>
     <string name="backup_import_action">Import backup</string>
     <string name="backup_checking">Checking backup…</string>
     <string name="backup_importing">Importing…</string>
     <string name="backup_imported">Backup imported.</string>
     <string name="backup_imported_not_armed">Backup imported, but alarms could not be re-armed. Open the app again or import again to retry.</string>
     <string name="backup_import_failed">Could not import. Your data was not changed.</string>
+    <string name="backup_import_failed_settings">Could not import. Your data was not changed, but settings could not be restored.</string>
+    <string name="backup_import_failed_unknown">Could not import. Check your data before trying again.</string>
     <string name="backup_import_unreadable">Could not read that file.</string>
     <string name="backup_import_too_large">That backup file is too large to import.</string>
     <string name="backup_import_invalid">That file is not a valid I Forgor backup.</string>
     <string name="backup_import_older">This backup is from an older version that is no longer supported.</string>
     <string name="backup_import_newer">This backup was made by a newer version of I Forgor. Update the app first.</string>
     <string name="backup_confirm_title">Replace all local data?</string>
+    <string name="backup_confirm_source">File: %1$s</string>
     <string name="backup_confirm_body">Importing replaces all pills, reminders, history and settings on this phone with the backup. This cannot be undone.</string>
     <string name="backup_confirm_action">Replace data</string>
 

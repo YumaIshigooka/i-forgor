@@ -11,6 +11,7 @@ import es.ishigooka.iforgor.domain.RingStyle
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -62,7 +63,6 @@ class BackupRepositoryTest {
                 colorArgb = 0xFF336699.toInt(),
                 stockCount = 30,
                 unitsPerDose = 2,
-                soundPath = "content://sound/1",
                 ringStyle = RingStyle.FULL_SCREEN,
                 active = false,
             )
@@ -138,8 +138,10 @@ class BackupRepositoryTest {
 
             assertTrue(repository.current().doses.none { it.id == oldDose.id })
 
-            val backup = repository.readBackup()
+            val read = repository.readBackup()
+            val backup = read.database
 
+            assertEquals(0, read.skippedRows)
             assertEquals(2, backup.doses.size)
             val aged = backup.doses.single { it.id == oldDose.id }
             assertEquals(DoseStatus.TAKEN, aged.status)
@@ -163,14 +165,18 @@ class BackupRepositoryTest {
                 try {
                     val firstRepository = PillsRepository(first, clock)
                     firstRepository.replaceBackup(source)
-                    assertEquals(source, firstRepository.readBackup())
+                    val imported = firstRepository.readBackup()
+                    assertEquals(source, imported.database)
+                    assertEquals(0, imported.skippedRows)
                 } finally {
                     first.close()
                 }
 
                 val reopened = Db(context, name)
                 try {
-                    assertEquals(source, PillsRepository(reopened, clock).readBackup())
+                    val imported = PillsRepository(reopened, clock).readBackup()
+                    assertEquals(source, imported.database)
+                    assertEquals(0, imported.skippedRows)
                 } finally {
                     reopened.close()
                 }
@@ -187,7 +193,9 @@ class BackupRepositoryTest {
 
             repository.replaceBackup(replacement)
 
-            assertEquals(replacement, repository.readBackup())
+            val read = repository.readBackup()
+            assertEquals(replacement, read.database)
+            assertEquals(0, read.skippedRows)
             assertEquals(listOf(7L), repository.current().pills.map { it.id })
             assertEquals(listOf(3L), repository.current().rules.map { it.id })
             assertEquals(
@@ -219,5 +227,71 @@ class BackupRepositoryTest {
 
             assertEquals(before, repository.readBackup())
             assertEquals(beforeSnapshot, repository.current())
+        }
+
+    @Test
+    fun `P45 export clears custom ring sounds`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Custom sound", soundPath = "content://media/sound"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+
+            val read = repository.readBackup()
+
+            assertEquals(0, read.skippedRows)
+            assertNull(
+                read.database.pills
+                    .single()
+                    .pill.soundPath,
+            )
+        }
+
+    @Test
+    fun `P45 export omits a pending dose whose rule is gone`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Aspirin"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+            repository.refresh()
+            val rule = repository.current().rules.single()
+            val oldDose =
+                requireNotNull(
+                    repository.ensureDose(
+                        rule,
+                        Instant.parse("2026-10-01T07:00:00Z"),
+                        zone,
+                    ),
+                )
+            repository.markTaken(oldDose.id, oldDose.scheduledAt.plusSeconds(60))
+            repository.ensureDose(rule, now, zone)
+            db.writableDatabase.delete(
+                "alarm_rules",
+                "id = ?",
+                arrayOf(rule.id.toString()),
+            )
+
+            val read = repository.readBackup()
+
+            assertEquals(1, read.skippedRows)
+            assertEquals(listOf(oldDose.id), read.database.doses.map { it.id })
+            assertTrue(read.database.rules.isEmpty())
+        }
+
+    @Test
+    fun `P45 export counts an unreadable rule`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Aspirin"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+            db.writableDatabase.execSQL("UPDATE alarm_rules SET start_date = 'not-a-date'")
+
+            val read = repository.readBackup()
+
+            assertEquals(1, read.skippedRows)
+            assertTrue(read.database.rules.isEmpty())
+            assertEquals(1, read.database.pills.size)
         }
 }

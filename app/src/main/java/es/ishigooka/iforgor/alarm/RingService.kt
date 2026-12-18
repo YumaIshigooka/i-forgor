@@ -181,6 +181,11 @@ class RingService : Service() {
             player.setOnPreparedListener { prepared ->
                 if (mediaPlayer === prepared) prepared.start()
             }
+            player.setOnErrorListener { failing, what, extra ->
+                Log.e(TAG, "ring sound failed (what=$what, extra=$extra)")
+                onPlayerError(failing)
+                true
+            }
             mediaPlayer = player
             player.prepareAsync()
             player
@@ -189,12 +194,50 @@ class RingService : Service() {
             // return null so the ring falls back to the system-sound channel.
             Log.e(TAG, "cannot prepare the ring sound", e)
             mediaPlayer = null
-            try {
-                player.release()
-            } catch (_: RuntimeException) {
-                // The player may already be in an error state.
-            }
+            releasePlayer(player)
             null
+        }
+    }
+
+    /**
+     * A file can open and still fail asynchronously while preparing. Release
+     * that player and replace the silent ring notification with the
+     * system-sound channel so the ring does not become silent.
+     */
+    private fun onPlayerError(player: MediaPlayer) {
+        if (mediaPlayer !== player) {
+            releasePlayer(player)
+            return
+        }
+        mediaPlayer = null
+        releasePlayer(player)
+        showSystemSoundFallback()
+    }
+
+    private fun showSystemSoundFallback() {
+        val app = application as IForgorApp
+        val active = app.container.ringSession.active() ?: return
+        val snapshot = app.container.repository.current()
+        val doses = snapshot.doses.filter { it.id in active.doseIds && it.status == DoseStatus.PENDING }
+        if (doses.isEmpty()) return
+        val pills = snapshot.pills.associateBy { it.id }
+        val presentation = ringPresentation(doses, pills)
+        val notification =
+            app.container.notifications.ringNotification(
+                doses = doses,
+                pills = pills,
+                fullScreen = presentation.fullScreen,
+                snoozeMinutes = app.container.settings.settings.value.defaultSnoozeMinutes,
+                useSystemSound = true,
+            )
+        app.container.notifications.showRing(notification)
+    }
+
+    private fun releasePlayer(player: MediaPlayer) {
+        try {
+            player.release()
+        } catch (_: RuntimeException) {
+            // The player may already be in an error or released state.
         }
     }
 

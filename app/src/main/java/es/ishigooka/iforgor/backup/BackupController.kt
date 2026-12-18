@@ -1,11 +1,11 @@
 package es.ishigooka.iforgor.backup
 
 import android.net.Uri
+import android.util.Log
 import es.ishigooka.iforgor.data.BackupCodec
 import es.ishigooka.iforgor.data.BackupData
 import es.ishigooka.iforgor.data.BackupError
 import es.ishigooka.iforgor.data.BackupException
-import es.ishigooka.iforgor.data.BackupLimits
 import es.ishigooka.iforgor.data.BackupStore
 import es.ishigooka.iforgor.domain.AlarmSettings
 import kotlinx.coroutines.CancellationException
@@ -26,10 +26,12 @@ sealed interface BackupState {
         override val busy: Boolean get() = true
     }
 
-    data object Exported : BackupState
+    data class Exported(
+        /** Source rows left out because they were unreadable or not restorable. */
+        val skippedRows: Int = 0,
+    ) : BackupState
 
     data class ExportFailed(
-        val cause: Throwable,
         val problem: BackupError? = null,
     ) : BackupState
 
@@ -40,6 +42,7 @@ sealed interface BackupState {
     /** A parsed, validated file waiting for the user's destructive-action confirmation. */
     data class NeedsConfirmation(
         val backup: BackupData,
+        val sourceName: String?,
     ) : BackupState {
         override val busy: Boolean get() = true
     }
@@ -50,13 +53,15 @@ sealed interface BackupState {
 
     data object Imported : BackupState
 
-    data class ImportedNotArmed(
-        val cause: Throwable,
-    ) : BackupState
+    data object ImportedNotArmed : BackupState
 
+    /**
+     * [settingsRestored] is null when the importer failed outside its outcome
+     * contract and the app cannot promise what changed.
+     */
     data class ImportFailed(
-        val problem: BackupError?,
-        val cause: Throwable?,
+        val problem: BackupError? = null,
+        val settingsRestored: Boolean? = true,
     ) : BackupState
 }
 
@@ -83,19 +88,18 @@ class BackupController(
         scope.launch {
             _state.value =
                 try {
-                    val backup = BackupData(store.readBackup(), currentSettings())
-                    val text = BackupCodec.encode(backup)
-                    if (text.toByteArray(Charsets.UTF_8).size > BackupLimits.MAX_FILE_BYTES) {
-                        throw BackupException(BackupError.TOO_LARGE)
-                    }
+                    val read = store.readBackup()
+                    val text = BackupCodec.encode(BackupData(read.database, currentSettings()))
                     files.write(uri, text)
-                    BackupState.Exported
+                    BackupState.Exported(skippedRows = read.skippedRows)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: BackupException) {
-                    BackupState.ExportFailed(error, error.error)
+                    Log.e(TAG, "backup export failed (${error.error})")
+                    BackupState.ExportFailed(error.error)
                 } catch (error: Throwable) {
-                    BackupState.ExportFailed(error)
+                    Log.e(TAG, "backup export failed (${error.javaClass.simpleName})")
+                    BackupState.ExportFailed()
                 }
         }
     }
@@ -106,13 +110,19 @@ class BackupController(
         scope.launch {
             _state.value =
                 try {
-                    BackupState.NeedsConfirmation(BackupCodec.decode(files.read(uri)))
+                    val file = files.read(uri)
+                    BackupState.NeedsConfirmation(
+                        backup = BackupCodec.decode(file.text),
+                        sourceName = file.name,
+                    )
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: BackupException) {
-                    BackupState.ImportFailed(error.error, error)
+                    Log.e(TAG, "backup import rejected (${error.error})")
+                    BackupState.ImportFailed(problem = error.error)
                 } catch (error: Throwable) {
-                    BackupState.ImportFailed(BackupError.UNREADABLE, error)
+                    Log.e(TAG, "backup import read failed (${error.javaClass.simpleName})")
+                    BackupState.ImportFailed(problem = BackupError.READ_FAILED)
                 }
         }
     }
@@ -125,14 +135,15 @@ class BackupController(
                 try {
                     when (val outcome = importer.importBackup(pending.backup)) {
                         BackupImportOutcome.Imported -> BackupState.Imported
-                        is BackupImportOutcome.ImportedNotArmed ->
-                            BackupState.ImportedNotArmed(outcome.cause)
-                        is BackupImportOutcome.Failed -> BackupState.ImportFailed(null, outcome.cause)
+                        BackupImportOutcome.ImportedNotArmed -> BackupState.ImportedNotArmed
+                        is BackupImportOutcome.Failed ->
+                            BackupState.ImportFailed(settingsRestored = outcome.settingsRestored)
                     }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Throwable) {
-                    BackupState.ImportFailed(null, error)
+                    Log.e(TAG, "backup import failed (${error.javaClass.simpleName})")
+                    BackupState.ImportFailed(settingsRestored = null)
                 }
         }
     }
@@ -142,8 +153,21 @@ class BackupController(
         if (_state.value is BackupState.NeedsConfirmation) _state.value = BackupState.Idle
     }
 
-    /** Drops a finished outcome once a screen has shown it. */
+    /**
+     * Drops a finished outcome once a screen has shown it. A parsed-but-not-yet
+     * confirmed file is also dropped: reopening the screen must ask for a fresh
+     * file choice rather than replay an old confirmation.
+     */
     fun consume() {
-        if (!_state.value.busy) _state.value = BackupState.Idle
+        if (_state.value.inFlight) return
+        _state.value = BackupState.Idle
     }
 }
+
+private val BackupState.inFlight: Boolean
+    get() =
+        this is BackupState.Exporting ||
+            this is BackupState.Checking ||
+            this is BackupState.Importing
+
+private const val TAG = "BackupController"

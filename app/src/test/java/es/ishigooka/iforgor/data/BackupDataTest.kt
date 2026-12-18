@@ -2,7 +2,9 @@ package es.ishigooka.iforgor.data
 
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.time.Instant
@@ -16,24 +18,38 @@ class BackupDataTest {
     private fun pill(
         id: Long,
         name: String = "Aspirin",
-    ) = BackupPill(Pill(id = id, name = name), createdAt)
+        soundPath: String? = null,
+        createdAt: Instant = this.createdAt,
+    ) = BackupPill(Pill(id = id, name = name, soundPath = soundPath), createdAt)
 
     private fun rule(
         id: Long,
         pillId: Long,
-    ) = AlarmRule(id = id, pillId = pillId)
+        startDate: LocalDate? = null,
+        endDate: LocalDate? = null,
+    ) = AlarmRule(
+        id = id,
+        pillId = pillId,
+        startDate = startDate,
+        endDate = endDate,
+    )
 
     private fun dose(
         id: Long,
         ruleId: Long,
         pillId: Long,
         date: LocalDate = localDate,
+        status: DoseStatus = DoseStatus.PENDING,
+        actedAt: Instant? = null,
+        scheduledAt: Instant = this.scheduledAt,
     ) = Dose(
         id = id,
         ruleId = ruleId,
         pillId = pillId,
         localDate = date,
         scheduledAt = scheduledAt,
+        status = status,
+        actedAt = actedAt,
     )
 
     @Test
@@ -95,5 +111,122 @@ class BackupDataTest {
                 doses = listOf(dose(100, 3, 2)),
             )
         }
+    }
+
+    @Test
+    fun `P43 ids above the import ceiling are rejected`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(pills = listOf(pill(Long.MAX_VALUE)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(pills = listOf(pill(1)), rules = listOf(rule(1L shl 32, 1)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules = listOf(rule(3, 1)),
+                doses = listOf(dose(1L shl 32, 3, 1)),
+            )
+        }
+    }
+
+    @Test
+    fun `P43 dates must be supported and course windows ordered`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules = listOf(rule(3, 1, startDate = LocalDate.of(300_000_000, 1, 1))),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules =
+                    listOf(
+                        rule(
+                            3,
+                            1,
+                            startDate = LocalDate.of(2026, 12, 10),
+                            endDate = LocalDate.of(2026, 12, 1),
+                        ),
+                    ),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules = listOf(rule(3, 1)),
+                doses = listOf(dose(100, 3, 1, date = LocalDate.MAX)),
+            )
+        }
+    }
+
+    @Test
+    fun `P43 instant and text ranges are bounded`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(pills = listOf(pill(1, createdAt = Instant.MAX)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules = listOf(rule(3, 1)),
+                doses = listOf(dose(100, 3, 1, scheduledAt = Instant.MAX)),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1, name = "x".repeat(BackupLimits.MAX_NAME_LENGTH + 1))),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills =
+                    listOf(
+                        BackupPill(
+                            Pill(id = 1, name = "Aspirin", notes = "x".repeat(BackupLimits.MAX_NOTES_LENGTH + 1)),
+                            createdAt,
+                        ),
+                    ),
+            )
+        }
+    }
+
+    @Test
+    fun `P43 a custom ring sound is not part of the restore envelope`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1, soundPath = "content://media/sound")),
+            )
+        }
+    }
+
+    @Test
+    fun `P44 a pending dose without its rule is rejected`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                doses = listOf(dose(100, 3, 1)),
+            )
+        }
+    }
+
+    @Test
+    fun `P44 terminal history may outlive its rule`() {
+        val database =
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                doses =
+                    listOf(
+                        dose(
+                            100,
+                            3,
+                            1,
+                            status = DoseStatus.TAKEN,
+                            actedAt = scheduledAt.plusSeconds(60),
+                        ),
+                    ),
+            )
+
+        assertEquals(DoseStatus.TAKEN, database.doses.single().status)
     }
 }

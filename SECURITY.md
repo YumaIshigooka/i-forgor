@@ -16,8 +16,10 @@ not open a public issue for a suspected vulnerability.
 - Manual export is the only path for health data to leave the device. It writes
   plaintext JSON to a destination the user chooses through SAF; the app does not
   encrypt the backup. Imported files are untrusted input: strict UTF-8, a
-  16 MiB cap, version and shape validation, and domain/referential checks happen
-  before any local data is replaced.
+  16 MiB cap, version and shape validation, bounded ids/dates/text, no custom
+  sound path, a rule for every pending dose, and domain/referential checks happen
+  before any local data is replaced. Custom sound URI grants are device-local and
+  are not part of a backup.
 
 A compromised device or a rooted phone is outside the app's threat model; the
 database is not encrypted beyond the OS's file-based encryption.

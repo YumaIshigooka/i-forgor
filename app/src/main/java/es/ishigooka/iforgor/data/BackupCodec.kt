@@ -127,7 +127,7 @@ object BackupCodec {
             put("colorArgb", pill.colorArgb)
             putNullable("stockCount", pill.stockCount)
             put("unitsPerDose", pill.unitsPerDose)
-            putNullable("soundPath", pill.soundPath)
+            // Custom ring sounds are device-local grants; v1 does not carry them.
             put("ringStyle", pill.ringStyle.name)
             put("active", pill.active)
             put("createdAt", stored.createdAt.toString())
@@ -188,7 +188,6 @@ object BackupCodec {
                     colorArgb = json.requireInt("colorArgb"),
                     stockCount = json.requireIntOrNull("stockCount"),
                     unitsPerDose = json.requireInt("unitsPerDose"),
-                    soundPath = json.requireStringOrNull("soundPath"),
                     ringStyle = parseEnum<RingStyle>(json.requireString("ringStyle")),
                     active = json.requireBoolean("active"),
                 ),

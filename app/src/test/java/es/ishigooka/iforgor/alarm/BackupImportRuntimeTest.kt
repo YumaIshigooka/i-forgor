@@ -16,6 +16,8 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -87,6 +89,11 @@ class BackupImportRuntimeTest {
     private fun scheduledRuleRequestCodes(): List<Int> =
         shadowOf(alarmManager).scheduledAlarms.map { shadowOf(it.operation).requestCode }
 
+    private fun ringTimeoutCount(): Int =
+        shadowOf(alarmManager).scheduledAlarms.count {
+            shadowOf(it.operation).savedIntent.action == AlarmReceiver.ACTION_RING_TIMEOUT
+        }
+
     @Test
     fun `P41 import replaces data and settings and re-arms the imported rules`() =
         runBlocking {
@@ -155,9 +162,60 @@ class BackupImportRuntimeTest {
 
             val outcome = runtime.importBackup(imported)
 
-            assertTrue(outcome is BackupImportOutcome.Failed)
+            assertEquals(BackupImportOutcome.Failed(settingsRestored = true), outcome)
             assertEquals(oldSettings, settingsStore.settings.value)
-            assertEquals(oldDatabase, repository.readBackup())
+            val read = repository.readBackup()
+            assertEquals(oldDatabase, read.database)
+            assertEquals(0, read.skippedRows)
             assertEquals(listOf(1L), repository.current().pills.map { it.id })
+        }
+
+    @Test
+    fun `P47 a cancelled caller cannot split the import`() =
+        runBlocking {
+            val oldDatabase = database(pillId = 1, ruleId = 2, name = "Old")
+            settingsStore.update(AlarmSettings(graceMinutes = 30))
+            repository.replaceBackup(oldDatabase)
+            val newSettings = AlarmSettings(graceMinutes = 5)
+            val imported =
+                BackupData(
+                    database = database(pillId = 7, ruleId = 3, name = "Imported"),
+                    settings = newSettings,
+                )
+
+            val job =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    runtime.importBackup(imported)
+                }
+            job.cancel()
+            job.join()
+
+            assertEquals(newSettings, settingsStore.settings.value)
+            assertEquals(imported.database, repository.readBackup().database)
+            assertEquals(listOf(7L), repository.current().pills.map { it.id })
+        }
+
+    @Test
+    fun `P48 import cancels the previous fallback ring timeout`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Old"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+            repository.refresh()
+            val rule = repository.current().rules.single()
+            val dose = requireNotNull(repository.ensureDose(rule, now, zone))
+            runtime.onRingServiceUnavailable(listOf(dose.id))
+            assertEquals(1, ringTimeoutCount())
+
+            val outcome =
+                runtime.importBackup(
+                    BackupData(
+                        database = database(pillId = 7, ruleId = 3, name = "Imported"),
+                    ),
+                )
+
+            assertEquals(BackupImportOutcome.Imported, outcome)
+            assertEquals(0, ringTimeoutCount())
         }
 }

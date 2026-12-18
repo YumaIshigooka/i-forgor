@@ -20,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -34,10 +35,10 @@ import es.ishigooka.iforgor.data.BackupError
 /**
  * Explicit JSON backup/restore.
  *
- * The document is chosen through SAF. Export is a write of the full database
- * and settings; import first validates the file, then asks for confirmation
- * (the destructive part is the controller's confirmImport call), and only then
- * runs the app-scoped transaction and alarm reconcile.
+ * The document is chosen through SAF. Export writes the restorable database
+ * subset and settings; import first validates the file, then asks for
+ * confirmation (the destructive part is the controller's confirmImport call),
+ * and only then runs the app-scoped transaction and alarm reconcile.
  */
 @Composable
 fun BackupScreen(
@@ -45,7 +46,8 @@ fun BackupScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val state by controller.state.collectAsState()
+    val liveState by controller.state.collectAsState()
+    val state = liveState
     val busy = state.busy
     val exportLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -67,11 +69,12 @@ fun BackupScreen(
                 else -> R.string.backup_import_action
             },
         )
-    val status = backupStatus(state)
+    val status = backupStatusText(state)
     val statusError =
         state is BackupState.ExportFailed ||
             state is BackupState.ImportFailed ||
-            state is BackupState.ImportedNotArmed
+            state is BackupState.ImportedNotArmed ||
+            (state is BackupState.Exported && state.skippedRows > 0)
     val statusColor =
         if (statusError) {
             MaterialTheme.colorScheme.error
@@ -134,7 +137,7 @@ fun BackupScreen(
 
         status?.let { message ->
             Text(
-                text = stringResource(message),
+                text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = statusColor,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -146,7 +149,14 @@ fun BackupScreen(
         AlertDialog(
             onDismissRequest = controller::cancelPreparedImport,
             title = { Text(stringResource(R.string.backup_confirm_title)) },
-            text = { Text(stringResource(R.string.backup_confirm_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.sourceName?.let { name ->
+                        Text(stringResource(R.string.backup_confirm_source, name))
+                    }
+                    Text(stringResource(R.string.backup_confirm_body))
+                }
+            },
             confirmButton = {
                 TextButton(onClick = controller::confirmImport) {
                     Text(stringResource(R.string.backup_confirm_action))
@@ -182,32 +192,56 @@ private fun BackupSection(
     }
 }
 
-private fun backupStatus(state: BackupState): Int? =
+@Composable
+private fun backupStatusText(state: BackupState): String? =
     when (state) {
-        BackupState.Exporting -> R.string.backup_exporting
-        BackupState.Exported -> R.string.backup_exported
-        is BackupState.ExportFailed ->
-            if (state.problem == BackupError.TOO_LARGE) {
-                R.string.backup_export_too_large
+        BackupState.Exporting -> stringResource(R.string.backup_exporting)
+        is BackupState.Exported ->
+            if (state.skippedRows > 0) {
+                pluralStringResource(
+                    R.plurals.backup_exported_skipped,
+                    state.skippedRows,
+                    state.skippedRows,
+                )
             } else {
-                R.string.backup_export_failed
-            }
-        BackupState.Checking -> R.string.backup_checking
-        BackupState.Importing -> R.string.backup_importing
-        BackupState.Imported -> R.string.backup_imported
-        is BackupState.ImportedNotArmed -> R.string.backup_imported_not_armed
-        is BackupState.ImportFailed ->
-            when (state.problem) {
-                BackupError.TOO_LARGE -> R.string.backup_import_too_large
-                BackupError.OLDER_VERSION -> R.string.backup_import_older
-                BackupError.NEWER_VERSION -> R.string.backup_import_newer
-                BackupError.INVALID_FORMAT, BackupError.INVALID_VERSION, BackupError.INVALID_DATA ->
-                    R.string.backup_import_invalid
-                BackupError.UNREADABLE -> R.string.backup_import_unreadable
-                null -> R.string.backup_import_failed
+                stringResource(R.string.backup_exported)
             }
 
+        is BackupState.ExportFailed ->
+            stringResource(
+                when (state.problem) {
+                    BackupError.TOO_LARGE -> R.string.backup_export_too_large
+                    BackupError.INVALID_DATA -> R.string.backup_export_invalid
+                    else -> R.string.backup_export_failed
+                },
+            )
+
+        BackupState.Checking -> stringResource(R.string.backup_checking)
+        BackupState.Importing -> stringResource(R.string.backup_importing)
+        BackupState.Imported -> stringResource(R.string.backup_imported)
+        BackupState.ImportedNotArmed -> stringResource(R.string.backup_imported_not_armed)
+        is BackupState.ImportFailed -> stringResource(importFailureText(state))
         BackupState.Idle, is BackupState.NeedsConfirmation -> null
+    }
+
+private fun importFailureText(state: BackupState.ImportFailed): Int =
+    when (state.problem) {
+        BackupError.TOO_LARGE -> R.string.backup_import_too_large
+        BackupError.OLDER_VERSION -> R.string.backup_import_older
+        BackupError.NEWER_VERSION -> R.string.backup_import_newer
+        BackupError.INVALID_FORMAT,
+        BackupError.INVALID_VERSION,
+        BackupError.INVALID_DATA,
+        -> R.string.backup_import_invalid
+
+        BackupError.READ_FAILED -> R.string.backup_import_unreadable
+        BackupError.WRITE_FAILED -> R.string.backup_import_failed
+        null ->
+            when (state.settingsRestored) {
+                false -> R.string.backup_import_failed_settings
+                true -> R.string.backup_import_failed
+                null -> R.string.backup_import_failed_unknown
+            }
     }
 
 private const val EXPORT_FILE_NAME = "i-forgor-backup.json"

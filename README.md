@@ -31,6 +31,7 @@ on `main`, covered by unit and Robolectric tests:
 - explicit export/import: versioned JSON of every pill, reminder, dose and
   setting through the system file picker; import validates the file, asks for
   confirmation, then replaces the database in one transaction and re-arms alarms.
+  Custom ring sounds stay on the phone and are not part of a backup.
 
 The remaining roadmap is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan).
 The H1–H8 runtime matrix and the backup SAF checks (BK1–BK4) are **wired but
@@ -93,9 +94,10 @@ it and uploads the unsigned artifact.
   full-screen.
 - Direct Boot is not supported: alarms are restored after the first unlock.
 - Import replaces all local data; it never merges with what is already there.
-  Backups include every readable row, including terminal history older than the
-  30-day snapshot, and are capped at 16 MiB. Unreadable rows are skipped on
-  export.
+  Backups include every readable, restorable row, including terminal history
+  older than the 30-day snapshot, and are capped at 16 MiB. Unreadable or
+  unrepresentable rows are skipped on export and the screen reports the count.
+  Custom ring sounds are not backed up; restored pills use the system alarm sound.
 - History older than 30 days is not loaded into the snapshot, so it is not
   shown; the rows remain in the database and are included in an exported backup.
 

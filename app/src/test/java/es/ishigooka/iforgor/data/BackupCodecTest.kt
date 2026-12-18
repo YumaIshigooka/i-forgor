@@ -6,8 +6,10 @@ import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,7 +40,6 @@ class BackupCodecTest {
                             colorArgb = 0xFF336699.toInt(),
                             stockCount = 30,
                             unitsPerDose = 2,
-                            soundPath = "content://media/external/audio/media/42?x=%20",
                             ringStyle = RingStyle.FULL_SCREEN,
                             active = false,
                         ),
@@ -185,6 +186,54 @@ class BackupCodecTest {
         for (text in invalidCases) {
             assertEquals(BackupError.INVALID_DATA, errorOf(text))
         }
+    }
+
+    @Test
+    fun `P43 the codec enforces the import envelope`() {
+        val invalidCases =
+            listOf(
+                encodedWith { it.getJSONArray("pills").getJSONObject(0).put("id", Long.MAX_VALUE) },
+                encodedWith {
+                    it.getJSONArray("pills").getJSONObject(0).put("name", "x".repeat(BackupLimits.MAX_NAME_LENGTH + 1))
+                },
+                encodedWith {
+                    it.getJSONArray("rules").getJSONObject(0).put("startDate", "+300000000-01-01")
+                },
+                encodedWith {
+                    it.getJSONArray("rules").getJSONObject(0).put("startDate", "2028-01-01")
+                },
+                encodedWith {
+                    it.getJSONArray("doses").getJSONObject(0).put("localDate", LocalDate.MAX.toString())
+                },
+            )
+
+        for (text in invalidCases) {
+            assertEquals(BackupError.INVALID_DATA, errorOf(text))
+        }
+    }
+
+    @Test
+    fun `P43 custom ring sound fields are ignored on import`() {
+        val decoded =
+            BackupCodec.decode(
+                encodedWith {
+                    it.getJSONArray("pills").getJSONObject(0).put("soundPath", "content://media/sound")
+                },
+            )
+
+        assertNull(
+            decoded.database.pills
+                .first { it.pill.id == 7L }
+                .pill.soundPath,
+        )
+    }
+
+    @Test
+    fun `P44 the codec rejects a pending dose without its rule`() {
+        assertEquals(
+            BackupError.INVALID_DATA,
+            errorOf(encodedWith { it.put("rules", JSONArray()) }),
+        )
     }
 
     @Test

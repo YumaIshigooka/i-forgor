@@ -158,31 +158,50 @@ and no storage permission. Format 1 has one flat root:
 The fields mirror the domain models (`Pill`, `AlarmRule`, `Dose`,
 `AlarmSettings`) plus each pill's storage creation time (`createdAt` in JSON,
 `pills.created_at` in SQLite); ids are preserved so references stay intact.
-Instants are ISO-8601 strings, dates are ISO local dates and times are `HH:mm`.
-Doses are not restricted to the snapshot window: old terminal history is part of
-the backup even though it is not loaded by the UI.
+Custom ring sounds are device-local URI grants and are not part of the backup;
+a restored pill uses the system alarm sound. Instants are ISO-8601 strings,
+dates are ISO local dates and times are `HH:mm`. Doses are not restricted to the
+snapshot window: old terminal history is part of the backup even though it is
+not loaded by the UI.
 
-The file is read as strict UTF-8 through a 16 MiB byte cap; export applies the
-same cap to the text it writes. The codec validates
-the format, the version (older, newer, missing and non-integer versions have
-distinct errors), every field and the ids/references before the screen offers an
-import confirmation. Unreadable rows are skipped on export, and rules or doses
-that contradict a readable row's ownership are omitted, so a produced backup is
-always importable.
+The restore envelope bounds what an imported file may carry: positive ids within
+`1..1,000,000,000` (so derived Int PendingIntent/notification identities stay
+distinct and SQLite sequences stay sane), dates in 1900–2100 with an ordered
+course window, instants in the corresponding range, text limits (name/strength
+512 characters, notes 16,384), no custom sound path, and a rule for every
+`PENDING` dose. Terminal doses may outlive their rule. The file is read as strict
+UTF-8 through a 16 MiB byte cap; export applies the same cap to the text it
+writes. The codec validates the format, the version (older, newer, missing and
+non-integer versions have distinct errors), every field and the ids/references
+before the screen offers an import confirmation.
+
+Exports can be incomplete, but never silently: `BackupStore` returns the
+restorable database plus `skippedRows`. Unreadable rows, rules whose pill is
+unreadable, doses that contradict their rule's owner, a `PENDING` dose whose
+rule is missing, and values outside the envelope are omitted and counted; the
+screen reports the count after saving. Custom sounds are cleared rather than
+counted, because they are intentionally outside the backup.
 
 An import is two-phase:
 
 1. Read and validate the picked file. Nothing local is touched yet.
 2. Only after the user confirms, write the settings and then replace all
    `pills`, `alarm_rules`, `day_overrides` and `doses` rows in one database
-   transaction. If that transaction fails, the runtime restores the previous
-   settings. On success it clears the old alarms and notifications, then runs
-   the normal policy pass, which re-arms the imported rules. If that reconcile
-   fails the data stays imported and the screen reports `ImportedNotArmed`.
+   transaction. A confirmed import is non-cancellable once it starts, so a
+   cancellation cannot restore old settings after the SQLite commit. If the
+   database transaction fails, the runtime restores the previous settings and
+   reports whether that rollback succeeded; the UI never says "your data was
+   not changed" when it did not. On success it clears the old alarms,
+   notifications and any live ring, then runs the normal policy pass, which
+   re-arms the imported rules. If that reconcile fails the data stays imported
+   and the screen reports `ImportedNotArmed`.
 
 There is no merge in v1: import removes every pill, rule, override and dose not
-in the backup. A database-read failure during export produces no partial file;
-a transaction failure during import leaves the old database intact (P38).
+in the backup. A read failure writes no content, and a transaction failure leaves
+the old rows intact (P38). Settings and the database are still two stores (O10):
+a process death between the settings write and the database commit can leave
+imported settings with the old rows. The preferred follow-up is to move the five
+settings into SQLite (schema v3) and replace `BackupData` atomically.
 
 ## Settings
 
@@ -199,10 +218,10 @@ schema migration.
 - Robolectric + in-memory SQLite (`Db(context, name = null)`), SDK 26.
 - `P1–P31` cover round-trips, uniqueness, snooze fields, transactional
   rollback, schema version, rule edits, pill deletion, settings, and the
-  fail-loudly upgrade. `P32–P42` cover backup JSON round-trips, version and
-  format rejection, full-history export, replacement and reopen, rollback,
-  file-size limits, settings and alarm reconciliation, and the confirmation
-  gate.
+  fail-loudly upgrade. `P32–P48` cover backup JSON round-trips, version and
+  format rejection, the restore envelope, partial-export reporting, full-history
+  export, replacement and reopen, rollback, file-size limits, settings and
+  alarm reconciliation, the confirmation gate and the controller/runtime seam.
 - Tests run in CI; no emulator is required for the data layer.
 
 ## References

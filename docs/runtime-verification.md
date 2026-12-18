@@ -43,8 +43,9 @@ step 9 of [`docs/alarm-policy.md` §8.2](alarm-policy.md#82-remaining).
 - A rejected `startForeground` (background restriction, missing type,
   security) posts the fallback instead of crashing, and the fallback
   notification survives the service teardown; see H7.
-- A missing or unreadable pill sound is caught during `MediaPlayer` setup and
-  the ring uses the system-sound channel instead of stopping.
+- A missing or unreadable pill sound, or a file that opens but fails while
+  preparing asynchronously, is caught during setup or preparation and the ring
+  uses the system-sound channel instead of going silent.
 - Rotate or otherwise recreate `MainActivity` → boot catch-up does not run
   again.
 - Time zone change and time set → alarms re-armed for the new zone.
@@ -69,9 +70,9 @@ JVM suite. These rows stay unverified until recorded here.
 
 | ID | Steps | Expected |
 |---|---|---|
-| BK1 | Settings → Backup & restore → Export a file, with pills, a course window, a per-weekday time, a taken dose, old history and a non-default setting | "Backup saved."; the chosen file is versioned JSON with pills, rules, every dose and settings; no storage permission prompt |
-| BK2 | On a clean install (or after deleting data), import that file and confirm | all pills, reminders, history and settings restored; old local data gone; imported rules are armed; the widget follows |
-| BK3 | Import a truncated, non-JSON or newer-version file; cancel the confirmation on a valid file | the matching error or "Replace all local data?" cancellation; local data and alarms unchanged |
+| BK1 | Settings → Backup & restore → Export a file, with pills, a course window, a per-weekday time, a taken dose, old history and a non-default setting; include a pill with a custom sound | "Backup saved."; the chosen file is versioned JSON with pills, rules, every dose and settings, but no custom sound; the screen reports any skipped rows; no storage permission prompt |
+| BK2 | On a clean install (or after deleting data), import that file and confirm | all pills, reminders, history and settings restored; old local data gone; imported rules are armed; custom sounds are gone and restored pills use the system sound; the widget follows |
+| BK3 | Import a truncated, non-JSON or newer-version file; cancel the confirmation on a valid file | the matching error or a confirmation that names the selected file; "Replace all local data?" cancellation; local data and alarms unchanged |
 | BK4 | Make the file provider refuse access, or background/kill the app while the file is being read | no partial local data; the next launch is consistent and does not crash |
 
 ## Result log

@@ -7,6 +7,7 @@ import es.ishigooka.iforgor.data.BackupDatabase
 import es.ishigooka.iforgor.data.BackupError
 import es.ishigooka.iforgor.data.BackupException
 import es.ishigooka.iforgor.data.BackupPill
+import es.ishigooka.iforgor.data.BackupRead
 import es.ishigooka.iforgor.data.BackupStore
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
@@ -31,8 +32,9 @@ import java.time.LocalDate
 class BackupControllerTest {
     private class FakeStore(
         var database: BackupDatabase,
+        var skippedRows: Int = 0,
     ) : BackupStore {
-        override suspend fun readBackup(): BackupDatabase = database
+        override suspend fun readBackup(): BackupRead = BackupRead(database, skippedRows)
 
         override suspend fun replaceBackup(database: BackupDatabase) = error("not used in this test")
     }
@@ -52,11 +54,12 @@ class BackupControllerTest {
 
     private class FakeFiles(
         var text: String = "",
+        var name: String? = "chosen.json",
     ) : BackupFiles {
         var written: String? = null
         var readError: Throwable? = null
 
-        override fun read(uri: Uri): String = readError?.let { throw it } ?: text
+        override fun read(uri: Uri): BackupFile = readError?.let { throw it } ?: BackupFile(name, text)
 
         override fun write(
             uri: Uri,
@@ -109,12 +112,14 @@ class BackupControllerTest {
     @Test
     fun `P42 an import is not applied until the user confirms`() {
         val importer = FakeImporter()
-        val files = FakeFiles(BackupCodec.encode(sampleBackup()))
+        val files = FakeFiles(BackupCodec.encode(sampleBackup()), name = "before-device.json")
         val controller = controller(importer = importer, files = files)
 
         controller.prepareImport(uri)
 
-        assertTrue(controller.state.value is BackupState.NeedsConfirmation)
+        val prepared = controller.state.value
+        assertTrue(prepared is BackupState.NeedsConfirmation)
+        assertEquals("before-device.json", (prepared as BackupState.NeedsConfirmation).sourceName)
         assertEquals(0, importer.calls)
         assertNull(importer.imported)
 
@@ -139,6 +144,19 @@ class BackupControllerTest {
     }
 
     @Test
+    fun `P42 consume drops a pending confirmation`() {
+        val importer = FakeImporter()
+        val files = FakeFiles(BackupCodec.encode(sampleBackup()))
+        val controller = controller(importer = importer, files = files)
+        controller.prepareImport(uri)
+
+        controller.consume()
+
+        assertEquals(BackupState.Idle, controller.state.value)
+        assertEquals(0, importer.calls)
+    }
+
+    @Test
     fun `P33 a newer backup is rejected before confirmation`() {
         val root = JSONObject(BackupCodec.encode(sampleBackup()))
         root.put("version", 2)
@@ -148,50 +166,68 @@ class BackupControllerTest {
 
         controller.prepareImport(uri)
 
-        val state = controller.state.value
-        assertTrue(state is BackupState.ImportFailed)
-        assertEquals(BackupError.NEWER_VERSION, (state as BackupState.ImportFailed).problem)
+        assertEquals(
+            BackupState.ImportFailed(problem = BackupError.NEWER_VERSION),
+            controller.state.value,
+        )
         assertEquals(0, importer.calls)
     }
 
     @Test
     fun `P34 a file read failure is reported without touching local data`() {
         val importer = FakeImporter()
-        val files = FakeFiles().apply { readError = BackupException(BackupError.UNREADABLE) }
+        val files = FakeFiles().apply { readError = BackupException(BackupError.READ_FAILED) }
         val controller = controller(importer = importer, files = files)
 
         controller.prepareImport(uri)
 
-        val state = controller.state.value
-        assertTrue(state is BackupState.ImportFailed)
-        assertEquals(BackupError.UNREADABLE, (state as BackupState.ImportFailed).problem)
+        assertEquals(
+            BackupState.ImportFailed(problem = BackupError.READ_FAILED),
+            controller.state.value,
+        )
         assertEquals(0, importer.calls)
     }
 
     @Test
     fun `P38 a failed import outcome is surfaced without a success state`() {
-        val cause = IllegalStateException("database")
-        val importer = FakeImporter(BackupImportOutcome.Failed(cause))
+        val importer = FakeImporter(BackupImportOutcome.Failed(settingsRestored = true))
         val files = FakeFiles(BackupCodec.encode(sampleBackup()))
         val controller = controller(importer = importer, files = files)
         controller.prepareImport(uri)
 
         controller.confirmImport()
 
-        assertEquals(BackupState.ImportFailed(null, cause), controller.state.value)
+        assertEquals(
+            BackupState.ImportFailed(problem = null, settingsRestored = true),
+            controller.state.value,
+        )
+    }
+
+    @Test
+    fun `P38 an unrestored settings rollback is not hidden`() {
+        val importer = FakeImporter(BackupImportOutcome.Failed(settingsRestored = false))
+        val files = FakeFiles(BackupCodec.encode(sampleBackup()))
+        val controller = controller(importer = importer, files = files)
+        controller.prepareImport(uri)
+
+        controller.confirmImport()
+
+        assertEquals(
+            BackupState.ImportFailed(problem = null, settingsRestored = false),
+            controller.state.value,
+        )
     }
 
     @Test
     fun `P41 an imported-not-armed outcome is not reported as a full success`() {
-        val cause = IllegalStateException("alarms")
-        val importer = FakeImporter(BackupImportOutcome.ImportedNotArmed(cause))
+        val importer = FakeImporter(BackupImportOutcome.ImportedNotArmed)
         val files = FakeFiles(BackupCodec.encode(sampleBackup()))
         val controller = controller(importer = importer, files = files)
         controller.prepareImport(uri)
 
         controller.confirmImport()
 
-        assertEquals(BackupState.ImportedNotArmed(cause), controller.state.value)
+        assertEquals(BackupState.ImportedNotArmed, controller.state.value)
     }
 
     @Test
@@ -202,7 +238,19 @@ class BackupControllerTest {
 
         controller.exportTo(uri)
 
-        assertEquals(BackupState.Exported, controller.state.value)
+        assertEquals(BackupState.Exported(skippedRows = 0), controller.state.value)
         assertEquals(source, BackupCodec.decode(requireNotNull(files.written)))
+    }
+
+    @Test
+    fun `P45 export reports skipped rows instead of claiming completeness`() {
+        val source = sampleBackup()
+        val files = FakeFiles()
+        val store = FakeStore(source.database, skippedRows = 3)
+        val controller = controller(store = store, files = files, settings = source.settings)
+
+        controller.exportTo(uri)
+
+        assertEquals(BackupState.Exported(skippedRows = 3), controller.state.value)
     }
 }
