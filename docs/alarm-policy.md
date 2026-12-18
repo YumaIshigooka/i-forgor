@@ -440,12 +440,12 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save persists and re-arms through `AlarmRuntime.updateSettings` under the entry mutex |
 | Today & history | #35 | per-row Taken/Skip/Snooze for today, Taken late/Skip for missed, day-grouped history from the snapshot window with counted gaps (O3) |
 | Snapshot retention | #38 | 30-day terminal-dose window in the snapshot; pending/snoozed always loaded; one windowed read per write; aged missed notifications still act on the row |
+| Widget | #39 | RemoteViews home-screen widget (O8): next two pending doses with a Taken action through the existing action broadcast, updated from snapshot emissions and widget/time broadcasts; empty state; no polling, no alarm ownership |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | — | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
 | 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | — | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
 | 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | — | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
 | 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
@@ -531,7 +531,7 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | O5 | Force-stop by the user | Android cancels alarms; nothing can ring until the app runs again. Document, do not work around |
 | O6 | UI state ownership (ViewModel vs plain state holder) | **Resolved:** plain composables fed by `repository.snapshot`; the editor draft is kept across rotation/process death with `rememberSaveable` and a `Saver`, so no ViewModel dependency was needed |
 | O7 | Snooze-until target that crosses a later dose | **Resolved:** the picker allows it and warns inline; the later dose supersedes (R2) |
-| O8 | Widget toolkit (Glance vs RemoteViews) | **Proposal:** Glance unless it forces a Compose/runtime dependency jump; decide in the widget PR and record it here |
+| O8 | Widget toolkit (Glance vs RemoteViews) | **Resolved:** RemoteViews. No new dependency or Compose runtime in the launcher; minSdk 26; the existing snapshot, action broadcast and strings are reused |
 | O9 | Export format and import semantics | **Proposal:** versioned JSON of pills/rules/doses/settings; import replaces all local data after confirmation; no merge in v1 |
 
 ## 11. References

@@ -25,9 +25,11 @@ on `main`, covered by unit and Robolectric tests:
 - today and history: per-dose Taken/Skip/Snooze for today, Taken late/Skip for
   missed doses, and a day-grouped history that counts multi-day gaps,
 - a bounded snapshot: the last 30 days of terminal doses plus every pending or
-  snoozed dose; older history stays in the database but is not loaded.
+  snoozed dose; older history stays in the database but is not loaded,
+- a home-screen widget: the next two pending doses with a Taken button,
+  updated from the snapshot and the existing action broadcast; no polling.
 
-The widget and export/import are still missing; the ordered PR sequence is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The
+Export/import is still missing; the ordered PR sequence is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The
 H1–H8 runtime matrix is **wired but not device-verified**; see
 [`docs/runtime-verification.md`](docs/runtime-verification.md).
 
@@ -85,7 +87,7 @@ it and uploads the unsigned artifact.
   permission card; without them a ring can be silent, invisible or not
   full-screen.
 - Direct Boot is not supported: alarms are restored after the first unlock.
-- The widget and export/import are not built yet.
+- Export/import is not built yet.
 - History older than 30 days is not loaded into the snapshot, so it is not
   shown; the rows remain in the database.
 
