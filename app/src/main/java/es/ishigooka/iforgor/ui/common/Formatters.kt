@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.ui.common
 
+import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -26,6 +27,9 @@ class TimeFormat(
 
     fun format(time: LocalTime): String = formatter.format(time)
 }
+
+/** Non-composable access to the same setting for widgets and other non-UI code. */
+fun timeFormat(context: Context): TimeFormat = TimeFormat(DateFormat.is24HourFormat(context))
 
 @Composable
 fun rememberTimeFormat(): TimeFormat {

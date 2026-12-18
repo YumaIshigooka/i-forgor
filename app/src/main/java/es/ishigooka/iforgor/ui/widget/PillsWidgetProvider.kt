@@ -4,14 +4,13 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import es.ishigooka.iforgor.IForgorApp
 import kotlinx.coroutines.launch
 
 /**
- * Widget entry point. A launcher update, a timezone/time change or a restored
- * widget refreshes the bounded snapshot and redraws; the app-scoped snapshot
- * observer handles in-process writes.
+ * Widget entry point. A launcher update or a time/timezone change refreshes
+ * the source and redraws; the app-scoped snapshot observer handles in-process
+ * writes. All rendering goes through [WidgetUpdater].
  */
 class PillsWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
@@ -37,16 +36,10 @@ class PillsWidgetProvider : AppWidgetProvider() {
         val pending = goAsync()
         app.appScope.launch {
             try {
-                runCatching { app.container.repository.refresh() }
-                    .onFailure { Log.w(TAG, "widget snapshot refresh failed", it) }
-                app.container.widgets.updateNow()
+                app.container.widgets.refresh()
             } finally {
                 pending.finish()
             }
         }
-    }
-
-    private companion object {
-        const val TAG = "PillsWidgetProvider"
     }
 }

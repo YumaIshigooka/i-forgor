@@ -2,7 +2,10 @@ package es.ishigooka.iforgor.ui.widget
 
 import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.ui.common.TimeFormat
+import es.ishigooka.iforgor.ui.common.formatDate
 import java.time.Instant
+import java.time.ZoneId
 
 data class WidgetDose(
     val doseId: Long,
@@ -13,6 +16,34 @@ data class WidgetDose(
 data class WidgetState(
     val doses: List<WidgetDose> = emptyList(),
 )
+
+/** What the widget is allowed to say: loading, loaded data, or a failed read. */
+sealed interface WidgetDisplay {
+    data object Loading : WidgetDisplay
+
+    data object Failed : WidgetDisplay
+
+    data class Loaded(
+        val state: WidgetState,
+    ) : WidgetDisplay
+}
+
+/**
+ * The one label format for a widget dose: always date + time, in the app's
+ * canonical [TimeFormat] and an explicitly supplied zone.
+ *
+ * It deliberately never says "Today": that is relative to a clock the widget
+ * does not tick, and `updatePeriodMillis=0` means nobody would refresh it at
+ * midnight.
+ */
+fun widgetTimeLabel(
+    dueAt: Instant,
+    timeFormat: TimeFormat,
+    zone: ZoneId,
+): String {
+    val local = dueAt.atZone(zone)
+    return "${formatDate(local.toLocalDate(), timeFormat.locale)} ${timeFormat.format(local.toLocalTime())}"
+}
 
 /**
  * The next pending doses for the widget, ordered by effective due time.

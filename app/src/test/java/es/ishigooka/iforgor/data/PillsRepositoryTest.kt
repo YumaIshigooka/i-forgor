@@ -391,6 +391,16 @@ class PillsRepositoryTest {
         }
 
     @Test
+    fun `the snapshot reports loaded only after a successful read`() =
+        runBlocking {
+            assertFalse(repo.loaded.value)
+
+            repo.refresh()
+
+            assertTrue(repo.loaded.value)
+        }
+
+    @Test
     fun `P15 ensureDose refreshes a fresh snapshot and returns null for a deleted rule`() =
         runBlocking {
             val (pillId, rule) = savePillWithRule()

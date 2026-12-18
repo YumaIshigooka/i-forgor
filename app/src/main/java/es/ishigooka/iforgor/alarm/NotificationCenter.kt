@@ -4,19 +4,15 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import es.ishigooka.iforgor.MainActivity
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.ui.ring.RingActivity
 
 /** Channels and notification builders for ring, missed and foreground states. */
 @SuppressLint("MissingPermission")
@@ -74,7 +70,7 @@ class NotificationCenter(
             .setOngoing(true)
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(contentIntent())
+            .setContentIntent(DoseActionIntents.openApp(context))
             .build()
 
     fun ringNotification(
@@ -106,23 +102,23 @@ class NotificationCenter(
                 .setSilent(!useSystemSound)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion(ids, snoozeMinutes))
-                .setContentIntent(ringContentIntent(ids))
-                .setDeleteIntent(action(AlarmActionReceiver.ACTION_RING_DISMISSED, ids, 6))
+                .setContentIntent(DoseActionIntents.ringActivity(context, ids))
+                .setDeleteIntent(DoseActionIntents.ring(context, AlarmActionReceiver.ACTION_RING_DISMISSED, ids))
                 .addAction(
                     0,
                     context.getString(R.string.notification_taken),
-                    action(AlarmActionReceiver.ACTION_TAKEN, ids, 1),
+                    DoseActionIntents.ring(context, AlarmActionReceiver.ACTION_TAKEN, ids),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_snooze, snoozeMinutes),
-                    action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2),
+                    DoseActionIntents.ring(context, AlarmActionReceiver.ACTION_SNOOZE, ids),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_skip),
-                    action(AlarmActionReceiver.ACTION_SKIP, ids, 3),
+                    DoseActionIntents.ring(context, AlarmActionReceiver.ACTION_SKIP, ids),
                 )
         if (fullScreen && canUseFullScreenIntent()) {
-            builder.setFullScreenIntent(ringContentIntent(ids), true)
+            builder.setFullScreenIntent(DoseActionIntents.ringActivity(context, ids), true)
         }
         return builder.build()
     }
@@ -154,7 +150,6 @@ class NotificationCenter(
         dose: Dose,
         pill: Pill?,
     ) {
-        val ids = longArrayOf(dose.id)
         val name = pill?.name ?: context.getString(R.string.notification_missed_title)
         val notification =
             NotificationCompat
@@ -166,23 +161,15 @@ class NotificationCenter(
                 .setAutoCancel(true)
                 .setGroup(GROUP_MISSED)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setContentIntent(contentIntent())
+                .setContentIntent(DoseActionIntents.openApp(context))
                 .addAction(
                     0,
                     context.getString(R.string.notification_taken_late),
-                    action(
-                        AlarmActionReceiver.ACTION_TAKEN,
-                        ids,
-                        missedActionRequest(dose.id, 0),
-                    ),
+                    DoseActionIntents.missed(context, AlarmActionReceiver.ACTION_TAKEN, dose.id, 0),
                 ).addAction(
                     0,
                     context.getString(R.string.notification_skip),
-                    action(
-                        AlarmActionReceiver.ACTION_SKIP,
-                        ids,
-                        missedActionRequest(dose.id, 1),
-                    ),
+                    DoseActionIntents.missed(context, AlarmActionReceiver.ACTION_SKIP, dose.id, 1),
                 ).build()
         compat.notify(missedId(dose.id), notification)
     }
@@ -207,75 +194,33 @@ class NotificationCenter(
             .setOngoing(true)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(contentIntent())
+            .setContentIntent(DoseActionIntents.openApp(context))
             .addAction(
                 0,
                 context.getString(R.string.notification_taken),
-                action(AlarmActionReceiver.ACTION_TAKEN, ids, 1),
+                DoseActionIntents.ring(context, AlarmActionReceiver.ACTION_TAKEN, ids),
             ).addAction(
                 0,
                 context.getString(R.string.notification_snooze, snoozeMinutes),
-                action(AlarmActionReceiver.ACTION_SNOOZE, ids, 2),
+                DoseActionIntents.ring(context, AlarmActionReceiver.ACTION_SNOOZE, ids),
             ).addAction(
                 0,
                 context.getString(R.string.notification_skip),
-                action(AlarmActionReceiver.ACTION_SKIP, ids, 3),
+                DoseActionIntents.ring(context, AlarmActionReceiver.ACTION_SKIP, ids),
             ).build()
-
-    private fun action(
-        action: String,
-        ids: LongArray,
-        request: Int,
-    ): PendingIntent =
-        PendingIntent.getBroadcast(
-            context,
-            request,
-            Intent(context, AlarmActionReceiver::class.java)
-                .setAction(action)
-                .putExtra(AlarmActionReceiver.EXTRA_DOSE_IDS, ids),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
 
     private fun canUseFullScreenIntent(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             manager.canUseFullScreenIntent()
 
-    private fun ringContentIntent(ids: LongArray): PendingIntent =
-        PendingIntent.getActivity(
-            context,
-            RING_CONTENT_REQUEST,
-            Intent(context, RingActivity::class.java)
-                .putExtra(RingActivity.EXTRA_DOSE_IDS, ids)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
     private fun missedId(doseId: Long): Int = MISSED_BASE + (doseId xor (doseId ushr 32)).toInt()
-
-    // PendingIntent identity is request code + action/component/data; extras
-    // are not part of it. Per-dose request codes are required so two missed
-    // notifications cannot share an action target.
-    internal fun missedActionRequest(
-        doseId: Long,
-        action: Int,
-    ): Int = MISSED_ACTION_BASE + (doseId xor (doseId ushr 32)).toInt() * 2 + action
-
-    private fun contentIntent(): PendingIntent =
-        PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
 
     private companion object {
         const val CHANNEL_RING = "ring"
         const val CHANNEL_RING_FALLBACK = "ring_fallback"
         const val CHANNEL_MISSED = "missed"
         val RING_NOTIFICATION_ID = RingService.NOTIFICATION_ID
-        const val RING_CONTENT_REQUEST = 7
         const val GROUP_MISSED = "missed"
         const val MISSED_BASE = 2000
-        const val MISSED_ACTION_BASE = 20_000
     }
 }

@@ -4,11 +4,14 @@ import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.ui.common.TimeFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
 
 class WidgetStateTest {
     private val now: Instant = Instant.parse("2026-12-13T10:00:00Z")
@@ -87,6 +90,18 @@ class WidgetStateTest {
         val state = widgetState(Snapshot())
 
         assertEquals(emptyList<WidgetDose>(), state.doses)
+    }
+
+    @Test
+    fun `the label is fixed date plus time, not relative to today`() {
+        val label =
+            widgetTimeLabel(
+                dueAt = Instant.parse("2026-12-18T07:00:00Z"),
+                timeFormat = TimeFormat(is24Hour = true, locale = Locale.US),
+                zone = ZoneId.of("UTC"),
+            )
+
+        assertEquals("Dec 18, 2026 07:00", label)
     }
 
     @Test

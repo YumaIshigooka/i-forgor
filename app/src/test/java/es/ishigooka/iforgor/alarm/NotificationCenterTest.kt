@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,20 +18,6 @@ import java.time.LocalDate
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class NotificationCenterTest {
-    @Test
-    fun `per-dose missed actions use distinct request codes`() {
-        val center = NotificationCenter(ApplicationProvider.getApplicationContext<Context>())
-
-        assertNotEquals(
-            center.missedActionRequest(doseId = 1, action = 0),
-            center.missedActionRequest(doseId = 2, action = 0),
-        )
-        assertNotEquals(
-            center.missedActionRequest(doseId = 1, action = 0),
-            center.missedActionRequest(doseId = 1, action = 1),
-        )
-    }
-
     @Test
     fun `R10 the fallback notification is id 42 with per-dose actions`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
