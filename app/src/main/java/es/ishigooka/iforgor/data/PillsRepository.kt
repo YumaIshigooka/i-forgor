@@ -106,25 +106,29 @@ class PillsRepository(
     private val helper: Db,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
-) {
+) : SnapshotSource {
     private val mutex = Mutex()
 
     private val _snapshot = MutableStateFlow(Snapshot())
-    val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
+    override val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
 
-    fun current(): Snapshot = _snapshot.value
+    private val _loaded = MutableStateFlow(false)
+    override val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    override fun current(): Snapshot = _snapshot.value
 
     private val userActionFrom: Set<DoseStatus> =
         setOf(DoseStatus.PENDING, DoseStatus.MISSED)
 
     private val missedFrom: Set<DoseStatus> = setOf(DoseStatus.PENDING)
 
-    suspend fun refresh() = locked { reloadLocked() }
+    override suspend fun refresh() = locked { reloadLocked() }
 
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
     private fun reloadLocked() {
         _snapshot.value = readSnapshot(helper.writableDatabase, clock, retentionDays)
+        _loaded.value = true
     }
 
     // ---------------------------------------------------------------- pills

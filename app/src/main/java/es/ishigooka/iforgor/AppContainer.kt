@@ -14,6 +14,7 @@ import es.ishigooka.iforgor.alarm.SettingsWriteController
 import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
+import es.ishigooka.iforgor.ui.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ class AppContainer(
 ) {
     val db = Db(context)
     val repository = PillsRepository(db)
+    val widgets = WidgetUpdater(context, repository, appScope)
     val settings = SettingsStore(context)
     val scheduler = AlarmScheduler(context)
     val notifications = NotificationCenter(context)
@@ -53,5 +55,6 @@ class IForgorApp : Application() {
         super.onCreate()
         container = AppContainer(this, appScope)
         container.notifications.createChannels()
+        container.widgets.start()
     }
 }

@@ -156,4 +156,13 @@
         <item quantity="one">No doses recorded for %1$d day.</item>
         <item quantity="other">No doses recorded for %1$d days.</item>
     </plurals>
+
+    <string name="widget_name">I Forgor doses</string>
+    <string name="widget_description">Next doses with a Taken button.</string>
+    <string name="widget_title">Next doses</string>
+    <string name="widget_loading">Loading doses…</string>
+    <string name="widget_load_failed">Could not load doses</string>
+    <string name="widget_empty">No doses scheduled</string>
+    <string name="widget_unknown_pill">Unknown pill</string>
+    <string name="widget_take_description">%1$s at %2$s, mark as taken</string>
 </resources>

@@ -53,8 +53,18 @@ step 9 of [`docs/alarm-policy.md` §8.2](alarm-policy.md#82-remaining).
 - Force-stop → alarms are cancelled by Android; opening the app re-arms them.
 - Direct Boot → not supported; alarms return after the first unlock.
 
+## Widget checks (step 6)
+
+| ID | Steps | Expected |
+|---|---|---|
+| W1 | Add the widget with no pending doses, then create a schedule; also try with an unreadable database | loading then empty/next-dose state; a failed read shows the error state rather than an empty schedule; no polling |
+| W2 | Tap Taken on the widget (app process alive and after force-stop) | the runtime applies the action exactly as the notification action; the next dose or empty state replaces the row |
+| W3 | API 26: schedule write, alarm firing and action from the widget | widget updates each time; survives launcher restart |
+| W4 | API 34+: leave the widget on the home screen for a day, change timezone | no periodic polling (`updatePeriodMillis=0`), labels follow the new zone, battery behaviour unchanged |
+
 ## Result log
 
 | Date | Device | API | Case | Result | Notes |
 |---|---|---|---|---|---|
 | — | — | — | — | not run | foundation PR only |
+| — | — | — | W1–W4 | not run | widget PR only |
