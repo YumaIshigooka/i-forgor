@@ -37,18 +37,20 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 import kotlin.math.roundToInt
 
 /**
- * Global alarm timings.
+ * Global alarm timings, plus the entry point to explicit backup/restore.
  *
  * Every control is a slider bounded by [AlarmSettings]'s constants, so the
  * screen cannot produce an out-of-range value. Save goes through the
  * app-scoped [SettingsWriteController]: store write and reconcile are one
- * outcome, and the screen stays open on a failure.
+ * outcome, and the screen stays open on a failure. The backup entry point only
+ * navigates; its confirmation and write live in the backup screen/controller.
  */
 @Composable
 fun SettingsScreen(
     initial: AlarmSettings,
     writes: SettingsWriteController,
     onClose: () -> Unit,
+    onBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val draft = SettingsDraft.from(initial)
@@ -135,6 +137,20 @@ fun SettingsScreen(
             range = AlarmSettings.AUTO_SNOOZE_MAX,
             onChange = { autoMax = it },
         )
+
+        Text(
+            text = stringResource(R.string.settings_backup_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = stringResource(R.string.settings_backup_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onBackup, enabled = !busy) {
+            Text(stringResource(R.string.settings_backup_action))
+        }
 
         error?.let { message ->
             Text(

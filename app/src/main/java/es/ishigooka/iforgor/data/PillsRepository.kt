@@ -1,6 +1,5 @@
 package es.ishigooka.iforgor.data
 
-import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.core.database.sqlite.transaction
@@ -18,7 +17,6 @@ import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -106,7 +104,8 @@ class PillsRepository(
     private val helper: Db,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
-) : SnapshotSource {
+) : SnapshotSource,
+    BackupStore {
     private val mutex = Mutex()
 
     private val _snapshot = MutableStateFlow(Snapshot())
@@ -512,6 +511,35 @@ class PillsRepository(
                 ).use { cursor -> cursor.readDoses() }
         }
 
+    // ---------------------------------------------------------- backup/restore
+
+    /**
+     * Reads the whole database, not the snapshot window.
+     *
+     * The row-level mapping and the restorable-envelope filter live in
+     * [BackupRows]; this method owns the repository lock, the read transaction
+     * and publication of the matching snapshot.
+     */
+    override suspend fun readBackup(): BackupRead =
+        locked {
+            val db = helper.readableDatabase
+            db.transaction(exclusive = false) { BackupRows.read(db) }
+        }
+
+    /**
+     * Replaces every pill, rule, override and dose in one transaction.
+     *
+     * The row writers live in [BackupRows] and [DbMapping]. A failure at any
+     * point rolls the whole replacement back, so the pre-import rows and the
+     * published snapshot stay intact.
+     */
+    override suspend fun replaceBackup(database: BackupDatabase) =
+        locked {
+            val db = helper.writableDatabase
+            db.transaction { BackupRows.replace(db, database) }
+            reloadLocked()
+        }
+
     // --------------------------------------------------------------- reads
 
     private fun ruleOwner(
@@ -540,31 +568,22 @@ class PillsRepository(
         scheduledAt: Instant,
         date: LocalDate,
     ): Dose {
-        val values =
-            ContentValues().apply {
-                put("rule_id", rule.id)
-                put("pill_id", rule.pillId)
-                put("local_date", date.toString())
-                put("scheduled_at", scheduledAt.toEpochMilli())
-                put("status", DoseStatus.PENDING.name)
-                put("auto_snooze_count", 0)
-                put("snooze_count", 0)
-            }
-        val id =
-            db.insertWithOnConflict(
-                "doses",
-                null,
-                values,
-                SQLiteDatabase.CONFLICT_IGNORE,
-            )
-        if (id != -1L) {
-            return Dose(
-                id = id,
+        val pending =
+            Dose(
                 ruleId = rule.id,
                 pillId = rule.pillId,
                 localDate = date,
                 scheduledAt = scheduledAt,
             )
+        val id =
+            db.insertWithOnConflict(
+                "doses",
+                null,
+                doseValues(pending),
+                SQLiteDatabase.CONFLICT_IGNORE,
+            )
+        if (id != -1L) {
+            return pending.copy(id = id)
         }
         return queryDose(db, rule.id, date)
             ?: throw SQLiteException("Failed to insert dose for rule ${rule.id} on $date")
@@ -607,18 +626,10 @@ class PillsRepository(
         pill: Pill,
     ): Long {
         val values =
-            ContentValues().apply {
-                put("name", pill.name)
-                put("strength", pill.strength)
-                put("notes", pill.notes)
-                put("color_argb", pill.colorArgb)
-                put("stock_count", pill.stockCount)
-                put("units_per_dose", pill.unitsPerDose)
-                put("sound_path", pill.soundPath)
-                put("ring_style", pill.ringStyle.name)
-                put("active", if (pill.active) 1 else 0)
-                if (pill.id == 0L) put("created_at", System.currentTimeMillis())
-            }
+            pillValues(
+                pill = pill,
+                createdAt = if (pill.id == 0L) System.currentTimeMillis() else null,
+            )
         return if (pill.id == 0L) {
             db.insertOrThrow("pills", null, values)
         } else {
@@ -633,14 +644,7 @@ class PillsRepository(
         rule: AlarmRule,
         pillId: Long,
     ): Long {
-        val values =
-            ContentValues().apply {
-                put("pill_id", pillId)
-                put("default_minutes", toMinutes(rule.defaultTime))
-                put("enabled", if (rule.enabled) 1 else 0)
-                put("start_date", rule.startDate?.toString())
-                put("end_date", rule.endDate?.toString())
-            }
+        val values = ruleValues(rule, pillId = pillId)
         return if (rule.id == 0L) {
             db.insertOrThrow("alarm_rules", null, values)
         } else {
@@ -732,11 +736,7 @@ class PillsRepository(
                 db.insertOrThrow(
                     "day_overrides",
                     null,
-                    ContentValues().apply {
-                        put("rule_id", ruleId)
-                        put("day_of_week", day.value)
-                        put("minutes", toMinutes(time))
-                    },
+                    overrideValues(ruleId, day, time),
                 )
             }
         }
@@ -775,8 +775,6 @@ class PillsRepository(
     }
 
     // ------------------------------------------------------------- mapping
-
-    private fun toMinutes(time: LocalTime): Int = time.hour * 60 + time.minute
 
     /**
      * One dose by id, including rows outside the snapshot window.

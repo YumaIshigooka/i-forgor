@@ -131,11 +131,77 @@ the same real-v1 test pattern; do not replace this with a "drop and recreate".
 
 `android:allowBackup="false"`, and both `backup_rules.xml` and
 `data_extraction_rules.xml` exclude the database, preferences and files for
-cloud backup **and** device-to-device transfer. Health data should leave the
-device only through an explicit user action (export/import, a later PR).
+cloud backup **and** device-to-device transfer. The only way health data leaves
+the device is the explicit manual export below.
 
 `allowBackup=false` alone is not enough: on Android 12+ some manufacturers still
 perform D2D transfers, which is why the extraction rules exclude everything.
+
+### Manual export/import
+
+The settings screen opens `Backup & restore`. Export asks the system picker for a
+destination with SAF `CreateDocument` and writes a versioned JSON document;
+import asks for a source with `OpenDocument`. There is no `INTERNET` permission
+and no storage permission. Format 1 has one flat root:
+
+```json
+{
+  "format": "i-forgor-backup",
+  "version": 1,
+  "pills": [],
+  "rules": [],
+  "doses": [],
+  "settings": {}
+}
+```
+
+The fields mirror the domain models (`Pill`, `AlarmRule`, `Dose`,
+`AlarmSettings`) plus each pill's storage creation time (`createdAt` in JSON,
+`pills.created_at` in SQLite); ids are preserved so references stay intact.
+Custom ring sounds are device-local URI grants and are not part of the backup;
+a restored pill uses the system alarm sound. Instants are ISO-8601 strings,
+dates are ISO local dates and times are `HH:mm`. Doses are not restricted to the
+snapshot window: old terminal history is part of the backup even though it is
+not loaded by the UI.
+
+The restore envelope bounds what an imported file may carry: positive ids within
+`1..1,000,000,000` (so derived Int PendingIntent/notification identities stay
+distinct and SQLite sequences stay sane), dates in 1900–2100 with an ordered
+course window, instants in the corresponding range, text limits (name/strength
+512 characters, notes 16,384), no custom sound path, and a rule for every
+`PENDING` dose. Terminal doses may outlive their rule. The file is read as strict
+UTF-8 through a 16 MiB byte cap; export applies the same cap to the text it
+writes. The codec validates the format, the version (older, newer, missing and
+non-integer versions have distinct errors), every field and the ids/references
+before the screen offers an import confirmation.
+
+Exports can be incomplete, but never silently: `BackupStore` returns the
+restorable database plus `skippedRows`. Unreadable rows, rules whose pill is
+unreadable, doses that contradict their rule's owner, a `PENDING` dose whose
+rule is missing, and values outside the envelope are omitted and counted; the
+screen reports the count after saving. Custom sounds are cleared rather than
+counted, because they are intentionally outside the backup.
+
+An import is two-phase:
+
+1. Read and validate the picked file. Nothing local is touched yet.
+2. Only after the user confirms, write the settings and then replace all
+   `pills`, `alarm_rules`, `day_overrides` and `doses` rows in one database
+   transaction. A confirmed import is non-cancellable once it starts, so a
+   cancellation cannot restore old settings after the SQLite commit. If the
+   database transaction fails, the runtime restores the previous settings and
+   reports whether that rollback succeeded; the UI never says "your data was
+   not changed" when it did not. On success it clears the old alarms,
+   notifications and any live ring, then runs the normal policy pass, which
+   re-arms the imported rules. If that reconcile fails the data stays imported
+   and the screen reports `ImportedNotArmed`.
+
+There is no merge in v1: import removes every pill, rule, override and dose not
+in the backup. A read failure writes no content, and a transaction failure leaves
+the old rows intact (P38). Settings and the database are still two stores (O10):
+a process death between the settings write and the database commit can leave
+imported settings with the old rows. The preferred follow-up is to move the five
+settings into SQLite (schema v3) and replace `BackupData` atomically.
 
 ## Settings
 
@@ -152,7 +218,10 @@ schema migration.
 - Robolectric + in-memory SQLite (`Db(context, name = null)`), SDK 26.
 - `P1–P31` cover round-trips, uniqueness, snooze fields, transactional
   rollback, schema version, rule edits, pill deletion, settings, and the
-  fail-loudly upgrade.
+  fail-loudly upgrade. `P32–P48` cover backup JSON round-trips, version and
+  format rejection, the restore envelope, partial-export reporting, full-history
+  export, replacement and reopen, rollback, file-size limits, settings and
+  alarm reconciliation, the confirmation gate and the controller/runtime seam.
 - Tests run in CI; no emulator is required for the data layer.
 
 ## References
@@ -169,3 +238,5 @@ schema migration.
   https://developer.android.com/training/data-storage/room
 - DataStore (the modern preferences layer) —
   https://developer.android.com/topic/libraries/architecture/datastore
+- Storage Access Framework / document providers —
+  https://developer.android.com/training/data-storage/shared/documents-files

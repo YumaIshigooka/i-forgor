@@ -27,17 +27,22 @@ on `main`, covered by unit and Robolectric tests:
 - a bounded snapshot: the last 30 days of terminal doses plus every pending or
   snoozed dose; older history stays in the database but is not loaded,
 - a home-screen widget: the next two pending doses with a Taken button,
-  updated from the snapshot and the existing action broadcast; no polling.
+  updated from the snapshot and the existing action broadcast; no polling,
+- explicit export/import: versioned JSON of every pill, reminder, dose and
+  setting through the system file picker; import validates the file, asks for
+  confirmation, then replaces the database in one transaction and re-arms alarms.
+  Custom ring sounds stay on the phone and are not part of a backup.
 
-Export/import is still missing; the ordered PR sequence is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The
-H1–H8 runtime matrix is **wired but not device-verified**; see
-[`docs/runtime-verification.md`](docs/runtime-verification.md).
+The remaining roadmap is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan).
+The H1–H8 runtime matrix and the backup SAF checks (BK1–BK4) are **wired but
+not device-verified**; see [`docs/runtime-verification.md`](docs/runtime-verification.md).
 
 ## Principles
 
 - **Offline by default.** No `INTERNET` permission, no analytics, no network SDKs.
 - **Your data stays on the phone.** Cloud backup and device-to-device transfer
-  are opted out; export/import is a planned explicit feature.
+  are opted out; the only way data leaves the device is an explicit export the
+  user saves through the system file picker.
 - **No ads.**
 - **No background polling.** Alarms are exact when the user grants exact-alarm
   access; otherwise the scheduler falls back to an inexact alarm. Nothing polls
@@ -65,9 +70,10 @@ it and uploads the unsigned artifact.
 | Layer | Responsibility |
 |---|---|
 | `domain/` | pure models, schedule math, alarm policy; no Android, no clock |
-| `data/` | SQLite schema and repository; transactions, state machine, snapshot |
+| `data/` | SQLite schema and repository; transactions, state machine, snapshot, versioned backup JSON |
+| `backup/` | SAF document I/O and the app-scoped export/import confirmation flow |
 | `alarm/` | AlarmManager, boot receiver, ring service, notifications, runtime |
-| `ui/` | Compose theme, permission card, pill list/editor and the ring screen |
+| `ui/` | Compose theme, permission card, pill/editor/settings/history/backup/ring screens and the home-screen widget |
 | `docs/` | alarm contract and roadmap, persistence decisions, testing standard, device matrix |
 
 ## Documentation
@@ -87,9 +93,13 @@ it and uploads the unsigned artifact.
   permission card; without them a ring can be silent, invisible or not
   full-screen.
 - Direct Boot is not supported: alarms are restored after the first unlock.
-- Export/import is not built yet.
+- Import replaces all local data; it never merges with what is already there.
+  Backups include every readable, restorable row, including terminal history
+  older than the 30-day snapshot, and are capped at 16 MiB. Unreadable or
+  unrepresentable rows are skipped on export and the screen reports the count.
+  Custom ring sounds are not backed up; restored pills use the system alarm sound.
 - History older than 30 days is not loaded into the snapshot, so it is not
-  shown; the rows remain in the database.
+  shown; the rows remain in the database and are included in an exported backup.
 
 ## License
 

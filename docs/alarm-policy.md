@@ -420,10 +420,10 @@ device-verification PR is §8.2 step 9.
 
 ## 8. PR plan
 
-`main` is through PR #30 (2026-12-09). §8.1 records what shipped; §8.2 is the
-remaining sequence. Each step of §8.2 is one PR and the step order is the
-dependency order — do not start a step before the steps it depends on are merged.
-A step that outgrows its scope is split and stacked, not merged wide.
+§8.1 records what has shipped; §8.2 is the remaining sequence. Each step of §8.2
+is one PR and the step order is the dependency order — do not start a step
+before the steps it depends on are merged. A step that outgrows its scope is
+split and stacked, not merged wide.
 
 ### 8.1 Delivered
 
@@ -441,12 +441,12 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Today & history | #35 | per-row Taken/Skip/Snooze for today, Taken late/Skip for missed, day-grouped history from the snapshot window with counted gaps (O3) |
 | Snapshot retention | #38 | 30-day terminal-dose window in the snapshot; pending/snoozed always loaded; one windowed read per write; aged missed notifications still act on the row |
 | Widget | #39 | RemoteViews home-screen widget (O8): next two pending doses with a Taken action through the existing action broadcast; one `DoseActionIntents` owner for PendingIntent identity; loading/empty/error states, absolute date+time labels, one row template; updates from snapshot emissions and widget/time broadcasts; no polling, no alarm ownership |
+| Export / import | #40 | Versioned JSON through SAF `CreateDocument`/`OpenDocument` (O9): full readable database (pills, rules, overrides and every dose, not the snapshot window) plus settings; custom ring sounds are device-local and omitted; the restore envelope bounds ids, dates and text, drops custom sound paths and requires a rule for every PENDING dose; export reports skipped rows; the file is size-bounded, strict-UTF-8 and validated before confirmation; a confirmed import is non-cancellable, replaces every row in one transaction, restores settings on failure (reporting a failed restore), clears old alarms/notifications and re-arms; O10 records the remaining two-store process-death window; no network or storage permission |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | — | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
 | 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | — | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
 | 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
 | 10 | `release` | Distribution readiness: LICENSE, signing with the keystore outside the repo, versioning (already environment-driven), privacy statement and store text. | 9 | a signed release build from CI secrets; the README licence statement replaced |
@@ -486,6 +486,23 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | P29 | `ensureDoses` materializes a batch in one pass |
 | P30 | pill and dose invariants |
 | P31 | `deletePendingDose` removes only pending rows |
+| P32 | backup JSON round-trips every restorable field, including hostile text |
+| P33 | older, newer, missing and non-integer backup versions are rejected |
+| P34 | malformed, unknown-format and invalid-value backups are rejected before confirmation |
+| P35 | a backup includes terminal dose history outside the snapshot window |
+| P36 | a database backup round-trips into a fresh database and survives reopen |
+| P37 | an import replaces all local pills, rules and doses |
+| P38 | a failed import transaction leaves the old data and settings intact |
+| P39 | invalid backup graphs (duplicate ids, missing pill, duplicate rule/date, wrong owner) are rejected |
+| P40 | oversized backup text is rejected before parsing |
+| P41 | an import applies settings, clears old notifications and re-arms the imported rules |
+| P42 | an import is not applied until the user confirms; cancelling leaves local data untouched |
+| P43 | the restore envelope bounds ids, instants, dates, course windows and text, and drops custom sound paths |
+| P44 | a PENDING dose requires its rule; terminal history may outlive a rule |
+| P45 | export clears custom sounds and reports unreadable or unrepresentable rows as skipped |
+| P46 | controller → runtime → repository export/import round-trip with only the file seam faked |
+| P47 | a confirmed import completes even when its caller is cancelled |
+| P48 | an import cancels a fallback ring timeout that belongs to the previous data |
 
 ### 8.4 Not planned for v0.x
 
@@ -498,7 +515,7 @@ A step that outgrows its scope is split and stacked, not merged wide.
 ### 8.5 Rules for this table
 
 - One PR per step. Update this table in the PR that changes it, not in a later one.
-- New behaviour gets a case ID in §7 before it gets a UI, and the PR description lists the IDs.
+- New behaviour gets a case ID in §7 (alarm policy) or §8.3 (persistence) before it gets a UI, and the PR description lists the IDs.
 - UI PRs keep policy decisions out of `BroadcastReceiver`, `Service`, `Activity` and composables.
 - A device claim needs a filled row in `docs/runtime-verification.md`; until then it is "wired, unverified".
 
@@ -532,7 +549,8 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | O6 | UI state ownership (ViewModel vs plain state holder) | **Resolved:** plain composables fed by `repository.snapshot`; the editor draft is kept across rotation/process death with `rememberSaveable` and a `Saver`, so no ViewModel dependency was needed |
 | O7 | Snooze-until target that crosses a later dose | **Resolved:** the picker allows it and warns inline; the later dose supersedes (R2) |
 | O8 | Widget toolkit (Glance vs RemoteViews) | **Resolved:** RemoteViews. No new dependency or Compose runtime in the launcher; minSdk 26; the existing snapshot, action broadcast and strings are reused |
-| O9 | Export format and import semantics | **Proposal:** versioned JSON of pills/rules/doses/settings; import replaces all local data after confirmation; no merge in v1 |
+| O9 | Export format and import semantics | **Resolved:** versioned JSON of pills/rules/doses/settings; custom sounds are device-local and omitted; import replaces all local data after confirmation; no merge in v1 |
+| O10 | Import atomicity across settings and SQLite | **Open follow-up:** settings still live in `SharedPreferences`. A confirmed import is non-cancellable and restores settings when the database transaction fails, but a process death between the settings write and the commit is not journaled. Preferred fix: move the five settings into SQLite (schema v3) and replace all of `BackupData` in one transaction. |
 
 ## 11. References
 

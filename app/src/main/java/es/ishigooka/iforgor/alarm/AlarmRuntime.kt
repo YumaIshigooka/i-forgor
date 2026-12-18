@@ -1,11 +1,16 @@
 package es.ishigooka.iforgor.alarm
 
 import android.content.Context
+import android.util.Log
+import es.ishigooka.iforgor.backup.BackupImportOutcome
+import es.ishigooka.iforgor.backup.BackupImporter
+import es.ishigooka.iforgor.data.BackupData
 import es.ishigooka.iforgor.data.DosePlan
 import es.ishigooka.iforgor.data.EnsureDoseRequest
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.RescheduleRequest
 import es.ishigooka.iforgor.data.SettingsStore
+import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
@@ -17,8 +22,10 @@ import es.ishigooka.iforgor.domain.TimeoutDecision
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -42,8 +49,12 @@ class AlarmRuntime(
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ScheduleReconciler,
     SettingsUpdater,
+    BackupImporter,
     DoseActionRuntime {
     private val entryMutex = Mutex()
+
+    /** The ids of the last runtime-owned fallback ring timeout, for import cleanup. */
+    private var fallbackRingIds: LongArray? = null
 
     /**
      * Reconciles alarms after a schedule write (R8). The editor is foreground
@@ -82,6 +93,79 @@ class AlarmRuntime(
                 SettingsOutcome.SavedNotArmed(error)
             }
         }
+
+    /**
+     * Replaces the database and settings with a confirmed backup and reconciles
+     * alarms under the same entry mutex as every other runtime pass.
+     *
+     * A confirmed import is deliberately non-cancellable: once called, it either
+     * completes or returns a truthful outcome. This closes the window where a
+     * cancellation after the SQLite commit used to restore old settings while
+     * leaving the new rows behind. Settings still live in SharedPreferences, so
+     * a process death between the settings write and the database commit is not
+     * journaled; see O10 in docs/alarm-policy.md.
+     */
+    override suspend fun importBackup(backup: BackupData): BackupImportOutcome =
+        withContext(NonCancellable) {
+            entryMutex.withLock { importBackupLocked(backup) }
+        }
+
+    private suspend fun importBackupLocked(backup: BackupData): BackupImportOutcome {
+        val previous =
+            try {
+                repository.refresh()
+                repository.current()
+            } catch (error: Throwable) {
+                Log.e("AlarmRuntime", "backup import could not read the snapshot", error)
+                return BackupImportOutcome.Failed(settingsRestored = true)
+            }
+        val previousSettings = settings.settings.value
+        try {
+            settings.update(backup.settings)
+        } catch (error: Throwable) {
+            Log.e("AlarmRuntime", "backup import could not write settings", error)
+            return BackupImportOutcome.Failed(settingsRestored = restoreSettings(previousSettings))
+        }
+        try {
+            repository.replaceBackup(backup.database)
+        } catch (error: Throwable) {
+            Log.e("AlarmRuntime", "backup import could not replace the database", error)
+            return BackupImportOutcome.Failed(settingsRestored = restoreSettings(previousSettings))
+        }
+        return try {
+            clearPreviousRuntime(previous)
+            evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+            BackupImportOutcome.Imported
+        } catch (error: Throwable) {
+            Log.e("AlarmRuntime", "backup import could not re-arm alarms", error)
+            BackupImportOutcome.ImportedNotArmed
+        }
+    }
+
+    /** Restores previous preferences; false means the caller must not claim they are unchanged. */
+    private fun restoreSettings(value: AlarmSettings): Boolean =
+        try {
+            settings.update(value)
+            true
+        } catch (error: Throwable) {
+            Log.e("AlarmRuntime", "backup import could not restore settings", error)
+            false
+        }
+
+    /** Removes alarms, notifications and a live ring that belong to replaced rows. */
+    private fun clearPreviousRuntime(previous: Snapshot) {
+        previous.rules.forEach { scheduler.cancel(it.id) }
+        previous.doses.forEach { scheduler.cancelSnooze(it.id) }
+        fallbackRingIds?.let { scheduler.cancelRingTimeout(it) }
+        fallbackRingIds = null
+        ringSession.end()?.let { ring ->
+            scheduler.cancelRingTimeout(ring.doseIds.toLongArray())
+        }
+        // Also covers a fallback ring or an in-flight service start that is not
+        // represented by the ring session. stopService is a no-op when idle.
+        RingService.stop(context)
+        notifications.cancelAll()
+    }
 
     suspend fun onBoot(allowService: Boolean = true) =
         entryMutex.withLock {
@@ -379,16 +463,18 @@ class AlarmRuntime(
 
     private fun showFallback(
         doses: List<Dose>,
-        snapshot: es.ishigooka.iforgor.data.Snapshot,
+        snapshot: Snapshot,
         now: Instant,
     ) {
+        val ids = doses.map { it.id }.toLongArray()
+        fallbackRingIds = ids
         notifications.showRingFallback(
             doses = doses,
             pills = snapshot.pills.associateBy { it.id },
             snoozeMinutes = settings.settings.value.defaultSnoozeMinutes,
         )
         scheduler.scheduleRingTimeout(
-            doses.map { it.id }.toLongArray(),
+            ids,
             now.plusSeconds(
                 settings.settings.value.ringTimeoutSeconds
                     .toLong(),

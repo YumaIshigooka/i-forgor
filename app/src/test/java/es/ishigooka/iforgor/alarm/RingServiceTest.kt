@@ -2,6 +2,7 @@ package es.ishigooka.iforgor.alarm
 
 import android.app.NotificationManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.IForgorApp
@@ -20,6 +21,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.util.DataSource
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -90,5 +93,38 @@ class RingServiceTest {
         assertNotNull(posted)
         assertEquals("ring_fallback", posted.channelId)
         controller.destroy()
+    }
+
+    @Test
+    fun `an asynchronous sound failure falls back to the system-sound channel`() {
+        val soundPath = "file:///music/broken.mp3"
+        ShadowMediaPlayer.addMediaInfo(
+            DataSource.toDataSource(app, Uri.parse(soundPath)),
+            ShadowMediaPlayer.MediaInfo(1_000, 0),
+        )
+        var created: ShadowMediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { _, shadow -> created = shadow }
+        try {
+            val dose = seedDose(soundPath)
+            val controller = Robolectric.buildService(RingService::class.java).create()
+            val intent =
+                Intent(app, RingService::class.java)
+                    .putExtra(RingService.EXTRA_DOSE_IDS, longArrayOf(dose.id))
+
+            controller.get().onStartCommand(intent, 0, 0)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("ring", postedNotification().channelId)
+
+            requireNotNull(created).invokeErrorListener(1, 0)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val fallback = postedNotification()
+            assertNotNull(fallback)
+            assertEquals("ring_fallback", fallback.channelId)
+            controller.destroy()
+        } finally {
+            ShadowMediaPlayer.setCreateListener(null)
+            ShadowMediaPlayer.resetStaticState()
+        }
     }
 }

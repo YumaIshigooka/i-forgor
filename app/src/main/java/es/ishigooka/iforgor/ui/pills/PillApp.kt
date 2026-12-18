@@ -12,16 +12,19 @@ import es.ishigooka.iforgor.AppContainer
 import es.ishigooka.iforgor.alarm.DoseActionState
 import es.ishigooka.iforgor.alarm.SettingsWriteState
 import es.ishigooka.iforgor.alarm.WriteState
+import es.ishigooka.iforgor.ui.backup.BackupScreen
 import es.ishigooka.iforgor.ui.history.HistoryScreen
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.settings.SettingsScreen
 
 /**
- * Home routing: list, editor and settings as one typed, saveable route.
+ * Home routing: list, editor, settings, history and backup as one typed,
+ * saveable route.
  *
  * Back policy is per route: the editor absorbs Back while a pill write runs,
- * settings absorbs it only while its own write runs, and closing a route drops
- * only that route's write outcome.
+ * settings absorbs it only while its own write runs, backup absorbs it while a
+ * file operation or confirmation is pending, and closing a route drops only
+ * that route's outcome.
  */
 @Composable
 fun PillApp(
@@ -38,10 +41,12 @@ fun PillApp(
     val pillWriteState by container.pillWrites.state.collectAsState()
     val settingsWriteState by container.settingsWrites.state.collectAsState()
     val doseActionState by container.doseActions.state.collectAsState()
+    val backupState by container.backup.state.collectAsState()
     val settings by container.settings.settings.collectAsState()
     val pillBusy = pillWriteState is WriteState.Running
     val settingsBusy = settingsWriteState is SettingsWriteState.Running
     val doseBusy = doseActionState is DoseActionState.Running
+    val backupBusy = backupState.busy
 
     BackHandler(enabled = route !is HomeRoute.List) {
         when (route) {
@@ -55,6 +60,12 @@ fun PillApp(
                 if (!doseBusy) {
                     container.doseActions.consume()
                     route = HomeRoute.List
+                }
+
+            HomeRoute.Backup ->
+                if (!backupBusy) {
+                    container.backup.consume()
+                    route = HomeRoute.Settings
                 }
 
             else ->
@@ -73,6 +84,21 @@ fun PillApp(
                 onClose = {
                     container.settingsWrites.consume()
                     route = HomeRoute.List
+                },
+                onBackup = {
+                    container.backup.consume()
+                    route = HomeRoute.Backup
+                },
+                modifier = modifier,
+            )
+        }
+
+        HomeRoute.Backup -> {
+            BackupScreen(
+                controller = container.backup,
+                onClose = {
+                    container.backup.consume()
+                    route = HomeRoute.Settings
                 },
                 modifier = modifier,
             )
