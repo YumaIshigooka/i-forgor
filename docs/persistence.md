@@ -105,12 +105,19 @@ global skip (fail safe). Unrelated stale doses are still deleted and their
 snoozes cancelled, and terminal history is never touched (P28).
 `ensureDoses` materializes a boot batch with one snapshot refresh (P29).
 
-v2 still keeps the full dose history and reloads the whole snapshot after a
-write that changes rows. `applyDosePlan` already collapses a policy pass to one
-transaction and one published snapshot, but a cold start still reads all
-history. That is the remaining performance debt: the `scheduled_at` index
-supports the sort, and a targeted refresh/retention window is the next
-persistence change before history grows.
+The snapshot loads only the last `DOSE_RETENTION_DAYS` (30) days of terminal
+doses plus every `PENDING` dose — open or snoozed, regardless of age. Older
+terminal rows stay in the database (so export/import and aged missed
+notifications can still act on them) but are not loaded. One windowed read
+runs after every write; `readSnapshot` is the single load seam.
+
+The window query is two index-backed branches (pending by
+`idx_doses_status_scheduled`, dated rows by `idx_doses_local_date`) instead of
+an `OR`/`NOT GLOB` predicate, so the returned work is bounded and the planner
+does not fall back to scanning the whole table. The trade-off is explicit:
+corrupt-row detection covers the rows the window reads. A corrupt `PENDING`
+dose always loads; a corrupt terminal row whose date places it outside the
+window is treated like any other out-of-window row and is not counted.
 
 ## Migrations
 

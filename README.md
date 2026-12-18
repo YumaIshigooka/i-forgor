@@ -23,7 +23,9 @@ on `main`, covered by unit and Robolectric tests:
 - a settings screen for the grace period, ring duration, snooze defaults and the
   automatic-snooze limit; saving reconciles the alarms once,
 - today and history: per-dose Taken/Skip/Snooze for today, Taken late/Skip for
-  missed doses, and a day-grouped history that counts multi-day gaps.
+  missed doses, and a day-grouped history that counts multi-day gaps,
+- a bounded snapshot: the last 30 days of terminal doses plus every pending or
+  snoozed dose; older history stays in the database but is not loaded.
 
 The widget and export/import are still missing; the ordered PR sequence is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan). The
 H1–H8 runtime matrix is **wired but not device-verified**; see
@@ -84,8 +86,8 @@ it and uploads the unsigned artifact.
   full-screen.
 - Direct Boot is not supported: alarms are restored after the first unlock.
 - The widget and export/import are not built yet.
-- The snapshot is still read in full; a retention window and targeted refresh
-  are the next persistence change ([persistence](docs/persistence.md)).
+- History older than 30 days is not loaded into the snapshot, so it is not
+  shown; the rows remain in the database.
 
 ## License
 

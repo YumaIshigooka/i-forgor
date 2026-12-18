@@ -439,12 +439,12 @@ A step that outgrows its scope is split and stacked, not merged wide.
 | Ring completion | #33 | snooze-until picker with the R4 crossing warning; per-pill ring style and sound in the editor (H4) |
 | Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save persists and re-arms through `AlarmRuntime.updateSettings` under the entry mutex |
 | Today & history | #35 | per-row Taken/Skip/Snooze for today, Taken late/Skip for missed, day-grouped history from the snapshot window with counted gaps (O3) |
+| Snapshot retention | #38 | 30-day terminal-dose window in the snapshot; pending/snoozed always loaded; one windowed read per write; aged missed notifications still act on the row |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 5 | `data/retention` | Bounded snapshot: retention window plus targeted refresh so a cold start stops reading all history, as promised in `docs/persistence.md`; open and snoozed doses stay regardless of age. | — | P1–P31 unchanged; window boundary tests (exactly N days, older, `PENDING` inside/outside); migration steps if the change needs one |
 | 6 | `widget` | Home-screen widget: next dose(s) and a Taken action, updated from the published snapshot and existing broadcasts — never by polling and never by owning an alarm. Pick Glance or RemoteViews in the PR (O8). | — | update on schedule write and on action; empty state; accessibility; device check on API 26 and 34+ refresh/battery behaviour |
 | 7 | `data/export-import` | Explicit export/import: versioned JSON of pills, rules, doses and settings through SAF `CreateDocument`/`OpenDocument`; no network; import replaces local data only after confirmation. | — | round-trip and reopen; older/newer/invalid version; hostile and oversized text; an interrupted import leaves the old data intact |
 | 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | — | the harness the H matrix needs; semantics; no device-only claim without a recorded run |

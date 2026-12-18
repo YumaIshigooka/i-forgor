@@ -21,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -34,12 +35,13 @@ class PillDraftSaveTest {
     private lateinit var repository: PillsRepository
     private lateinit var editor: ScheduleEditor
     private val zone: ZoneId = ZoneId.of("Europe/Madrid")
+    private val clock: Clock = Clock.fixed(Instant.parse("2026-12-10T12:00:00Z"), zone)
 
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Db(context, name = null) // in-memory
-        repository = PillsRepository(db)
+        repository = PillsRepository(db, clock)
         editor = ScheduleEditor(repository) { }
     }
 
