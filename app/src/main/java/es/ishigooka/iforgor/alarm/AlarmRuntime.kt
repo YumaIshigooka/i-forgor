@@ -1,11 +1,15 @@
 package es.ishigooka.iforgor.alarm
 
 import android.content.Context
+import es.ishigooka.iforgor.backup.BackupImportOutcome
+import es.ishigooka.iforgor.backup.BackupImporter
+import es.ishigooka.iforgor.data.BackupData
 import es.ishigooka.iforgor.data.DosePlan
 import es.ishigooka.iforgor.data.EnsureDoseRequest
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.RescheduleRequest
 import es.ishigooka.iforgor.data.SettingsStore
+import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
@@ -42,6 +46,7 @@ class AlarmRuntime(
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ScheduleReconciler,
     SettingsUpdater,
+    BackupImporter,
     DoseActionRuntime {
     private val entryMutex = Mutex()
 
@@ -82,6 +87,64 @@ class AlarmRuntime(
                 SettingsOutcome.SavedNotArmed(error)
             }
         }
+
+    /**
+     * Replaces the database and settings with a confirmed backup and reconciles
+     * alarms under the same entry mutex as every other runtime pass.
+     *
+     * The settings update happens first so a failed database replacement never
+     * leaves only a partial import; the previous settings are restored when the
+     * transaction fails. After the replacement, alarms and notifications that
+     * belong to the old data are torn down before the normal policy pass re-arms
+     * the imported schedule.
+     */
+    override suspend fun importBackup(backup: BackupData): BackupImportOutcome =
+        entryMutex.withLock {
+            repository.refresh()
+            val previous = repository.current()
+            val previousSettings = settings.settings.value
+            try {
+                settings.update(backup.settings)
+                repository.replaceBackup(backup.database)
+            } catch (cancellation: CancellationException) {
+                restoreSettings(previousSettings)
+                throw cancellation
+            } catch (error: Throwable) {
+                restoreSettings(previousSettings)
+                return@withLock BackupImportOutcome.Failed(error)
+            }
+            try {
+                clearPreviousRuntime(previous)
+                evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+                BackupImportOutcome.Imported
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                BackupImportOutcome.ImportedNotArmed(error)
+            }
+        }
+
+    /** Best-effort rollback; the original import error is the useful one. */
+    private fun restoreSettings(value: AlarmSettings) {
+        try {
+            settings.update(value)
+        } catch (_: Throwable) {
+            // The database was not changed; keep the original failure outcome.
+        }
+    }
+
+    /** Removes alarms, notifications and a live ring that belong to replaced rows. */
+    private fun clearPreviousRuntime(previous: Snapshot) {
+        previous.rules.forEach { scheduler.cancel(it.id) }
+        previous.doses.forEach { scheduler.cancelSnooze(it.id) }
+        ringSession.end()?.let { ring ->
+            scheduler.cancelRingTimeout(ring.doseIds.toLongArray())
+        }
+        // Also covers a fallback ring or an in-flight service start that is not
+        // represented by the ring session. stopService is a no-op when idle.
+        RingService.stop(context)
+        notifications.cancelAll()
+    }
 
     suspend fun onBoot(allowService: Boolean = true) =
         entryMutex.withLock {

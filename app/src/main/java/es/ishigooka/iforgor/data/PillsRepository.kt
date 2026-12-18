@@ -106,7 +106,8 @@ class PillsRepository(
     private val helper: Db,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
-) : SnapshotSource {
+) : SnapshotSource,
+    BackupStore {
     private val mutex = Mutex()
 
     private val _snapshot = MutableStateFlow(Snapshot())
@@ -510,6 +511,144 @@ class PillsRepository(
                     "SELECT * FROM doses WHERE local_date BETWEEN ? AND ? ORDER BY scheduled_at",
                     arrayOf(from.toString(), to.toString()),
                 ).use { cursor -> cursor.readDoses() }
+        }
+
+    // ---------------------------------------------------------- backup/restore
+
+    /**
+     * Reads the whole database, not the snapshot window.
+     *
+     * Unreadable rows are skipped like the snapshot does. Rules whose pill was
+     * unreadable are dropped, and so are doses that contradict a readable
+     * rule's owner, so an export is always a graph the importer will accept.
+     */
+    override suspend fun readBackup(): BackupDatabase =
+        locked {
+            val db = helper.readableDatabase
+            db.transaction(exclusive = false) {
+                val overrides = readOverrides(db)
+                val pills =
+                    db.rawQuery("SELECT * FROM pills ORDER BY created_at, id", null).use { cursor ->
+                        buildList {
+                            while (cursor.moveToNext()) {
+                                runCatching {
+                                    BackupPill(
+                                        pill = cursor.toPill(),
+                                        createdAt =
+                                            Instant.ofEpochMilli(
+                                                cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                                            ),
+                                    )
+                                }.getOrNull()?.let(::add)
+                            }
+                        }
+                    }
+                val knownPills = pills.mapTo(mutableSetOf()) { it.pill.id }
+                val rules =
+                    db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { cursor ->
+                        buildList {
+                            while (cursor.moveToNext()) {
+                                runCatching {
+                                    val id = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                                    cursor.toAlarmRule(overrides[id].orEmpty())
+                                }.getOrNull()
+                                    ?.takeIf { it.pillId in knownPills }
+                                    ?.let(::add)
+                            }
+                        }
+                    }
+                val ruleOwners = rules.associate { it.id to it.pillId }
+                val doses =
+                    db.rawQuery("SELECT * FROM doses ORDER BY id", null).use { cursor ->
+                        cursor.readDoses().filter { dose ->
+                            val owner = ruleOwners[dose.ruleId]
+                            owner == null || owner == dose.pillId
+                        }
+                    }
+                BackupDatabase(pills = pills, rules = rules, doses = doses)
+            }
+        }
+
+    /**
+     * Replaces every pill, rule, override and dose in one transaction.
+     *
+     * The rows are deleted and reinserted with their original ids and creation
+     * times. A failure at any point rolls the whole replacement back, so the
+     * pre-import rows and the published snapshot stay intact.
+     */
+    override suspend fun replaceBackup(database: BackupDatabase) =
+        locked {
+            val db = helper.writableDatabase
+            db.transaction {
+                db.delete("doses", null, null)
+                db.delete("day_overrides", null, null)
+                db.delete("alarm_rules", null, null)
+                db.delete("pills", null, null)
+                for (stored in database.pills) {
+                    val pill = stored.pill
+                    db.insertOrThrow(
+                        "pills",
+                        null,
+                        ContentValues().apply {
+                            put("id", pill.id)
+                            put("name", pill.name)
+                            put("strength", pill.strength)
+                            put("notes", pill.notes)
+                            put("color_argb", pill.colorArgb)
+                            put("stock_count", pill.stockCount)
+                            put("units_per_dose", pill.unitsPerDose)
+                            put("sound_path", pill.soundPath)
+                            put("ring_style", pill.ringStyle.name)
+                            put("active", if (pill.active) 1 else 0)
+                            put("created_at", stored.createdAt.toEpochMilli())
+                        },
+                    )
+                }
+                for (rule in database.rules) {
+                    db.insertOrThrow(
+                        "alarm_rules",
+                        null,
+                        ContentValues().apply {
+                            put("id", rule.id)
+                            put("pill_id", rule.pillId)
+                            put("default_minutes", toMinutes(rule.defaultTime))
+                            put("enabled", if (rule.enabled) 1 else 0)
+                            put("start_date", rule.startDate?.toString())
+                            put("end_date", rule.endDate?.toString())
+                        },
+                    )
+                    for ((day, time) in rule.overrides) {
+                        db.insertOrThrow(
+                            "day_overrides",
+                            null,
+                            ContentValues().apply {
+                                put("rule_id", rule.id)
+                                put("day_of_week", day.value)
+                                put("minutes", toMinutes(time))
+                            },
+                        )
+                    }
+                }
+                for (dose in database.doses) {
+                    db.insertOrThrow(
+                        "doses",
+                        null,
+                        ContentValues().apply {
+                            put("id", dose.id)
+                            put("rule_id", dose.ruleId)
+                            put("pill_id", dose.pillId)
+                            put("local_date", dose.localDate.toString())
+                            put("scheduled_at", dose.scheduledAt.toEpochMilli())
+                            put("status", dose.status.name)
+                            put("acted_at", dose.actedAt?.toEpochMilli())
+                            put("snoozed_until", dose.snoozedUntil?.toEpochMilli())
+                            put("auto_snooze_count", dose.autoSnoozeCount)
+                            put("snooze_count", dose.snoozeCount)
+                        },
+                    )
+                }
+            }
+            reloadLocked()
         }
 
     // --------------------------------------------------------------- reads

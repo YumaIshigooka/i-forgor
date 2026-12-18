@@ -131,11 +131,58 @@ the same real-v1 test pattern; do not replace this with a "drop and recreate".
 
 `android:allowBackup="false"`, and both `backup_rules.xml` and
 `data_extraction_rules.xml` exclude the database, preferences and files for
-cloud backup **and** device-to-device transfer. Health data should leave the
-device only through an explicit user action (export/import, a later PR).
+cloud backup **and** device-to-device transfer. The only way health data leaves
+the device is the explicit manual export below.
 
 `allowBackup=false` alone is not enough: on Android 12+ some manufacturers still
 perform D2D transfers, which is why the extraction rules exclude everything.
+
+### Manual export/import
+
+The settings screen opens `Backup & restore`. Export asks the system picker for a
+destination with SAF `CreateDocument` and writes a versioned JSON document;
+import asks for a source with `OpenDocument`. There is no `INTERNET` permission
+and no storage permission. Format 1 has one flat root:
+
+```json
+{
+  "format": "i-forgor-backup",
+  "version": 1,
+  "pills": [],
+  "rules": [],
+  "doses": [],
+  "settings": {}
+}
+```
+
+The fields mirror the domain models (`Pill`, `AlarmRule`, `Dose`,
+`AlarmSettings`) plus each pill's storage creation time (`createdAt` in JSON,
+`pills.created_at` in SQLite); ids are preserved so references stay intact.
+Instants are ISO-8601 strings, dates are ISO local dates and times are `HH:mm`.
+Doses are not restricted to the snapshot window: old terminal history is part of
+the backup even though it is not loaded by the UI.
+
+The file is read as strict UTF-8 through a 16 MiB byte cap; export applies the
+same cap to the text it writes. The codec validates
+the format, the version (older, newer, missing and non-integer versions have
+distinct errors), every field and the ids/references before the screen offers an
+import confirmation. Unreadable rows are skipped on export, and rules or doses
+that contradict a readable row's ownership are omitted, so a produced backup is
+always importable.
+
+An import is two-phase:
+
+1. Read and validate the picked file. Nothing local is touched yet.
+2. Only after the user confirms, write the settings and then replace all
+   `pills`, `alarm_rules`, `day_overrides` and `doses` rows in one database
+   transaction. If that transaction fails, the runtime restores the previous
+   settings. On success it clears the old alarms and notifications, then runs
+   the normal policy pass, which re-arms the imported rules. If that reconcile
+   fails the data stays imported and the screen reports `ImportedNotArmed`.
+
+There is no merge in v1: import removes every pill, rule, override and dose not
+in the backup. A database-read failure during export produces no partial file;
+a transaction failure during import leaves the old database intact (P38).
 
 ## Settings
 
@@ -152,7 +199,10 @@ schema migration.
 - Robolectric + in-memory SQLite (`Db(context, name = null)`), SDK 26.
 - `P1–P31` cover round-trips, uniqueness, snooze fields, transactional
   rollback, schema version, rule edits, pill deletion, settings, and the
-  fail-loudly upgrade.
+  fail-loudly upgrade. `P32–P42` cover backup JSON round-trips, version and
+  format rejection, full-history export, replacement and reopen, rollback,
+  file-size limits, settings and alarm reconciliation, and the confirmation
+  gate.
 - Tests run in CI; no emulator is required for the data layer.
 
 ## References
@@ -169,3 +219,5 @@ schema migration.
   https://developer.android.com/training/data-storage/room
 - DataStore (the modern preferences layer) —
   https://developer.android.com/topic/libraries/architecture/datastore
+- Storage Access Framework / document providers —
+  https://developer.android.com/training/data-storage/shared/documents-files

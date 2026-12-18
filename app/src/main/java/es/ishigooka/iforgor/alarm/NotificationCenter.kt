@@ -182,6 +182,11 @@ class NotificationCenter(
         compat.cancel(RING_NOTIFICATION_ID)
     }
 
+    /** Clears every notification this app posted, including stale missed doses. */
+    fun cancelAll() {
+        compat.cancelAll()
+    }
+
     private fun publicVersion(
         ids: LongArray,
         snoozeMinutes: Int,

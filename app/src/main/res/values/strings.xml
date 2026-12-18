@@ -136,6 +136,35 @@
         <item quantity="one">%1$d snooze</item>
         <item quantity="other">%1$d snoozes</item>
     </plurals>
+    <string name="settings_backup_title">Backup</string>
+    <string name="settings_backup_body">Export your data to a file, or replace it from a backup.</string>
+    <string name="settings_backup_action">Backup &amp; restore</string>
+
+    <string name="backup_title">Backup &amp; restore</string>
+    <string name="backup_intro">Export your pills, reminders, history and settings to a file you choose. Nothing is uploaded.</string>
+    <string name="backup_export_title">Export backup</string>
+    <string name="backup_export_body">Save a JSON copy of everything in I Forgor. You choose where the file goes.</string>
+    <string name="backup_export_action">Export backup</string>
+    <string name="backup_exporting">Exporting…</string>
+    <string name="backup_exported">Backup saved.</string>
+    <string name="backup_export_failed">Could not save the backup. Try again.</string>
+    <string name="backup_export_too_large">Your data is too large to save as one backup file.</string>
+    <string name="backup_import_title">Import backup</string>
+    <string name="backup_import_body">Choose a backup file. Importing replaces everything on this phone after you confirm.</string>
+    <string name="backup_import_action">Import backup</string>
+    <string name="backup_checking">Checking backup…</string>
+    <string name="backup_importing">Importing…</string>
+    <string name="backup_imported">Backup imported.</string>
+    <string name="backup_imported_not_armed">Backup imported, but alarms could not be re-armed. Open the app again or import again to retry.</string>
+    <string name="backup_import_failed">Could not import. Your data was not changed.</string>
+    <string name="backup_import_unreadable">Could not read that file.</string>
+    <string name="backup_import_too_large">That backup file is too large to import.</string>
+    <string name="backup_import_invalid">That file is not a valid I Forgor backup.</string>
+    <string name="backup_import_older">This backup is from an older version that is no longer supported.</string>
+    <string name="backup_import_newer">This backup was made by a newer version of I Forgor. Update the app first.</string>
+    <string name="backup_confirm_title">Replace all local data?</string>
+    <string name="backup_confirm_body">Importing replaces all pills, reminders, history and settings on this phone with the backup. This cannot be undone.</string>
+    <string name="backup_confirm_action">Replace data</string>
 
     <string name="history_title">Today &amp; history</string>
     <string name="history_today">Today</string>

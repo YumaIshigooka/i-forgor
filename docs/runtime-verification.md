@@ -62,9 +62,22 @@ step 9 of [`docs/alarm-policy.md` §8.2](alarm-policy.md#82-remaining).
 | W3 | API 26: schedule write, alarm firing and action from the widget | widget updates each time; survives launcher restart |
 | W4 | API 34+: leave the widget on the home screen for a day, change timezone | no periodic polling (`updatePeriodMillis=0`), labels follow the new zone, battery behaviour unchanged |
 
+## Backup checks (step 7)
+
+The SAF picker, provider access and a real device's Settings UI are outside the
+JVM suite. These rows stay unverified until recorded here.
+
+| ID | Steps | Expected |
+|---|---|---|
+| BK1 | Settings → Backup & restore → Export a file, with pills, a course window, a per-weekday time, a taken dose, old history and a non-default setting | "Backup saved."; the chosen file is versioned JSON with pills, rules, every dose and settings; no storage permission prompt |
+| BK2 | On a clean install (or after deleting data), import that file and confirm | all pills, reminders, history and settings restored; old local data gone; imported rules are armed; the widget follows |
+| BK3 | Import a truncated, non-JSON or newer-version file; cancel the confirmation on a valid file | the matching error or "Replace all local data?" cancellation; local data and alarms unchanged |
+| BK4 | Make the file provider refuse access, or background/kill the app while the file is being read | no partial local data; the next launch is consistent and does not crash |
+
 ## Result log
 
 | Date | Device | API | Case | Result | Notes |
 |---|---|---|---|---|---|
 | — | — | — | — | not run | foundation PR only |
 | — | — | — | W1–W4 | not run | widget PR only |
+| — | — | — | BK1–BK4 | not run | export/import PR only |

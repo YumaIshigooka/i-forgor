@@ -1,0 +1,223 @@
+package es.ishigooka.iforgor.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteException
+import androidx.test.core.app.ApplicationProvider
+import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.RingStyle
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [26])
+class BackupRepositoryTest {
+    private lateinit var context: Context
+    private lateinit var db: Db
+    private lateinit var repository: PillsRepository
+    private val zone: ZoneId = ZoneId.of("Europe/Madrid")
+    private val now: Instant = Instant.parse("2026-12-07T07:00:00Z")
+    private val clock: Clock = Clock.fixed(now, zone)
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Db(context, name = null)
+        repository = PillsRepository(db, clock)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun backup(
+        pillId: Long = 7,
+        name: String = "Backup pill",
+        ruleId: Long = 3,
+        doseId: Long = 100,
+    ): BackupDatabase {
+        val pill =
+            Pill(
+                id = pillId,
+                name = name,
+                strength = "500 mg",
+                notes = "notes",
+                colorArgb = 0xFF336699.toInt(),
+                stockCount = 30,
+                unitsPerDose = 2,
+                soundPath = "content://sound/1",
+                ringStyle = RingStyle.FULL_SCREEN,
+                active = false,
+            )
+        val rule =
+            AlarmRule(
+                id = ruleId,
+                pillId = pillId,
+                defaultTime = LocalTime.of(20, 45),
+                overrides = mapOf(DayOfWeek.SATURDAY to LocalTime.of(10, 30)),
+                enabled = true,
+                startDate = LocalDate.of(2026, 12, 1),
+                endDate = LocalDate.of(2027, 1, 31),
+            )
+        val doses =
+            listOf(
+                Dose(
+                    id = doseId,
+                    ruleId = ruleId,
+                    pillId = pillId,
+                    localDate = LocalDate.of(2026, 12, 7),
+                    scheduledAt = Instant.parse("2026-12-07T19:45:00Z"),
+                    status = DoseStatus.PENDING,
+                    snoozedUntil = Instant.parse("2026-12-07T19:55:00Z"),
+                    autoSnoozeCount = 2,
+                    snoozeCount = 3,
+                ),
+                Dose(
+                    id = doseId + 1,
+                    ruleId = ruleId,
+                    pillId = pillId,
+                    localDate = LocalDate.of(2026, 12, 6),
+                    scheduledAt = Instant.parse("2026-12-06T19:45:00Z"),
+                    status = DoseStatus.TAKEN,
+                    actedAt = Instant.parse("2026-12-06T19:46:00Z"),
+                ),
+                Dose(
+                    id = doseId + 2,
+                    ruleId = ruleId,
+                    pillId = pillId,
+                    localDate = LocalDate.of(2026, 12, 5),
+                    scheduledAt = Instant.parse("2026-12-05T19:45:00Z"),
+                    status = DoseStatus.MISSED,
+                    actedAt = Instant.parse("2026-12-05T20:00:00Z"),
+                ),
+            )
+        return BackupDatabase(
+            pills = listOf(BackupPill(pill, Instant.parse("2026-11-01T09:30:00Z"))),
+            rules = listOf(rule),
+            doses = doses,
+        )
+    }
+
+    @Test
+    fun `P35 backup reads doses outside the snapshot window`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Aspirin"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+            repository.refresh()
+            val rule = repository.current().rules.single()
+            val oldDose =
+                requireNotNull(
+                    repository.ensureDose(
+                        rule,
+                        Instant.parse("2026-10-01T07:00:00Z"),
+                        zone,
+                    ),
+                )
+            repository.markTaken(oldDose.id, oldDose.scheduledAt.plusSeconds(60))
+            repository.ensureDose(rule, now, zone)
+            repository.refresh()
+
+            assertTrue(repository.current().doses.none { it.id == oldDose.id })
+
+            val backup = repository.readBackup()
+
+            assertEquals(2, backup.doses.size)
+            val aged = backup.doses.single { it.id == oldDose.id }
+            assertEquals(DoseStatus.TAKEN, aged.status)
+            assertEquals(oldDose.scheduledAt, aged.scheduledAt)
+            assertEquals(rule.id, backup.rules.single().id)
+            assertEquals(
+                "Aspirin",
+                backup.pills
+                    .single()
+                    .pill.name,
+            )
+        }
+
+    @Test
+    fun `P36 a database backup round-trips into a fresh database and survives reopen`() =
+        runBlocking {
+            val source = backup()
+            val name = "backup-${System.nanoTime()}.db"
+            try {
+                val first = Db(context, name)
+                try {
+                    val firstRepository = PillsRepository(first, clock)
+                    firstRepository.replaceBackup(source)
+                    assertEquals(source, firstRepository.readBackup())
+                } finally {
+                    first.close()
+                }
+
+                val reopened = Db(context, name)
+                try {
+                    assertEquals(source, PillsRepository(reopened, clock).readBackup())
+                } finally {
+                    reopened.close()
+                }
+            } finally {
+                context.deleteDatabase(name)
+            }
+        }
+
+    @Test
+    fun `P37 import replaces all local pills rules and doses`() =
+        runBlocking {
+            repository.replaceBackup(backup(pillId = 1, name = "Old", ruleId = 2, doseId = 10))
+            val replacement = backup(pillId = 7, name = "New", ruleId = 3, doseId = 100)
+
+            repository.replaceBackup(replacement)
+
+            assertEquals(replacement, repository.readBackup())
+            assertEquals(listOf(7L), repository.current().pills.map { it.id })
+            assertEquals(listOf(3L), repository.current().rules.map { it.id })
+            assertEquals(
+                setOf(100L, 101L, 102L),
+                repository
+                    .current()
+                    .doses
+                    .map { it.id }
+                    .toSet(),
+            )
+        }
+
+    @Test
+    fun `P38 a failed import transaction leaves the old data intact`() =
+        runBlocking {
+            repository.replaceBackup(backup(pillId = 1, name = "Old", ruleId = 2, doseId = 10))
+            val before = repository.readBackup()
+            val beforeSnapshot = repository.current()
+            db.writableDatabase.execSQL(
+                "CREATE TRIGGER fail_import BEFORE INSERT ON doses " +
+                    "BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+            )
+
+            assertThrows(SQLiteException::class.java) {
+                runBlocking {
+                    repository.replaceBackup(backup(pillId = 7, name = "New", ruleId = 3, doseId = 100))
+                }
+            }
+
+            assertEquals(before, repository.readBackup())
+            assertEquals(beforeSnapshot, repository.current())
+        }
+}
