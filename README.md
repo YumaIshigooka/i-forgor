@@ -31,11 +31,16 @@ on `main`, covered by unit and Robolectric tests:
 - explicit export/import: versioned JSON of every pill, reminder, dose and
   setting through the system file picker; import validates the file, asks for
   confirmation, then replaces the database in one transaction and re-arms alarms.
-  Custom ring sounds stay on the phone and are not part of a backup.
+  Custom ring sounds stay on the phone and are not part of a backup,
+- an Android instrumented suite for the editor, ring screen, settings,
+  permission gate, notification actions and alarm registration/delivery, run
+  through the real app container on an API 35 emulator.
 
 The remaining roadmap is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan).
 The H1–H8 runtime matrix and the backup SAF checks (BK1–BK4) are **wired but
 not device-verified**; see [`docs/runtime-verification.md`](docs/runtime-verification.md).
+The instrumented suite's emulator run is recorded there, but it does not replace
+the manual H matrix.
 
 ## Principles
 
@@ -56,9 +61,11 @@ Requirements:
 
 - JDK 25
 - Android SDK 37.1 / build-tools 37.0.0
+- an emulator or device for the instrumented suite
 
 ```bash
-./gradlew spotlessCheck lintDebug testDebugUnitTest assembleDebug
+./gradlew spotlessCheck lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest
+./gradlew connectedDebugAndroidTest   # requires an emulator or device
 ./gradlew assembleRelease   # unsigned; signing is not configured yet
 ```
 
