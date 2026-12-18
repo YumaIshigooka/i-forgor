@@ -68,7 +68,10 @@ class PillEditorScreenTest : InstrumentedAppTest() {
 
         composeRule.onNodeWithText(targetApp.getString(R.string.action_save)).performScrollTo().performClick()
 
-        composeRule.onNodeWithText(targetApp.getString(R.string.error_name)).assertIsDisplayed()
+        composeRule
+            .onNodeWithText(targetApp.getString(R.string.error_name))
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(targetApp.getString(R.string.field_active))
             .assertExists()
