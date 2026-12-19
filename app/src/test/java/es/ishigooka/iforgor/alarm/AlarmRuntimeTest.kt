@@ -26,6 +26,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -318,5 +319,135 @@ class AlarmRuntimeTest {
             assertTrue(pending.none { it.id == doseB })
             assertEquals(setOf(ruleA.id), repository.current().corruptRuleIds)
             assertEquals(1, repository.current().corruptRows)
+        }
+
+    private class ZoneChangeFixture(
+        val db: Db,
+        val repository: PillsRepository,
+        val runtime: AlarmRuntime,
+        val existingDoseId: Long,
+        val ruleId: Long,
+    )
+
+    private fun timezoneFixture(
+        madrid: ZoneId,
+        newYork: ZoneId,
+        now: Instant,
+        markTaken: Boolean = false,
+        boot: Boolean = true,
+    ): ZoneChangeFixture =
+        runBlocking {
+            val localDb = Db(context, name = null)
+            val localRepository = PillsRepository(localDb, Clock.fixed(now, madrid))
+            var currentZone = madrid
+            val localRuntime =
+                AlarmRuntime(
+                    context = context,
+                    repository = localRepository,
+                    settings = settingsStore,
+                    scheduler = AlarmScheduler(context),
+                    notifications = notifications,
+                    ringSession = ringSession,
+                    clock = Clock.fixed(now, madrid),
+                    zoneProvider = { currentZone },
+                )
+            val pillId =
+                localRepository.savePill(
+                    Pill(name = "Midnight"),
+                    listOf(AlarmRule(defaultTime = LocalTime.MIDNIGHT)),
+                )
+            localRepository.refresh()
+            val rule = localRepository.current().rules.single { it.pillId == pillId }
+            val existing =
+                requireNotNull(
+                    localRepository.ensureDose(
+                        rule,
+                        Instant.parse("2026-12-18T23:00:00Z"),
+                        madrid,
+                    ),
+                )
+            if (markTaken) {
+                localRepository.markTaken(existing.id, now)
+            }
+            currentZone = newYork
+            if (boot) {
+                localRuntime.onBoot(allowService = false)
+            }
+            ZoneChangeFixture(localDb, localRepository, localRuntime, existing.id, rule.id)
+        }
+
+    @Test
+    fun `G3 timezone catch-up across a local-date boundary keeps one ringing dose`() =
+        runBlocking {
+            val fixture =
+                timezoneFixture(
+                    madrid = ZoneId.of("Europe/Madrid"),
+                    newYork = ZoneId.of("America/New_York"),
+                    now = Instant.parse("2026-12-18T23:05:00Z"),
+                )
+            try {
+                val afterBoot = fixture.repository.current().doses
+                assertEquals(listOf(fixture.existingDoseId), afterBoot.map { it.id })
+                val kept = afterBoot.single()
+                assertEquals(DoseStatus.PENDING, kept.status)
+                assertEquals(LocalDate.of(2026, 12, 19), kept.localDate)
+                assertEquals(Instant.parse("2026-12-18T23:00:00Z"), kept.scheduledAt)
+
+                val applied =
+                    fixture.runtime.onAction(
+                        UserAction.TAKEN,
+                        longArrayOf(fixture.existingDoseId),
+                    )
+
+                assertEquals(1, applied)
+                val afterTaken = fixture.repository.current().doses
+                assertEquals(listOf(fixture.existingDoseId), afterTaken.map { it.id })
+                assertEquals(DoseStatus.TAKEN, afterTaken.single().status)
+            } finally {
+                fixture.db.close()
+            }
+        }
+
+    @Test
+    fun `G3 timezone catch-up does not backfill before an existing terminal dose`() =
+        runBlocking {
+            val fixture =
+                timezoneFixture(
+                    madrid = ZoneId.of("Europe/Madrid"),
+                    newYork = ZoneId.of("America/New_York"),
+                    now = Instant.parse("2026-12-18T23:05:00Z"),
+                    markTaken = true,
+                )
+            try {
+                val doses = fixture.repository.current().doses
+                assertEquals(listOf(fixture.existingDoseId), doses.map { it.id })
+                assertEquals(DoseStatus.TAKEN, doses.single().status)
+            } finally {
+                fixture.db.close()
+            }
+        }
+
+    @Test
+    fun `G3 an alarm for an older local date does not recreate a dose behind an existing row`() =
+        runBlocking {
+            val fixture =
+                timezoneFixture(
+                    madrid = ZoneId.of("Europe/Madrid"),
+                    newYork = ZoneId.of("America/New_York"),
+                    now = Instant.parse("2026-12-18T05:05:00Z"),
+                    boot = false,
+                )
+            try {
+                fixture.runtime.onAlarm(
+                    fixture.ruleId,
+                    Instant.parse("2026-12-18T05:00:00Z"),
+                )
+
+                val doses = fixture.repository.current().doses
+                assertEquals(listOf(fixture.existingDoseId), doses.map { it.id })
+                assertEquals(DoseStatus.PENDING, doses.single().status)
+            } finally {
+                fixture.db.close()
+            }
         }
 }

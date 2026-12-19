@@ -28,6 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** The doses an action actually changed; empty means the runtime rejected it. */
@@ -177,7 +178,17 @@ class AlarmRuntime(
                 snapshot.rules
                     .filter { it.enabled }
                     .mapNotNull { rule ->
-                        Schedule.previousOccurrence(rule, now, zone)?.let { EnsureDoseRequest(rule, it) }
+                        val previous = Schedule.previousOccurrence(rule, now, zone) ?: return@mapNotNull null
+                        val date = previous.atZone(zone).toLocalDate()
+                        // A zone move can change which local date the rule's
+                        // latest occurrence maps to. Never backfill a date on
+                        // or before a dose the rule already has: the newer row
+                        // is the same reminder after the boundary (G3).
+                        if (snapshot.hasDoseOnOrAfter(rule.id, date)) {
+                            null
+                        } else {
+                            EnsureDoseRequest(rule, previous)
+                        }
                     }
             repository.ensureDoses(requests, zone)
             repository.refresh()
@@ -199,14 +210,19 @@ class AlarmRuntime(
                 evaluateAndApply(now, allowService = true, zone = zone)
                 return@withLock
             }
-            val expected = Schedule.occurrenceOn(rule, scheduledAt.atZone(zone).toLocalDate(), zone)
+            val localDate = scheduledAt.atZone(zone).toLocalDate()
+            val expected = Schedule.occurrenceOn(rule, localDate, zone)
             if (expected != scheduledAt) {
                 // A stale alarm from an edited rule or an old timezone must not
                 // recreate the dose it was supposed to cancel.
                 scheduler.scheduleAll(repository.current().rules)
                 return@withLock
             }
-            repository.ensureDose(rule, scheduledAt, zone)
+            // The same identity guard as boot catch-up: an alarm for an older
+            // local date must not recreate a dose behind an existing later row.
+            if (!snapshot.hasDoseOnOrAfter(rule.id, localDate)) {
+                repository.ensureDose(rule, scheduledAt, zone)
+            }
             evaluateAndApply(now, allowService = true, zone = zone)
         }
     }
@@ -455,6 +471,11 @@ class AlarmRuntime(
         plan.rearm.next.forEach { scheduler.schedule(it) }
         plan.rearm.snoozes.forEach { scheduler.scheduleSnooze(it) }
     }
+
+    private fun Snapshot.hasDoseOnOrAfter(
+        ruleId: Long,
+        date: LocalDate,
+    ): Boolean = doses.any { it.ruleId == ruleId && !it.localDate.isBefore(date) }
 
     private fun activeRules(snapshot: es.ishigooka.iforgor.data.Snapshot): List<AlarmRule> {
         val activePills = snapshot.pills.filter { it.active }.mapTo(mutableSetOf()) { it.id }

@@ -669,9 +669,11 @@ class AlarmPolicyTest {
         // The repository deletes the old 08:00 row on the edit (P7). If a
         // mismatch still reaches the policy, it is a zone move, not an edit.
         val d = dose(rule = edited, scheduledAt = at("2026-12-07T07:00:00Z"))
+        // Evaluate before the old instant so this is still a future occurrence
+        // moving; an already-due unsnoozed row keeps its due instant (G3).
         val p =
             plan(
-                at("2026-12-07T07:00:00Z"),
+                at("2026-12-07T06:00:00Z"),
                 listOf(d),
                 listOf(edited),
             )
@@ -877,6 +879,36 @@ class AlarmPolicyTest {
         assertEquals(
             at("2026-12-08T08:00:00Z"),
             late.rearm.next
+                .single()
+                .scheduledAt,
+        )
+    }
+
+    @Test
+    fun `G3 a due unsnoozed dose is not moved into the future by a zone change`() {
+        val now = at("2026-12-18T23:05:00Z")
+        val newYork = ZoneId.of("America/New_York")
+        val midnightRule = rule(time = "00:00")
+        val ringing =
+            dose(
+                date = LocalDate.of(2026, 12, 19),
+                scheduledAt = at("2026-12-18T23:00:00Z"),
+            )
+
+        val p =
+            AlarmPolicy.evaluate(
+                now,
+                newYork,
+                defaults,
+                listOf(midnightRule),
+                listOf(ringing),
+            )
+
+        assertTrue(p.rescheduled.isEmpty())
+        assertEquals(listOf(ringing), p.ring?.doses)
+        assertEquals(
+            at("2026-12-19T05:00:00Z"),
+            p.rearm.next
                 .single()
                 .scheduledAt,
         )
