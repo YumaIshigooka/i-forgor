@@ -9,6 +9,7 @@ import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.RingStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,12 +47,15 @@ class RingServiceTest {
         runBlocking { app.container.repository.refresh() }
     }
 
-    private fun seedDose(soundPath: String?): Dose =
+    private fun seedDose(
+        soundPath: String?,
+        ringStyle: RingStyle = RingStyle.NOTIFICATION,
+    ): Dose =
         runBlocking {
             val repository = app.container.repository
             val pillId =
                 repository.savePill(
-                    Pill(name = "Aspirin", soundPath = soundPath),
+                    Pill(name = "Aspirin", soundPath = soundPath, ringStyle = ringStyle),
                     listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
                 )
             repository.refresh()
@@ -62,6 +66,29 @@ class RingServiceTest {
     private fun postedNotification() =
         shadowOf(app.getSystemService(NotificationManager::class.java))
             .getNotification(RingService.NOTIFICATION_ID)
+
+    @Test
+    fun `H4 the first foreground notification is the full-screen ring notification`() {
+        val dose = seedDose("file:///definitely/not/a/sound.mp3", RingStyle.FULL_SCREEN)
+        val controller = Robolectric.buildService(RingService::class.java).create()
+        val intent =
+            Intent(app, RingService::class.java)
+                .putExtra(RingService.EXTRA_DOSE_IDS, longArrayOf(dose.id))
+
+        controller.get().onStartCommand(intent, 0, 0)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val shadowService = shadowOf(controller.get())
+        val foreground = shadowService.lastForegroundNotification
+        assertNotNull(foreground)
+        assertEquals(RingService.NOTIFICATION_ID, shadowService.lastForegroundNotificationId)
+        // Updating an already-posted id is not a full-screen launch; the first
+        // foreground notification must already be the ring notification.
+        assertEquals(3, foreground.actions.size)
+        assertNotNull(foreground.fullScreenIntent)
+        assertNotNull(postedNotification()?.fullScreenIntent)
+        controller.destroy()
+    }
 
     @Test
     fun `H6 a rejected foreground start keeps the fallback notification after destroy`() =
