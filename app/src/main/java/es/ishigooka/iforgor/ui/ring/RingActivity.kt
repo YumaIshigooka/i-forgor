@@ -1,6 +1,5 @@
 package es.ishigooka.iforgor.ui.ring
 
-import android.app.Activity
 import android.app.KeyguardManager
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.R
@@ -62,7 +65,7 @@ class RingActivity : ComponentActivity() {
         doseIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
         setContent {
             IForgorTheme {
-                RingRoute(doseIds, locked)
+                RingRoute(doseIds, locked, onClose = { finish() })
             }
         }
     }
@@ -90,9 +93,10 @@ class RingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RingRoute(
+internal fun RingRoute(
     ids: List<Long>,
     locked: Boolean,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as IForgorApp
@@ -113,9 +117,8 @@ private fun RingRoute(
     }
 
     val view = remember(snapshot, ids) { ringView(snapshot, ids) }
-    val close: () -> Unit = { (context as? Activity)?.finish() }
 
-    /** Finishes only when the runtime applied the action; a rejection keeps the ring up. */
+    /** Closes only when the runtime applied the action; a rejection keeps the ring up. */
     fun submit(
         onRejected: () -> Unit = { actionFailed = true },
         action: suspend () -> Boolean,
@@ -133,7 +136,7 @@ private fun RingRoute(
                     false
                 }
             busy = false
-            if (applied) close() else onRejected()
+            if (applied) onClose() else onRejected()
         }
     }
 
@@ -149,7 +152,7 @@ private fun RingRoute(
             text = stringResource(R.string.ring_empty),
             modifier = Modifier.padding(24.dp),
         )
-        LaunchedEffect(Unit) { close() }
+        LaunchedEffect(Unit) { onClose() }
         return
     }
 
@@ -163,6 +166,7 @@ private fun RingRoute(
         Text(
             text = stringResource(R.string.ring_title),
             style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.semantics { heading() },
         )
         if (locked) {
             Text(
@@ -184,6 +188,7 @@ private fun RingRoute(
                 text = stringResource(R.string.ring_action_failed),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
         Button(

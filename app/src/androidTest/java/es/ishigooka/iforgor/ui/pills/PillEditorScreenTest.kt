@@ -1,0 +1,124 @@
+package es.ishigooka.iforgor.ui.pills
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
+import es.ishigooka.iforgor.instrumented.seedPill
+import es.ishigooka.iforgor.instrumented.targetApp
+import es.ishigooka.iforgor.ui.theme.IForgorTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+@RunWith(AndroidJUnit4::class)
+class PillEditorScreenTest : InstrumentedAppTest() {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun editor(
+        pillId: Long? = null,
+        onClose: () -> Unit = {},
+    ) {
+        composeRule.setContent {
+            IForgorTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    PillEditorScreen(
+                        pillId = pillId,
+                        repository = targetApp.container.repository,
+                        pillWrites = targetApp.container.pillWrites,
+                        onClose = onClose,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun newPillExposesHeadingAndValidationErrors() {
+        editor()
+
+        composeRule
+            .onNodeWithText(targetApp.getString(R.string.editor_new_title))
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_save)).performScrollTo().performClick()
+
+        composeRule
+            .onNodeWithText(targetApp.getString(R.string.error_name))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithContentDescription(targetApp.getString(R.string.field_active))
+            .assertExists()
+    }
+
+    @Test
+    fun newInactivePillSavesAndCloses() {
+        val name = "Inactive test pill"
+        val closed = AtomicBoolean(false)
+        editor(onClose = { closed.set(true) })
+
+        composeRule.onAllNodes(hasSetTextAction())[0].performTextInput(name)
+        composeRule
+            .onNodeWithContentDescription(targetApp.getString(R.string.field_active))
+            .performClick()
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_save)).performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { closed.get() }
+        runBlocking { targetApp.container.repository.refresh() }
+        val current = targetApp.container.repository.current()
+        val pill = current.pills.single()
+
+        assertEquals(name, pill.name)
+        assertFalse(pill.active)
+        assertEquals(listOf(pill.id), current.rules.map { it.pillId })
+    }
+
+    @Test
+    fun editingPillKeepsRuleAndClosesOnSave() {
+        val zone = ZoneId.systemDefault()
+        val ruleTime = LocalTime.now(zone).truncatedTo(ChronoUnit.MINUTES).plusHours(2)
+        val seeded = runBlocking { seedPill(name = "Aspirin", ruleTime = ruleTime) }
+        val closed = AtomicBoolean(false)
+        editor(pillId = seeded.pillId, onClose = { closed.set(true) })
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodes(hasSetTextAction())[0].assertTextContains("Aspirin")
+        composeRule.onAllNodes(hasSetTextAction())[0].performTextReplacement("Aspirin 500")
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_save)).performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { closed.get() }
+        runBlocking { targetApp.container.repository.refresh() }
+        val current = targetApp.container.repository.current()
+
+        assertEquals("Aspirin 500", current.pills.single().name)
+        assertEquals(ruleTime, current.rules.single().defaultTime)
+    }
+}

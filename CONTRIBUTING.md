@@ -23,11 +23,15 @@ Include:
 ## Commands
 
 ```bash
-./gradlew spotlessCheck lintDebug testDebugUnitTest assembleDebug
+./gradlew spotlessCheck lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest
+./gradlew connectedDebugAndroidTest   # requires an emulator or device
 ./gradlew assembleRelease
 ```
 
-A PR is not ready while any of these fail, or while CI is red.
+The connected command needs an emulator or device; run it when UI, permission,
+notification or alarm-runtime code changes, or record the gap. The normal CI
+gate still compiles the instrumented APK. A PR is not ready while the
+format/lint/unit/build commands fail, or while CI is red.
 
 ## Behaviour changes
 

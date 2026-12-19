@@ -1,9 +1,11 @@
 # Runtime verification (H1–H8)
 
-**Status: not run on a device yet.** This is the manual matrix for the Android
-runtime foundation. A result is not a claim until it is filled in here with the
-device, API level and outcome. It is the input to the `verify/device` PR —
-step 9 of [`docs/alarm-policy.md` §8.2](alarm-policy.md#82-remaining).
+**Status: H1–H8 not run on a device yet.** This is the manual matrix for the
+Android runtime foundation. A result is not a claim until it is filled in here
+with the device, API level and outcome. It is the input to the `verify/device`
+PR — step 9 of [`docs/alarm-policy.md` §8.2](alarm-policy.md#82-remaining).
+The automated instrumented suite is recorded below; passing it does not mark
+an H row.
 
 ## Devices / API levels
 
@@ -54,6 +56,22 @@ step 9 of [`docs/alarm-policy.md` §8.2](alarm-policy.md#82-remaining).
 - Force-stop → alarms are cancelled by Android; opening the app re-arms them.
 - Direct Boot → not supported; alarms return after the first unlock.
 
+## Instrumented harness (step 8)
+
+`./gradlew connectedDebugAndroidTest` runs `app/src/androidTest` in the debug
+app process. The helper in `instrumented/AppHarness.kt` resets through the
+empty backup import, seeds the real repository, inspects active notifications
+and sends notification actions through their `PendingIntent`s. The suite covers
+the editor, settings and permission card through Compose semantics; the ring
+screen's unlocked/locked presentation and Taken/Snooze/Skip; the notification
+permission gate; ring and missed notification actions; the full-screen-intent
+permission mapping; AlarmManager registration; and an `AlarmReceiver` delivery.
+
+It is not the H matrix. System permission dialogs, the real full-screen ring
+activity, audio/vibration, boot and force-start restrictions, widget/launcher
+behaviour and timezone changes remain manual. The optional emulator CI job is
+manual-only (`workflow_dispatch`).
+
 ## Widget checks (step 6)
 
 | ID | Steps | Expected |
@@ -82,3 +100,4 @@ JVM suite. These rows stay unverified until recorded here.
 | — | — | — | — | not run | foundation PR only |
 | — | — | — | W1–W4 | not run | widget PR only |
 | — | — | — | BK1–BK4 | not run | export/import PR only |
+| 2026-12-18 | Pixel AVD (`sdk_gphone64_x86_64`, emulator, Android 15) | 35 | instrumented suite | 20/20 passed | step 8 harness; H1–H8 still not run |

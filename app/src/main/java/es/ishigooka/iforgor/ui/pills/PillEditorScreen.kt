@@ -150,6 +150,7 @@ private fun EditorForm(
                 .toSet()
         }
     val timeFormat = rememberTimeFormat()
+    val activeLabel = stringResource(R.string.field_active)
 
     LaunchedEffect(writeState) {
         when (val state = writeState) {
@@ -247,7 +248,7 @@ private fun EditorForm(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.field_active), style = MaterialTheme.typography.bodyLarge)
+                Text(activeLabel, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = stringResource(R.string.field_active_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -258,6 +259,7 @@ private fun EditorForm(
                 checked = draft.active,
                 onCheckedChange = { draft = draft.copy(active = it) },
                 enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = activeLabel },
             )
         }
 

@@ -442,12 +442,12 @@ split and stacked, not merged wide.
 | Snapshot retention | #38 | 30-day terminal-dose window in the snapshot; pending/snoozed always loaded; one windowed read per write; aged missed notifications still act on the row |
 | Widget | #39 | RemoteViews home-screen widget (O8): next two pending doses with a Taken action through the existing action broadcast; one `DoseActionIntents` owner for PendingIntent identity; loading/empty/error states, absolute date+time labels, one row template; updates from snapshot emissions and widget/time broadcasts; no polling, no alarm ownership |
 | Export / import | #40 | Versioned JSON through SAF `CreateDocument`/`OpenDocument` (O9): full readable database (pills, rules, overrides and every dose, not the snapshot window) plus settings; custom ring sounds are device-local and omitted; the restore envelope bounds ids, dates and text, drops custom sound paths and requires a rule for every PENDING dose; export reports skipped rows; the file is size-bounded, strict-UTF-8 and validated before confirmation; a confirmed import is non-cancellable, replaces every row in one transaction, restores settings on failure (reporting a failed restore), clears old alarms/notifications and re-arms; O10 records the remaining two-store process-death window; no network or storage permission |
+| Instrumented tests | #41 | `androidTest` source set: real-container Compose tests for the editor, ring screen, settings and permission card; notification action/grouping, permission and full-screen mapping, AlarmManager registration and AlarmReceiver delivery; the normal gate compiles the instrumented APK and an optional manual API 35 emulator job runs it; H1–H8 remain manual and the emulator run is recorded in `docs/runtime-verification.md` |
 
 ### 8.2 Remaining
 
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
-| 8 | `test/instrumented` | `androidTest` source set: Compose UI tests for the editor, ring screen and settings, plus permission/notification/alarm instrumentation; optional emulator job in CI. | — | the harness the H matrix needs; semantics; no device-only claim without a recorded run |
 | 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
 | 10 | `release` | Distribution readiness: LICENSE, signing with the keystore outside the repo, versioning (already environment-driven), privacy statement and store text. | 9 | a signed release build from CI secrets; the README licence statement replaced |
 
