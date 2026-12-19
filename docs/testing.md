@@ -65,11 +65,8 @@ covers:
 The `POST_NOTIFICATIONS` grant rule is a no-op below API 33; all 20 cases run
 on API 26–37. Keep instrumented test method names space-free (camelCase): Kotlin
 backtick names can leak into generated local-class names that D8 rejects below
-DEX version 040. On 2026-12-18 the suite passed 20/20 on a Pixel AVD
-(`sdk_gphone64_x86_64`, Android 15, API 35); the run is recorded in
-[runtime-verification.md](runtime-verification.md#instrumented-harness-step-8).
-On 2026-12-19, after the capability-gated permission rule and Orchestrator
-isolation, the full 20 cases passed on API 26 and API 35.
+DEX version 040. The API/device results are in the
+[runtime-verification case ledger](runtime-verification.md#case-ledger).
 This is not the H1–H8 matrix: system permission dialogs, the full-screen ring
 activity, audio/vibration, boot/force-start restrictions and timezone changes
 remain manual device work.
