@@ -1,7 +1,7 @@
 # Alarm & snooze policy
 
 **Status:** Accepted · applies to every alarm-related PR
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-19
 
 This is the contract for how a scheduled dose becomes a ring, a snooze, a
 notification, or history. The logic is implemented as pure Kotlin
@@ -217,10 +217,14 @@ catch-up.
 ### R10 — Notification boundary
 
 - Ringing notification: ongoing, high importance, actions Taken / Snooze
-  (default duration) / Skip. Android 14+ allows the user to swipe ongoing
-  notifications; the delete intent treats that as a timeout (auto-snooze or
-  missed), so audio cannot keep running without a state change. The "Snooze
-  until…" picker is ring-screen UI and is not implemented yet.
+  (default duration) / Skip. The ring service posts the ring notification
+  itself as its first foreground notification, so a permitted full-screen
+  intent is on the initial post; updating a notification that is already
+  posted does not trigger a full-screen launch. Android 14+ allows the user to
+  swipe ongoing notifications; the delete intent treats that as a timeout
+  (auto-snooze or missed), so audio cannot keep running without a state
+  change. The "Snooze until…" picker is ring-screen UI and is not implemented
+  yet.
 - Notification id 42 has one owner: the ring service while it runs. A runtime
   pass (for example a time or timezone change that no longer plans a ring) must
   not cancel it while the session is active; the service's own timeout,

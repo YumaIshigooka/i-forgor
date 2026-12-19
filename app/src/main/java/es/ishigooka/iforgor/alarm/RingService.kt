@@ -1,6 +1,7 @@
 package es.ishigooka.iforgor.alarm
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -65,54 +66,32 @@ class RingService : Service() {
         }
 
         val app = application as IForgorApp
-        val foregrounded =
-            runCatching {
-                ServiceCompat.startForeground(
-                    this,
-                    NOTIFICATION_ID,
-                    app.container.notifications.foregroundNotification(),
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    } else {
-                        0
-                    },
-                )
-            }.onFailure { Log.e(TAG, "startForeground rejected; using the notification fallback", it) }
-                .isSuccess
-        if (!foregrounded) {
-            onForegroundStartRejected(incoming.toList())
-            return START_NOT_STICKY
-        }
-        fallbackOwnsNotification = false
-
         serviceScope.launch {
             startMutex.withLock {
                 val snapshot = app.container.repository.current()
                 val requestDoses = snapshot.doses.filter { it.id in incoming && it.status == DoseStatus.PENDING }
-                val wasActive = app.container.ringSession.active() != null
-                if (requestDoses.isEmpty()) {
-                    // A stale duplicate start must not tear down a live ring.
-                    if (!wasActive) stopSelf()
+                val active = app.container.ringSession.active()
+                if (requestDoses.isEmpty() && active == null) {
+                    // No live ring and nothing pending: satisfy the
+                    // startForegroundService contract, then stop.
+                    startForegroundNotification(app.container.notifications.foregroundNotification())
+                    stopSelf()
                     return@withLock
                 }
-                val begin =
-                    app.container.ringSession.begin(
-                        requestDoses.map { it.id },
-                        Instant.now().plusSeconds(
-                            app.container.settings.settings.value.ringTimeoutSeconds
-                                .toLong(),
-                        ),
-                    )
-                val doses =
-                    snapshot.doses.filter {
-                        it.id in begin.active.doseIds && it.status == DoseStatus.PENDING
-                    }
+                val doseIds = active?.doseIds.orEmpty() + requestDoses.map { it.id }
+                val doses = snapshot.doses.filter { it.id in doseIds && it.status == DoseStatus.PENDING }
+                if (doses.isEmpty()) {
+                    // A stale start whose ring has no pending dose left: satisfy
+                    // startForegroundService without tearing down the session.
+                    startForegroundNotification(app.container.notifications.foregroundNotification())
+                    return@withLock
+                }
                 val pills = snapshot.pills.associateBy { it.id }
                 val presentation = ringPresentation(doses, pills)
                 val exactAlarms = app.container.scheduler.canScheduleExactAlarms()
                 val hadPlayer = mediaPlayer != null
                 val player =
-                    if (exactAlarms && !hadPlayer) {
+                    if (requestDoses.isNotEmpty() && exactAlarms && !hadPlayer) {
                         createPlayer(presentation.soundPath)
                     } else {
                         null
@@ -131,8 +110,26 @@ class RingService : Service() {
                         snoozeMinutes = app.container.settings.settings.value.defaultSnoozeMinutes,
                         useSystemSound = useSystemSound,
                     )
-
-                app.container.notifications.showRing(notification)
+                // Post the ring notification itself as the first foreground
+                // notification. Updating an already-posted notification with a
+                // full-screen intent does not trigger the full-screen launch;
+                // the notification carrying it must be newly posted.
+                val foregrounded = startForegroundNotification(notification)
+                if (!foregrounded) {
+                    player?.let { releasePlayer(it) }
+                    if (player != null) mediaPlayer = null
+                    if (requestDoses.isNotEmpty()) onForegroundStartRejected(incoming.toList())
+                    return@withLock
+                }
+                if (requestDoses.isEmpty()) return@withLock
+                val begin =
+                    app.container.ringSession.begin(
+                        requestDoses.map { it.id },
+                        Instant.now().plusSeconds(
+                            app.container.settings.settings.value.ringTimeoutSeconds
+                                .toLong(),
+                        ),
+                    )
                 if (player != null) startVibrating()
                 acquireWakeLock()
                 // A duplicate/merge keeps the original deadline (R9); only the
@@ -141,6 +138,29 @@ class RingService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Starts (or updates) the foreground notification. Returns false on a
+     * platform rejection so the caller can fall back instead of crashing.
+     */
+    private fun startForegroundNotification(notification: Notification): Boolean {
+        val started =
+            runCatching {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    } else {
+                        0
+                    },
+                )
+            }.onFailure { Log.e(TAG, "startForeground rejected; using the notification fallback", it) }
+                .isSuccess
+        if (started) fallbackOwnsNotification = false
+        return started
     }
 
     /**
