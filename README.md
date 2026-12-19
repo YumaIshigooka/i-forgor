@@ -34,13 +34,14 @@ on `main`, covered by unit and Robolectric tests:
   Custom ring sounds stay on the phone and are not part of a backup,
 - an Android instrumented suite for the editor, ring screen, settings,
   permission gate, notification actions and alarm registration/delivery, run
-  through the real app container on an API 35 emulator.
+  through the real app container on API 26/33/34/35/37 emulators.
 
 The remaining roadmap is [§8 of the alarm contract](docs/alarm-policy.md#8-pr-plan).
-The H1–H8 runtime matrix and the backup SAF checks (BK1–BK4) are **wired but
-not device-verified**; see [`docs/runtime-verification.md`](docs/runtime-verification.md).
-The instrumented suite's emulator run is recorded there, but it does not replace
-the manual H matrix.
+The H1–H8 runtime matrix has a first emulator pass recorded in
+[`docs/runtime-verification.md`](docs/runtime-verification.md). It is not
+complete: H4 failed on API 33/34, H8 also produced a duplicate-dose finding,
+H7 was not forced, and the permission/lifecycle checklist and physical-device
+runs remain open. The backup SAF checks (BK1–BK4) are still not device-verified.
 
 ## Principles
 
@@ -93,7 +94,10 @@ it and uploads the unsigned artifact.
 
 ## Known limitations
 
-- H1–H8 have not been run on a device yet.
+- H1–H8 have not been run on a physical device yet. The first emulator pass is
+  partial: H4 (full-screen ring) failed, H8 (timezone catch-up) created a
+  duplicate dose, and H7 was not forced; see
+  [runtime-verification](docs/runtime-verification.md).
 - If exact-alarm access is denied, alarms can be inexact and late; the app
   falls back to a system-sound ring notification when the alarm eventually fires.
 - `POST_NOTIFICATIONS`, exact-alarm and full-screen requests are in the
