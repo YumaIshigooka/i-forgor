@@ -1,13 +1,11 @@
 package es.ishigooka.iforgor.alarm
 
-import android.Manifest
 import android.app.Notification
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.filters.SdkSuppress
-import androidx.test.rule.GrantPermissionRule
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.instrumented.GrantNotificationPermissionRule
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.SeededDose
 import es.ishigooka.iforgor.instrumented.activeNotifications
@@ -27,11 +25,9 @@ import org.junit.runner.RunWith
 import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
-@SdkSuppress(minSdkVersion = 33)
 class NotificationInstrumentationTest : InstrumentedAppTest() {
     @get:Rule
-    val notificationPermission: GrantPermissionRule =
-        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    val notificationPermission: GrantNotificationPermissionRule = GrantNotificationPermissionRule()
 
     private fun seedDue(name: String = "Aspirin"): SeededDose =
         runBlocking {

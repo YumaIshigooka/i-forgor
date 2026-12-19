@@ -1,14 +1,12 @@
 package es.ishigooka.iforgor
 
-import android.Manifest
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.filters.SdkSuppress
-import androidx.test.rule.GrantPermissionRule
+import es.ishigooka.iforgor.instrumented.GrantNotificationPermissionRule
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.targetApp
 import org.junit.Assert.assertTrue
@@ -17,11 +15,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-@SdkSuppress(minSdkVersion = 33)
 class MainActivityPermissionTest : InstrumentedAppTest() {
     @get:Rule
-    val notificationPermission: GrantPermissionRule =
-        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    val notificationPermission: GrantNotificationPermissionRule = GrantNotificationPermissionRule()
 
     @get:Rule
     val composeRule = createEmptyComposeRule()
