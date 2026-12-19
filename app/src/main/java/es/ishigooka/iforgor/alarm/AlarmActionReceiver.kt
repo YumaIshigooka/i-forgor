@@ -25,6 +25,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         ACTION_SKIP -> app.container.runtime.onAction(UserAction.SKIPPED, ids)
                         ACTION_SNOOZE -> app.container.runtime.onSnooze(ids)
                         ACTION_RING_DISMISSED -> app.container.runtime.onRingTimeout(ids.toList())
+                        ACTION_MISSED_DISMISSED -> app.container.notifications.pruneMissedGroup()
                     }
                 }.onFailure { Log.e(TAG, "notification action failed", it) }
             } finally {
@@ -39,6 +40,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
         const val ACTION_SKIP = "es.ishigooka.iforgor.action.SKIP"
         const val ACTION_SNOOZE = "es.ishigooka.iforgor.action.SNOOZE"
         const val ACTION_RING_DISMISSED = "es.ishigooka.iforgor.action.RING_DISMISSED"
+        const val ACTION_MISSED_DISMISSED = "es.ishigooka.iforgor.action.MISSED_DISMISSED"
         const val EXTRA_DOSE_IDS = "dose_ids"
     }
 }

@@ -162,6 +162,7 @@ class NotificationCenter(
                 .setGroup(GROUP_MISSED)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setContentIntent(DoseActionIntents.openApp(context))
+                .setDeleteIntent(DoseActionIntents.missedDismissed(context, dose.id))
                 .addAction(
                     0,
                     context.getString(R.string.notification_taken_late),
@@ -172,11 +173,34 @@ class NotificationCenter(
                     DoseActionIntents.missed(context, AlarmActionReceiver.ACTION_SKIP, dose.id, 1),
                 ).build()
         compat.notify(missedId(dose.id), notification)
+        compat.notify(MISSED_GROUP_ID, missedGroupSummary())
     }
 
     fun cancelMissed(ids: LongArray) {
         ids.forEach { compat.cancel(missedId(it)) }
+        pruneMissedGroup()
     }
+
+    /** Removes the group summary once the user has dismissed every missed-dose child. */
+    fun pruneMissedGroup() {
+        val hasMissedChildren =
+            manager.activeNotifications.any {
+                it.notification.group == GROUP_MISSED && it.id != MISSED_GROUP_ID
+            }
+        if (!hasMissedChildren) compat.cancel(MISSED_GROUP_ID)
+    }
+
+    private fun missedGroupSummary(): Notification =
+        NotificationCompat
+            .Builder(context, CHANNEL_MISSED)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(context.getString(R.string.notification_missed_group))
+            .setGroup(GROUP_MISSED)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(DoseActionIntents.openApp(context))
+            .build()
 
     fun cancelRing() {
         compat.cancel(RING_NOTIFICATION_ID)
@@ -227,5 +251,6 @@ class NotificationCenter(
         val RING_NOTIFICATION_ID = RingService.NOTIFICATION_ID
         const val GROUP_MISSED = "missed"
         const val MISSED_BASE = 2000
+        const val MISSED_GROUP_ID = MISSED_BASE - 1
     }
 }

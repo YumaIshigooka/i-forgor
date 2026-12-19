@@ -12,6 +12,7 @@
     <string name="notification_snooze">Snooze %1$d min</string>
     <string name="notification_skip">Skip</string>
     <string name="notification_missed_title">Missed dose</string>
+    <string name="notification_missed_group">Missed doses</string>
     <string name="notification_missed_text">%1$s was not taken</string>
     <string name="notification_taken_late">Taken late</string>
     <string name="ring_title">Take your medicine</string>

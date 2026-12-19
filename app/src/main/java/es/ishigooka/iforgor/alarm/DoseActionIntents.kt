@@ -46,6 +46,19 @@ object DoseActionIntents {
             data = "iforgor://dose-action/missed/$actionIndex/$doseId".toUri(),
         )
 
+    /** Runs only to refresh the missed-group summary after the user dismisses a child. */
+    fun missedDismissed(
+        context: Context,
+        doseId: Long,
+    ): PendingIntent =
+        broadcast(
+            context = context,
+            action = AlarmActionReceiver.ACTION_MISSED_DISMISSED,
+            ids = longArrayOf(doseId),
+            request = 0,
+            data = "iforgor://dose-action/missed-dismissed/$doseId".toUri(),
+        )
+
     fun widgetTaken(
         context: Context,
         doseId: Long,
