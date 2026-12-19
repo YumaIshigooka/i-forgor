@@ -105,7 +105,7 @@ the 15 applicable cases then passed.
 | H1 | 33 / `iforgor-33` | pass | The service notification 42 listed Taken, Snooze 10 min and Skip. Tapping each from the notification shade cleared the notification and service and changed the repository row: Taken, snoozed PENDING (with a new target), and Skipped. |
 | H2 | 33 / `iforgor-33` | pass | A ring started at 23:28 and auto-snoozed at 23:43 (the default 15-minute timeout). The wake lock was acquired and released, notification 42 and the service ended, no MediaPlayer remained, and the dose was PENDING with `autoSnoozeCount = 1` and a new `snoozedUntil`. Audible/vibration output was not directly observable on the headless emulator. |
 | H3 | 33 / `iforgor-33` | pass | Two rules fired at the same minute. The notification read “H3 first, H3 second”; there was one `RingService` record, one MediaPlayer/audio-playback client and one wake lock. Deadline preservation is covered by `RingSessionTest`; the emulator run did not wait for a second deadline. |
-| H4 | 33, 34 / `iforgor-33`, `iforgor-34` | **fail — finding** | With full-screen permission allowed and the final notification carrying a non-null `fullscreenIntent`, `RingActivity` did not start on API 33 (screen off) or API 34 (screen off and PIN-locked; screen on and PIN-locked). Permission denied correctly produced `fullscreenIntent = null`. `PermissionInstrumentationTest` passes because it checks the notification payload, not the OS launch. |
+| H4 | 33, 34 / `iforgor-33`, `iforgor-34` | **fail — finding** | With full-screen allowed (API 34 app-op allow; API 33 pre-restriction) and the final notification carrying a non-null `fullscreenIntent`, `RingActivity` did not start on API 33 (screen off) or API 34 (screen off and PIN-locked; screen on and PIN-locked). Permission denied correctly produced `fullscreenIntent = null`. `PermissionInstrumentationTest` passes because it checks the notification payload, not the OS launch. |
 | H5 | 33, 34, 35, 37 / instrumented suite | pass | `NotificationInstrumentationTest` posted two per-dose missed notifications (group `missed`, distinct ids), sent Taken late to one, and verified only that dose changed while its notification cleared and the other remained. The rendered SystemUI grouping was not visually inspected. |
 | H6 | 35 / `iforgor-35` | pass | After boot, `BootReceiver` posted notification 42 on channel `ring_fallback` with `AUTO_CANCEL` and three actions; no `RingService` was running and a `RING_TIMEOUT` alarm was scheduled. The app had to be unstopped and notification-permitted first; the timeout handler itself is covered by H2. |
 | H7 | — | not forced | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is a non-revocable normal permission, and the production `BootReceiver` deliberately avoids a service start on `BOOT_COMPLETED` on API 35. The handler is covered by the JVM `RingServiceTest`; the real platform rejection was not produced. |
@@ -123,12 +123,13 @@ corrupt-sound fallback on a device, and physical-device/OEM checks.
 ### Findings
 
 - **F1 — H4 full-screen ring does not launch (API 33/34 emulators).** The final
-  ring notification carries the `fullscreenIntent`, the app checks
-  `canUseFullScreenIntent()`, and the platform permission is granted; the
-  system still does not start `RingActivity` from a scheduled rule alarm. This needs a
-  focused follow-up (and reproduction on a physical device) before H4 can
-  close. The foreground notification is posted first and then updated with the
-  full-screen intent, which is a likely area to inspect.
+  ring notification carries the `fullscreenIntent`, `canUseFullScreenIntent()`
+  is true, and on API 34 the platform permission and app-op are granted (API 33
+  has no such permission gate); the system still does not start `RingActivity`
+  from a scheduled rule alarm. This needs a focused follow-up (and reproduction
+  on a physical device) before H4 can close. The foreground notification is
+  posted first and then updated with the full-screen intent, which is a likely
+  area to inspect.
 - **F2 — timezone catch-up materializes a second dose.** Changing timezone
   across a local-date boundary while a ring is active leaves the ring running
   (correct) but also creates another row for the same rule on the new local
