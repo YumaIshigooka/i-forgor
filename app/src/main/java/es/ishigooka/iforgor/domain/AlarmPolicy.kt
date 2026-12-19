@@ -147,6 +147,16 @@ object AlarmPolicy {
                 active += dose
                 continue
             }
+            // A normal dose that is already due must not jump into the future
+            // when a zone move makes its local-date occurrence later than now.
+            // The occurrence already happened (a live ring is still timing out
+            // against it), so keep its due instant instead (G3, H8). A snoozed
+            // dose is different: its snooze target, not scheduledAt, is due.
+            val alreadyDue = dose.snoozedUntil == null && !dose.scheduledAt.isAfter(now)
+            if (alreadyDue && expected.isAfter(now)) {
+                active += dose
+                continue
+            }
             val updated = dose.copy(scheduledAt = expected)
             rescheduled += RescheduledDose(dose = dose, scheduledAt = expected)
             active += updated

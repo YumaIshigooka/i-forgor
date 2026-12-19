@@ -160,9 +160,13 @@ On boot, app update, time set, or timezone change:
 1. Read all non-terminal doses and all enabled rules.
 2. For each rule, `Schedule.previousOccurrence(now)` identifies the most recent
    expected occurrence **within its 8-day recent-lookback window**. Ensure its
-   dose row exists. If the row exists but the occurrence moved in the current
-   zone, reschedule it preserving `snoozedUntil` and `autoSnoozeCount`; a future
-   snooze is never dropped.
+   dose row exists, unless the rule already has a dose on or after that local
+   date: a zone move across a local-date boundary must not backfill a second
+   row behind the existing one. If the row exists but the occurrence moved in
+   the current zone, reschedule it preserving `snoozedUntil` and
+   `autoSnoozeCount`; a future snooze is never dropped. A normal (unsnoozed)
+   dose that is already due keeps its due instant when the move would put its
+   occurrence in the future, so a live ring still times out against it.
 3. Apply R1/R2 to the resulting due set: newest due wins; older due doses become
    missed.
 4. Restore any `snoozedUntil` in the future by re-arming its alarm.
@@ -188,7 +192,10 @@ catch-up.
   keeps its `scheduledAt`. No missed notification is posted for a cancelled
   pending dose.
 - A timezone move is **not** a rule edit: pending doses are rescheduled, not
-  deleted, so a future snooze survives (G3).
+  deleted, so a future snooze survives (G3). The exception is an unsnoozed
+  dose that is already due: it stays at its due instant if the new zone would
+  move its local-date occurrence into the future, because the occurrence has
+  already happened and may still be ringing (H8).
 - Schedule edits go through `ScheduleEditor`: it writes through the repository
   and then runs one reconcile (`AlarmRuntime.onScheduleChanged`: refresh,
   evaluate, re-arm), so a new rule is armed and a removed or disabled rule is
@@ -400,7 +407,7 @@ runtime owner. Tests are named after the ID.
 |---|---|---|
 | G1 | duplicate alarm broadcast | one ring group; row uniqueness is P2 |
 | G2 | snooze alarm and boot catch-up race | idempotent |
-| G3 | timezone change | pending rows are `rescheduled` (snooze/count preserved); no double fire |
+| G3 | timezone change | pending rows are `rescheduled` (snooze/count preserved), except an unsnoozed due row that would move into the future; no double fire; catch-up across a local-date boundary creates no second row for the rule |
 
 ### H — Android wiring (not pure)
 
