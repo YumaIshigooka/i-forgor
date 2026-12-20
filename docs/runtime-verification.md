@@ -96,13 +96,18 @@ supporting evidence only; H rows keep their own result and limits.
 
 ### Findings
 
-- **F1 — H4 full-screen ring does not launch (API 33/34 emulators).** The final
-  ring notification carries the `fullscreenIntent`, `canUseFullScreenIntent()`
-  is true, and on API 34 the platform permission and app-op are granted (API 33
-  has no such permission gate); the system still does not start `RingActivity`
-  from a scheduled rule alarm. The foreground notification is posted first and
-  then updated with the full-screen intent, which is a likely area to inspect.
-  Tracked in #44; reproduce on a physical device before H4 can close.
+- **F1 — H4 full-screen ring could fail to launch (API 33/34/35 emulators).**
+  The ring notification carried the `fullscreenIntent`, `canUseFullScreenIntent()`
+  was true, and keyguard was showing, but the system did not start
+  `RingActivity`. #45 changed it to the first foreground notification, which
+  was necessary but not sufficient: for the custom alarm sound the ring
+  notification was also marked silent. On API 35 the system logged
+  `FSI suppressed: suppressive group alert behavior`. The ring channel already
+  disables its own sound and vibration while the service plays the chosen
+  alarm, so removing the notification-level silent flag restores the alert and
+  the full-screen launch. Verified on API 35 (screen off, keyguard showing): the
+  13:05 alarm woke the screen and started `RingActivity`. Still to re-verify on
+  API 33/34 and for the permission-denied and `NOTIFICATION` ring-style variants.
 - **F2 — timezone catch-up materializes a second dose.** Changing timezone
   across a local-date boundary while a ring is active leaves the ring running
   (correct) but also creates another row for the same rule on the new local
@@ -184,6 +189,7 @@ JVM suite. These rows stay unverified until recorded here.
 | 2026-12-18/19 | H2 | AVD `iforgor-33` / 33 | partial | Default 15-minute timeout; wake lock released; auto-snoozed; notification and service ended | Audio and vibration stop were not directly observed. |
 | 2026-12-18/19 | H3 | AVD `iforgor-33` / 33 | partial | Two simultaneous rings produced one service, one MediaPlayer/audio client and a merged notification | Ring deadline was not re-timed; covered by the JVM session test. |
 | 2026-12-18/19 | H4 | AVD `iforgor-33` and `iforgor-34` / 33, 34 | fail | `fullscreenIntent` present when allowed, but `RingActivity` did not start; denied correctly gated | Tracked in #44; reproduce on a physical device. |
+| 2026-12-20 | H4 | Pixel AVD `pixel` / 35 | partial | FULL_SCREEN custom-sound pill, screen off and keyguard showing: screen woke and `RingActivity` started; pre-fix run logged FSI suppressed by the silent notification group | Full-screen-granted variant only; permission-denied, `NOTIFICATION` style and non-API 35 variants not rerun. |
 | 2026-12-18/19 | H5 | AVD `iforgor-33/34/35/37` / 33, 34, 35, 37 | partial | Two per-dose missed notifications, group metadata, distinct ids, Taken late changed only one | Two doses, not three; rendered SystemUI grouping not inspected. |
 | 2026-12-18/19 | H6 | AVD `iforgor-35` / 35 | partial | After boot, fallback notification 42 with actions, no service, timeout alarm scheduled | Timeout outcome not waited; handler covered by H2. The app had to be unstopped and notification-permitted first. |
 | 2026-12-18/19 | H7 | — | not run | — | Platform rejection not produced; JVM handler test only. |

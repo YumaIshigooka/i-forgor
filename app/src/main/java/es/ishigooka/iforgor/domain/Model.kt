@@ -12,7 +12,7 @@ enum class DoseStatus { PENDING, TAKEN, SKIPPED, MISSED }
 
 /**
  * A medication the user takes. [soundPath] null means the system alarm sound;
- * [ringStyle] is always explicit (the notification presentation is the default).
+ * [ringStyle] is always explicit (the full-screen presentation is the default).
  */
 data class Pill(
     val id: Long = 0L,
@@ -23,7 +23,7 @@ data class Pill(
     val stockCount: Int? = null,
     val unitsPerDose: Int = 1,
     val soundPath: String? = null,
-    val ringStyle: RingStyle = RingStyle.NOTIFICATION,
+    val ringStyle: RingStyle = RingStyle.FULL_SCREEN,
     val active: Boolean = true,
 ) {
     init {

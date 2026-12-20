@@ -1,7 +1,6 @@
 package es.ishigooka.iforgor.domain
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,14 +22,14 @@ class RingPresentationTest {
     )
 
     @Test
-    fun `notification is the default presentation`() {
+    fun `full-screen is the default presentation`() {
         val presentation =
             ringPresentation(
                 listOf(dose(1L, 1L)),
                 mapOf(1L to Pill(id = 1L, name = "A")),
             )
 
-        assertFalse(presentation.fullScreen)
+        assertTrue(presentation.fullScreen)
         assertNull(presentation.soundPath)
     }
 

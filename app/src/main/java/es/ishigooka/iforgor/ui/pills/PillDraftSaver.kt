@@ -42,7 +42,7 @@ val PillDraftSaver: Saver<PillDraft, Any> =
                 ringStyle =
                     (saved.getOrNull(7) as? String)?.let { name ->
                         RingStyle.entries.firstOrNull { it.name == name }
-                    } ?: RingStyle.NOTIFICATION,
+                    } ?: RingStyle.FULL_SCREEN,
                 soundPath = (saved.getOrNull(8) as? String)?.ifEmpty { null },
             )
         },

@@ -461,7 +461,7 @@ class PillsRepositoryTest {
             assertNull(saved.notes)
             assertNull(saved.stockCount)
             assertNull(saved.soundPath)
-            assertEquals(RingStyle.NOTIFICATION, saved.ringStyle)
+            assertEquals(RingStyle.FULL_SCREEN, saved.ringStyle)
             assertEquals(1, saved.unitsPerDose)
             assertTrue(saved.active)
 

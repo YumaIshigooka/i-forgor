@@ -202,6 +202,7 @@
     <string name="widget_loading">Loading doses…</string>
     <string name="widget_load_failed">Could not load doses</string>
     <string name="widget_empty">No doses scheduled</string>
+    <string name="widget_take_early">Take early</string>
     <string name="widget_unknown_pill">Unknown pill</string>
     <string name="widget_take_description">%1$s at %2$s, mark as taken</string>
 </resources>

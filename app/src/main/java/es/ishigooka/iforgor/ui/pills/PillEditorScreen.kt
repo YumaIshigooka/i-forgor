@@ -48,7 +48,9 @@ import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatDay
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import kotlinx.coroutines.CancellationException
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Create or edit one pill.
@@ -324,7 +326,13 @@ private fun EditorForm(
                 attempted = true
                 if (draft.errors().isNotEmpty()) return@Button
                 val removed = initialRuleIds - draft.rules.map { it.id }.toSet()
-                pillWrites.save(draft.toEdit(removedRuleIds = removed))
+                pillWrites.save(
+                    draft.toEdit(
+                        removedRuleIds = removed,
+                        now = Instant.now(),
+                        zone = ZoneId.systemDefault(),
+                    ),
+                )
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy,

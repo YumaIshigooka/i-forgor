@@ -66,7 +66,13 @@ object PillsWidgetRemoteViews {
         row.setTextViewText(R.id.widget_time, time)
         row.setTextViewText(
             R.id.widget_take,
-            context.getString(if (dose.late) R.string.notification_taken_late else R.string.notification_taken),
+            context.getString(
+                when {
+                    dose.late -> R.string.notification_taken_late
+                    dose.takeEarly -> R.string.widget_take_early
+                    else -> R.string.notification_taken
+                },
+            ),
         )
         val action =
             dose.doseId?.let { DoseActionIntents.widgetTaken(context, it) }

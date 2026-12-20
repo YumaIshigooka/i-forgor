@@ -80,6 +80,16 @@ class PillsWidgetRemoteViewsTest {
     }
 
     @Test
+    fun `a future row offers Take early instead of Taken`() {
+        val future = dose(1L, "Aspirin").copy(takeEarly = true)
+
+        val view = apply(WidgetDisplay.Loaded(WidgetState(listOf(future))))
+
+        val button = rows(view).getChildAt(0).findViewById<Button>(R.id.widget_take)
+        assertEquals(context.getString(R.string.widget_take_early), button.text.toString())
+    }
+
+    @Test
     fun `the row count follows the state list`() {
         val state =
             widgetState(
