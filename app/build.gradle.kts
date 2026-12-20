@@ -37,8 +37,10 @@ android {
     buildTypes {
         release {
             optimization {
+                // Keep full-mode R8, but do not use packageScope: it made the
+                // minified release APK crash on launch with an
+                // IllegalAccessError while starting kotlinx.coroutines.
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
