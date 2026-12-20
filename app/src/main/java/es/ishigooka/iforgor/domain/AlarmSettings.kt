@@ -1,7 +1,7 @@
 package es.ishigooka.iforgor.domain
 
 /**
- * Global alarm/snooze settings. Defaults come from docs/alarm-policy.md.
+ * Global alarm, snooze and widget settings. Defaults come from docs/alarm-policy.md.
  *
  * Per-pill overrides (ring style, sound) live on [Pill], not here.
  */
@@ -11,6 +11,7 @@ data class AlarmSettings(
     val defaultSnoozeMinutes: Int = 10,
     val autoSnoozeBaseMinutes: Int = 10,
     val autoSnoozeMax: Int = 4,
+    val widgetMaxItems: Int = DEFAULT_WIDGET_MAX_ITEMS,
 ) {
     init {
         require(graceMinutes in GRACE_MINUTES) {
@@ -31,6 +32,9 @@ data class AlarmSettings(
         require(autoSnoozeMax in AUTO_SNOOZE_MAX) {
             "autoSnoozeMax must be in $AUTO_SNOOZE_MAX"
         }
+        require(widgetMaxItems in WIDGET_MAX_ITEMS) {
+            "widgetMaxItems must be in $WIDGET_MAX_ITEMS"
+        }
     }
 
     companion object {
@@ -42,5 +46,7 @@ data class AlarmSettings(
         val DEFAULT_SNOOZE_MINUTES: IntRange = 1..60
         val AUTO_SNOOZE_BASE_MINUTES: IntRange = 1..60
         val AUTO_SNOOZE_MAX: IntRange = 0..10
+        const val DEFAULT_WIDGET_MAX_ITEMS: Int = 2
+        val WIDGET_MAX_ITEMS: IntRange = 1..5
     }
 }

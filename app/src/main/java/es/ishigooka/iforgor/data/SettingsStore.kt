@@ -28,6 +28,7 @@ class SettingsStore(
             putInt(KEY_SNOOZE, value.defaultSnoozeMinutes)
             putInt(KEY_AUTO_BASE, value.autoSnoozeBaseMinutes)
             putInt(KEY_AUTO_MAX, value.autoSnoozeMax)
+            putInt(KEY_WIDGET_MAX, value.widgetMaxItems)
         }
         _settings.value = value
     }
@@ -55,6 +56,10 @@ class SettingsStore(
                 prefs
                     .getInt(KEY_AUTO_MAX, 4)
                     .coerceIn(AlarmSettings.AUTO_SNOOZE_MAX),
+            widgetMaxItems =
+                prefs
+                    .getInt(KEY_WIDGET_MAX, AlarmSettings.DEFAULT_WIDGET_MAX_ITEMS)
+                    .coerceIn(AlarmSettings.WIDGET_MAX_ITEMS),
         )
 
     companion object {
@@ -64,5 +69,6 @@ class SettingsStore(
         private const val KEY_SNOOZE = "default_snooze_minutes"
         private const val KEY_AUTO_BASE = "auto_snooze_base_minutes"
         private const val KEY_AUTO_MAX = "auto_snooze_max"
+        private const val KEY_WIDGET_MAX = "widget_max_items"
     }
 }

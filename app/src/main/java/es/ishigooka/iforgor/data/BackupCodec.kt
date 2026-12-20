@@ -173,6 +173,7 @@ object BackupCodec {
             put("defaultSnoozeMinutes", settings.defaultSnoozeMinutes)
             put("autoSnoozeBaseMinutes", settings.autoSnoozeBaseMinutes)
             put("autoSnoozeMax", settings.autoSnoozeMax)
+            put("widgetMaxItems", settings.widgetMaxItems)
         }
 
     // ---------------------------------------------------------------- decode
@@ -239,6 +240,14 @@ object BackupCodec {
             defaultSnoozeMinutes = json.requireInt("defaultSnoozeMinutes"),
             autoSnoozeBaseMinutes = json.requireInt("autoSnoozeBaseMinutes"),
             autoSnoozeMax = json.requireInt("autoSnoozeMax"),
+            // Backups written before this setting existed keep the old
+            // two-item widget default; the field is optional for v1.
+            widgetMaxItems =
+                if (json.has("widgetMaxItems")) {
+                    json.requireInt("widgetMaxItems")
+                } else {
+                    AlarmSettings.DEFAULT_WIDGET_MAX_ITEMS
+                },
         )
 
     // ---------------------------------------------------------------- helpers
