@@ -26,11 +26,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -172,7 +174,7 @@ internal fun RingRoute(
             Text(
                 text = stringResource(R.string.ring_empty),
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
             )
         }
@@ -192,7 +194,7 @@ internal fun RingRoute(
         Text(
             text = stringResource(R.string.ring_title),
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
         )
@@ -334,30 +336,37 @@ internal fun RingRoute(
  * merged ring makes it taller than the viewport. The first version of this
  * screen laid every child out at the top-left because it used a plain Column
  * without an alignment; the surface is the alignment seam for the whole screen.
+ *
+ * The gradient is drawn directly rather than by a Material Surface, so this
+ * seam also supplies the theme's content color. Without it, uncoloured text
+ * such as the pill name falls back to black and disappears against the dark
+ * gradient.
  */
 @Composable
 private fun RingSurface(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val top = lerp(colors.surface, colors.primaryContainer, 0.35f)
-    BoxWithConstraints(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(top, colors.surface)))
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+        BoxWithConstraints(
             modifier =
                 Modifier
-                    .widthIn(max = 480.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            content = content,
-        )
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(top, colors.surface)))
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .widthIn(max = 480.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                content = content,
+            )
+        }
     }
 }
