@@ -199,14 +199,14 @@ class AlarmRuntimeTest {
     fun `a rule starting tomorrow does not catch up yesterday`() =
         runBlocking {
             repository.savePill(
-                    Pill(name = "Aspirin"),
-                    listOf(
-                        AlarmRule(
-                            defaultTime = LocalTime.of(6, 0),
-                            startDate = LocalDate.of(2026, 12, 8),
-                        ),
+                Pill(name = "Aspirin"),
+                listOf(
+                    AlarmRule(
+                        defaultTime = LocalTime.of(6, 0),
+                        startDate = LocalDate.of(2026, 12, 8),
                     ),
-                )
+                ),
+            )
             repository.refresh()
             assertTrue(repository.current().doses.isEmpty())
 
