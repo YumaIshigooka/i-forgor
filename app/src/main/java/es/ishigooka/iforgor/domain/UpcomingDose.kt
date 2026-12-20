@@ -3,6 +3,10 @@ package es.ishigooka.iforgor.domain
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+/** How long yesterday's missed rows remain in the widget after local midnight. */
+const val WIDGET_MISSED_GRACE_HOURS: Long = 3
 
 /**
  * One item in the upcoming read model.
@@ -20,15 +24,19 @@ data class UpcomingDose(
     val dueAt: Instant,
     val doseId: Long? = null,
     val status: DoseStatus? = null,
+    val snoozed: Boolean = false,
 )
 
 /**
- * The next unresolved and upcoming doses for a widget or day plan.
+ * The widget's today window.
  *
- * Existing unresolved rows are overdue `PENDING` doses and today's `MISSED`
- * doses. Older missed doses remain in history, not here. Future occurrences
- * come from enabled rules of active pills, skipping dates that already have a
- * terminal row. The result is chronological, so overdue doses come first.
+ * It keeps today's unresolved rows and today's remaining schedule, plus the
+ * previous day's missed rows for [WIDGET_MISSED_GRACE_HOURS] after local
+ * midnight. A snoozed row stays visible when its snooze target falls in the
+ * window even when its original local date is older. The result is chronological by
+ * effective due time, so missed and overdue rows sit at the top and a snoozed
+ * row sits at its snooze target. TAKEN/SKIPPED rows and future-day projections
+ * are omitted.
  */
 fun upcomingDoses(
     pills: List<Pill>,
@@ -38,14 +46,33 @@ fun upcomingDoses(
     zone: ZoneId,
 ): List<UpcomingDose> {
     val today = now.atZone(zone).toLocalDate()
+    val graceEnd =
+        today
+            .atStartOfDay(zone)
+            .plus(WIDGET_MISSED_GRACE_HOURS, ChronoUnit.HOURS)
+            .toInstant()
+    val allowedDates =
+        if (now.isBefore(graceEnd)) {
+            setOf(today.minusDays(1), today)
+        } else {
+            setOf(today)
+        }
     val pillsById = pills.associateBy { it.id }
     val resolver = OccurrenceResolver(doses, zone)
     val existing =
         doses
             .asSequence()
-            .filter {
-                it.status == DoseStatus.PENDING ||
-                    (it.status == DoseStatus.MISSED && it.localDate == today)
+            .filter { dose ->
+                when (dose.status) {
+                    DoseStatus.PENDING ->
+                        dose.localDate == today ||
+                            (
+                                dose.snoozedUntil != null &&
+                                    dose.dueAt.atZone(zone).toLocalDate() in allowedDates
+                            )
+                    DoseStatus.MISSED -> dose.localDate in allowedDates
+                    else -> false
+                }
             }.map { it.toUpcoming(pillsById[it.pillId]?.name) }
             .toList()
     val projected =
@@ -56,6 +83,7 @@ fun upcomingDoses(
                 val resolved = resolver.next(rule, now) ?: return@mapNotNull null
                 if (resolved.dose != null) return@mapNotNull null
                 val occurrence = resolved.occurrence
+                if (occurrence.localDate != today) return@mapNotNull null
                 UpcomingDose(
                     ruleId = occurrence.rule.id,
                     pillId = occurrence.rule.pillId,
@@ -79,4 +107,5 @@ private fun Dose.toUpcoming(pillName: String?): UpcomingDose =
         dueAt = dueAt,
         doseId = id,
         status = status,
+        snoozed = snoozedUntil != null,
     )

@@ -197,12 +197,13 @@
     </plurals>
 
     <string name="widget_name">I Forgor doses</string>
-    <string name="widget_description">Next doses with a Taken button.</string>
-    <string name="widget_title">Next doses</string>
+    <string name="widget_description">Today\'s upcoming, snoozed and missed doses.</string>
+    <string name="widget_title">Today</string>
     <string name="widget_loading">Loading doses…</string>
     <string name="widget_load_failed">Could not load doses</string>
-    <string name="widget_empty">No doses scheduled</string>
-    <string name="widget_take_early">Take early</string>
+    <string name="widget_empty">Nothing due today</string>
+    <string name="widget_tag_upcoming">Upcoming</string>
+    <string name="widget_tag_snoozed">Snoozed</string>
+    <string name="widget_tag_missed">Missed</string>
     <string name="widget_unknown_pill">Unknown pill</string>
-    <string name="widget_take_description">%1$s at %2$s, mark as taken</string>
 </resources>

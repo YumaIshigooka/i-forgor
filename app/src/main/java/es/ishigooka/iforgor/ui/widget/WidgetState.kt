@@ -8,14 +8,12 @@ import es.ishigooka.iforgor.ui.common.formatDate
 import java.time.Instant
 import java.time.ZoneId
 
+enum class WidgetDoseTag { UPCOMING, SNOOZED, MISSED }
+
 data class WidgetDose(
-    val doseId: Long?,
-    val ruleId: Long,
-    val scheduledAt: Instant,
     val pillName: String?,
     val dueAt: Instant,
-    val late: Boolean = false,
-    val takeEarly: Boolean = false,
+    val tag: WidgetDoseTag,
 )
 
 data class WidgetState(
@@ -37,8 +35,8 @@ sealed interface WidgetDisplay {
  * The one label format for a widget dose: always date + time, in the app's
  * canonical [TimeFormat] and an explicitly supplied zone.
  *
- * It deliberately never says "Today": even with the once-daily refresh, an
- * update can be late, so the label stays absolute.
+ * It deliberately never says "Today": even with the day refresh, an update can
+ * be late, so the label stays absolute.
  */
 fun widgetTimeLabel(
     dueAt: Instant,
@@ -50,9 +48,10 @@ fun widgetTimeLabel(
 }
 
 /**
- * The next unresolved and upcoming doses for the widget, ordered by effective
- * due time. Overdue doses come first; today's missed doses and the remaining
- * schedule fill the rest. The list is capped because a home-screen cell is
+ * The widget's read-only today window, ordered by effective due time.
+ *
+ * Missed rows are in the past and therefore come first; upcoming rows follow
+ * in chronological order. The list is capped because a home-screen cell is
  * small.
  */
 fun widgetState(
@@ -72,13 +71,14 @@ fun widgetState(
             .take(limit)
             .map { dose ->
                 WidgetDose(
-                    doseId = dose.doseId,
-                    ruleId = dose.ruleId,
-                    scheduledAt = dose.scheduledAt,
                     pillName = dose.pillName,
                     dueAt = dose.dueAt,
-                    late = dose.status == DoseStatus.MISSED,
-                    takeEarly = dose.doseId == null || dose.dueAt.isAfter(now),
+                    tag =
+                        when {
+                            dose.status == DoseStatus.MISSED -> WidgetDoseTag.MISSED
+                            dose.snoozed -> WidgetDoseTag.SNOOZED
+                            else -> WidgetDoseTag.UPCOMING
+                        },
                 )
             }.toList()
     return WidgetState(doses = doses)

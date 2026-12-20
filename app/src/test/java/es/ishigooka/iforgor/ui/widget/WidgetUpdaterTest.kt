@@ -55,6 +55,7 @@ class WidgetUpdaterTest {
     private lateinit var source: FakeSource
     private lateinit var updater: WidgetUpdater
     private var widgetId = 0
+    private var now: Instant = Instant.parse("2026-12-18T06:00:00Z")
     private val zone: ZoneId = ZoneId.of("UTC")
     private val timeFormat = TimeFormat(is24Hour = true, locale = Locale.US)
 
@@ -71,7 +72,7 @@ class WidgetUpdaterTest {
                 scope = CoroutineScope(Dispatchers.Unconfined),
                 zoneProvider = { zone },
                 timeFormatProvider = { timeFormat },
-                nowProvider = { Instant.parse("2026-12-18T06:00:00Z") },
+                nowProvider = { now },
             )
     }
 
@@ -134,14 +135,26 @@ class WidgetUpdaterTest {
 
             updater.refresh()
 
-            val alarms =
-                shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
-            val daily =
-                alarms.single {
-                    shadowOf(it.operation).savedIntent.action == PillsWidgetProvider.ACTION_DAY_REFRESH
-                }
-            assertEquals(Instant.parse("2026-12-19T00:00:00Z").toEpochMilli(), daily.triggerAtTime)
+            assertEquals(Instant.parse("2026-12-19T00:00:00Z").toEpochMilli(), scheduledRefresh())
         }
+
+    @Test
+    fun `refresh schedules the missed-grace boundary after midnight`() =
+        runBlocking {
+            now = Instant.parse("2026-12-18T01:00:00Z")
+            source.snapshots.value = snapshotWithAspirin()
+
+            updater.refresh()
+
+            assertEquals(Instant.parse("2026-12-18T03:00:00Z").toEpochMilli(), scheduledRefresh())
+        }
+
+    private fun scheduledRefresh(): Long =
+        shadowOf(context.getSystemService(AlarmManager::class.java))
+            .scheduledAlarms
+            .single {
+                shadowOf(it.operation).savedIntent.action == PillsWidgetProvider.ACTION_DAY_REFRESH
+            }.triggerAtTime
 
     @Test
     fun `a not-yet-loaded source keeps the loading layout`() {

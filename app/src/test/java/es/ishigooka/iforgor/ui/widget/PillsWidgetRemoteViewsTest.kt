@@ -2,20 +2,22 @@ package es.ishigooka.iforgor.ui.widget
 
 import android.content.Context
 import android.view.View
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.data.Snapshot
+import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
@@ -32,33 +34,38 @@ class PillsWidgetRemoteViewsTest {
             .apply(context, FrameLayout(context))
 
     private fun dose(
-        id: Long,
         name: String?,
+        tag: WidgetDoseTag = WidgetDoseTag.UPCOMING,
     ): WidgetDose =
         WidgetDose(
-            doseId = id,
-            ruleId = id,
-            scheduledAt = Instant.parse("2026-12-18T07:00:00Z"),
             pillName = name,
             dueAt = Instant.parse("2026-12-18T07:00:00Z"),
+            tag = tag,
         )
 
     private fun rows(view: View): LinearLayout = view.findViewById(R.id.widget_rows)
+
+    private fun tag(row: View): String = row.findViewById<TextView>(R.id.widget_tag).text.toString()
 
     @Test
     fun `two doses render two rows with a fixed date and time label`() {
         val view =
             apply(
                 WidgetDisplay.Loaded(
-                    WidgetState(listOf(dose(1L, "Aspirin"), dose(2L, "Vitamin D"))),
+                    WidgetState(listOf(dose("Aspirin"), dose("Vitamin D"))),
                 ),
             )
 
         assertEquals(2, rows(view).childCount)
         assertEquals(View.GONE, view.findViewById<View>(R.id.widget_message).visibility)
+        assertEquals(
+            context.getString(R.string.widget_title),
+            view.findViewById<TextView>(R.id.widget_title).text.toString(),
+        )
         val first = rows(view).getChildAt(0)
         assertEquals("Aspirin", first.findViewById<TextView>(R.id.widget_pill).text.toString())
         assertEquals("Dec 18, 2026 07:00", first.findViewById<TextView>(R.id.widget_time).text.toString())
+        assertEquals("Upcoming", tag(first))
         assertEquals(
             "Vitamin D",
             rows(view)
@@ -70,42 +77,36 @@ class PillsWidgetRemoteViewsTest {
     }
 
     @Test
-    fun `the taken button carries a per-dose content description`() {
-        val view = apply(WidgetDisplay.Loaded(WidgetState(listOf(dose(1L, "Aspirin")))))
+    fun `rows carry their upcoming snoozed or missed tag`() {
+        val view =
+            apply(
+                WidgetDisplay.Loaded(
+                    WidgetState(
+                        listOf(
+                            dose("Aspirin", WidgetDoseTag.UPCOMING),
+                            dose("Aspirin", WidgetDoseTag.SNOOZED),
+                            dose("Aspirin", WidgetDoseTag.MISSED),
+                        ),
+                    ),
+                ),
+            )
 
-        val button = rows(view).getChildAt(0).findViewById<Button>(R.id.widget_take)
-        assertEquals("Taken", button.text.toString())
-        assertTrue(button.contentDescription.toString().contains("Aspirin"))
-        assertTrue(button.contentDescription.toString().contains("Dec 18, 2026 07:00"))
-    }
-
-    @Test
-    fun `a future row offers Take early instead of Taken`() {
-        val future = dose(1L, "Aspirin").copy(takeEarly = true)
-
-        val view = apply(WidgetDisplay.Loaded(WidgetState(listOf(future))))
-
-        val button = rows(view).getChildAt(0).findViewById<Button>(R.id.widget_take)
-        assertEquals(context.getString(R.string.widget_take_early), button.text.toString())
+        assertEquals(listOf("Upcoming", "Snoozed", "Missed"), (0 until 3).map { tag(rows(view).getChildAt(it)) })
     }
 
     @Test
     fun `the row count follows the state list`() {
         val state =
             widgetState(
-                es.ishigooka.iforgor.data.Snapshot(
-                    pills =
-                        listOf(
-                            es.ishigooka.iforgor.domain
-                                .Pill(id = 1L, name = "Aspirin"),
-                        ),
+                Snapshot(
+                    pills = listOf(Pill(id = 1L, name = "Aspirin")),
                     doses =
                         (1L..3L).map { id ->
-                            es.ishigooka.iforgor.domain.Dose(
+                            Dose(
                                 id = id,
                                 ruleId = id,
                                 pillId = 1L,
-                                localDate = java.time.LocalDate.of(2026, 12, 18),
+                                localDate = LocalDate.of(2026, 12, 18),
                                 scheduledAt = Instant.parse("2026-12-18T07:00:00Z"),
                             )
                         },
@@ -118,16 +119,6 @@ class PillsWidgetRemoteViewsTest {
         val view = apply(WidgetDisplay.Loaded(state))
 
         assertEquals(3, rows(view).childCount)
-    }
-
-    @Test
-    fun `a missed row offers Taken late rather than Taken`() {
-        val late = dose(1L, "Aspirin").copy(late = true)
-
-        val view = apply(WidgetDisplay.Loaded(WidgetState(listOf(late))))
-
-        val button = rows(view).getChildAt(0).findViewById<Button>(R.id.widget_take)
-        assertEquals(context.getString(R.string.notification_taken_late), button.text.toString())
     }
 
     @Test
@@ -158,7 +149,7 @@ class PillsWidgetRemoteViewsTest {
 
     @Test
     fun `an unknown pill falls back to the generic label`() {
-        val view = apply(WidgetDisplay.Loaded(WidgetState(listOf(dose(1L, null)))))
+        val view = apply(WidgetDisplay.Loaded(WidgetState(listOf(dose(null)))))
 
         assertEquals(
             context.getString(R.string.widget_unknown_pill),
