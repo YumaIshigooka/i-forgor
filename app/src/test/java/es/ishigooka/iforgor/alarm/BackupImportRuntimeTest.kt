@@ -114,7 +114,7 @@ class BackupImportRuntimeTest {
                 ),
                 Pill(id = 1, name = "Old"),
             )
-            assertEquals(1, shadowOf(notificationManager).size())
+            assertEquals(2, shadowOf(notificationManager).size())
 
             val newSettings =
                 AlarmSettings(

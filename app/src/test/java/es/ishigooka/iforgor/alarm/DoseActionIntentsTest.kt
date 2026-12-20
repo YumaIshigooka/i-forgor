@@ -34,10 +34,13 @@ class DoseActionIntentsTest {
         val other = DoseActionIntents.missed(context, AlarmActionReceiver.ACTION_TAKEN, 2L, 0)
         val highDose = DoseActionIntents.missed(context, AlarmActionReceiver.ACTION_TAKEN, 20_002L, 0)
         val highWidget = DoseActionIntents.widgetTaken(context, 20_002L)
+        val dismissed = DoseActionIntents.missedDismissed(context, 1L)
 
         assertNotEquals(taken, skip)
         assertNotEquals(taken, other)
         assertNotEquals(highDose, highWidget)
+        assertNotEquals(taken, dismissed)
+        assertEquals(AlarmActionReceiver.ACTION_MISSED_DISMISSED, shadowOf(dismissed).savedIntent.action)
     }
 
     @Test

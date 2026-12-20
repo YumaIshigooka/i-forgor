@@ -1,12 +1,15 @@
 package es.ishigooka.iforgor.alarm
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,6 +21,61 @@ import java.time.LocalDate
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class NotificationCenterTest {
+    private fun pill(
+        id: Long,
+        name: String,
+    ): Pill = Pill(id = id, name = name)
+
+    private fun dose(
+        id: Long,
+        pillId: Long,
+    ): Dose =
+        Dose(
+            id = id,
+            ruleId = id,
+            pillId = pillId,
+            localDate = LocalDate.of(2026, 12, 7),
+            scheduledAt = Instant.parse("2026-12-07T07:00:00Z"),
+        )
+
+    private fun notifications(context: Context): List<Notification> =
+        shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+
+    private fun isSummary(notification: Notification): Boolean =
+        notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+
+    @Test
+    fun `H5 missed notifications share a visible group summary`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val center = NotificationCenter(context)
+        center.createChannels()
+
+        center.showMissed(dose(id = 7, pillId = 2), pill(id = 2, name = "Aspirin"))
+        center.showMissed(dose(id = 8, pillId = 3), pill(id = 3, name = "Metformin"))
+
+        val posted = notifications(context)
+        val summary = posted.single(::isSummary)
+        assertEquals("Missed doses", summary.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals(2, posted.count { it.group == "missed" && !isSummary(it) })
+        assertTrue(posted.filter { it.group == "missed" && !isSummary(it) }.all { it.deleteIntent != null })
+    }
+
+    @Test
+    fun `H5 the summary is removed with the last missed child`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val center = NotificationCenter(context)
+        center.createChannels()
+        center.showMissed(dose(id = 7, pillId = 2), pill(id = 2, name = "Aspirin"))
+        center.showMissed(dose(id = 8, pillId = 3), pill(id = 3, name = "Metformin"))
+
+        center.cancelMissed(longArrayOf(7))
+        assertTrue(notifications(context).any(::isSummary))
+
+        center.cancelMissed(longArrayOf(8))
+        assertFalse(notifications(context).any(::isSummary))
+        assertTrue(notifications(context).isEmpty())
+    }
+
     @Test
     fun `R10 the fallback notification is id 42 with per-dose actions`() {
         val context = ApplicationProvider.getApplicationContext<Context>()

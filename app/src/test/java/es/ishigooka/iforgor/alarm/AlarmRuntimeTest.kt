@@ -275,7 +275,7 @@ class AlarmRuntimeTest {
             assertTrue(repository.current().doses.none { it.id == oldDose.id })
             notifications.showMissed(oldDose, pill)
             val manager = context.getSystemService(NotificationManager::class.java)
-            assertEquals(1, shadowOf(manager).allNotifications.size)
+            assertEquals(2, shadowOf(manager).allNotifications.size)
 
             val applied = runtime.onAction(UserAction.TAKEN, longArrayOf(oldDose.id))
 
