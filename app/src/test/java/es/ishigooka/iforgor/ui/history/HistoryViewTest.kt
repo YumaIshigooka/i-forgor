@@ -1,5 +1,7 @@
 package es.ishigooka.iforgor.ui.history
 
+import es.ishigooka.iforgor.alarm.DoseAction
+import es.ishigooka.iforgor.alarm.DoseTarget
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
@@ -36,6 +38,8 @@ class HistoryViewTest {
 
     private fun pills() = mapOf(1L to Pill(id = 1L, name = "Aspirin"))
 
+    private fun TodayRow.existingDoseId(): Long? = (target as? DoseTarget.Existing)?.doseId
+
     private fun rule(time: LocalTime) = AlarmRule(id = 1L, pillId = 1L, defaultTime = time)
 
     @Test
@@ -44,13 +48,14 @@ class HistoryViewTest {
         val future = dose(2L, scheduledAt = now.plusSeconds(3600))
 
         val view = historyView(listOf(due, future), pills(), today, now)
-        val byId = view.today.associateBy { it.dose?.id }
+        val byId = view.today.associateBy { it.existingDoseId() }
 
         assertEquals(
             listOf(DoseAction.TAKE, DoseAction.SKIP, DoseAction.SNOOZE),
             byId.getValue(1L).actions,
         )
         assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(2L).actions)
+        assertEquals(TodayState.PENDING, byId.getValue(1L).state)
     }
 
     @Test
@@ -59,7 +64,7 @@ class HistoryViewTest {
         val taken = dose(4L, status = DoseStatus.TAKEN)
 
         val view = historyView(listOf(missed, taken), pills(), today, now)
-        val byId = view.today.associateBy { it.dose?.id }
+        val byId = view.today.associateBy { it.existingDoseId() }
 
         assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(3L).actions)
         assertTrue(byId.getValue(3L).late)
@@ -121,7 +126,7 @@ class HistoryViewTest {
 
         val view = historyView(listOf(late, early), pills(), today, now)
 
-        assertEquals(listOf(2L, 1L), view.today.map { it.dose?.id })
+        assertEquals(listOf(2L, 1L), view.today.map { it.existingDoseId() })
     }
 
     @Test
@@ -136,7 +141,8 @@ class HistoryViewTest {
 
         val view = historyView(listOf(later, snoozed), pills(), today, now)
 
-        assertEquals(listOf(1L, 2L), view.today.map { it.dose?.id })
+        assertEquals(listOf(1L, 2L), view.today.map { it.existingDoseId() })
+        assertEquals(TodayState.SNOOZED, view.today.first().state)
     }
 
     @Test
@@ -154,7 +160,8 @@ class HistoryViewTest {
             )
 
         val row = view.today.single()
-        assertNull(row.dose)
+        assertTrue(row.target is DoseTarget.Scheduled)
+        assertEquals(TodayState.UPCOMING, row.state)
         assertEquals(Instant.parse("2026-12-13T12:00:00Z"), row.dueAt)
         assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), row.actions)
     }
@@ -179,8 +186,7 @@ class HistoryViewTest {
             1L,
             view.today
                 .single()
-                .dose
-                ?.id,
+                .existingDoseId(),
         )
     }
 

@@ -103,6 +103,7 @@
     <string name="error_no_reminders">Add at least one reminder time.</string>
     <string name="error_save">Could not save. Try again.</string>
     <string name="error_save_not_armed">Saved, but the alarm could not be re-armed. Try again before closing.</string>
+    <string name="error_delete_not_armed">Pill deleted, but its alarms could not be re-armed.</string>
     <string name="error_delete">Could not delete. Try again.</string>
     <string name="reminder_enabled_label">Reminder at %1$s</string>
     <string name="reminder_remove_label">Remove reminder at %1$s</string>

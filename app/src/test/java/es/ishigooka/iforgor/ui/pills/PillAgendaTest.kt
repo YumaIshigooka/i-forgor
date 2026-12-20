@@ -5,6 +5,7 @@ import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.ui.history.TodayState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -94,7 +95,7 @@ class PillAgendaTest {
         val agenda = pillAgenda(snapshot, now, zone)
 
         assertEquals(1, agenda.today.size)
-        assertEquals(DoseStatus.TAKEN, agenda.today.single().status)
+        assertEquals(TodayState.TAKEN, agenda.today.single().state)
         assertTrue(agenda.notDue.isEmpty())
     }
 
@@ -136,6 +137,29 @@ class PillAgendaTest {
             },
         )
         assertTrue(agenda.notDue.isEmpty())
+    }
+
+    @Test
+    fun `a terminal dose for a deleted pill is not on Today`() {
+        val orphan =
+            Dose(
+                id = 99,
+                ruleId = 99,
+                pillId = 99,
+                localDate = today,
+                scheduledAt = Instant.parse("2026-12-10T07:00:00Z"),
+                status = DoseStatus.TAKEN,
+            )
+        val snapshot =
+            Snapshot(
+                pills = listOf(pill()),
+                doses = listOf(orphan),
+            )
+
+        val agenda = pillAgenda(snapshot, now, zone)
+
+        assertTrue(agenda.today.isEmpty())
+        assertEquals(listOf(1L), agenda.notDue.map { it.pill.id })
     }
 
     @Test

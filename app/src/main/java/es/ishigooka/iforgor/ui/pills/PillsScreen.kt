@@ -39,17 +39,18 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
 import es.ishigooka.iforgor.data.PillsRepository
-import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
-import es.ishigooka.iforgor.ui.history.DoseAction
 import es.ishigooka.iforgor.ui.history.TodayRow
+import es.ishigooka.iforgor.ui.history.TodayState
+import es.ishigooka.iforgor.ui.history.todayStateLabel
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import kotlinx.coroutines.CancellationException
@@ -110,14 +111,7 @@ fun PillsScreen(
     val showLoading =
         loadState == LoadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
     val take: (TodayRow) -> Unit = { row ->
-        if (!busy) {
-            val dose = row.dose
-            if (dose != null) {
-                actions.take(dose.id)
-            } else {
-                row.ruleId?.let { ruleId -> actions.takeScheduled(ruleId, row.scheduledAt) }
-            }
-        }
+        if (!busy) actions.perform(DoseAction.TAKE, row.target)
     }
 
     LazyColumn(
@@ -247,11 +241,11 @@ fun PillsScreen(
                 items(agenda.today, key = { it.key }) { row ->
                     AgendaRow(
                         row = row,
-                        pill = row.pillId?.let { pillsById[it] },
+                        pill = pillsById[row.pillId],
                         timeFormat = timeFormat,
                         zone = clock.zone,
                         busy = busy,
-                        onEdit = { row.pillId?.let(onEdit) },
+                        onEdit = { onEdit(row.pillId) },
                         onTake = { take(row) },
                     )
                 }
@@ -289,11 +283,11 @@ private fun AgendaRow(
     onEdit: () -> Unit,
     onTake: () -> Unit,
 ) {
-    val taken = row.status == DoseStatus.TAKEN
+    val taken = row.state == TodayState.TAKEN
     val time = timeFormat.format(row.dueAt.atZone(zone).toLocalTime())
     val pillName = row.pillName ?: stringResource(R.string.widget_unknown_pill)
     val pillDetails = if (pill != null) details(pill) else ""
-    val detail = listOfNotNull(pillDetails.takeIf { it.isNotEmpty() }, agendaStatus(row)).joinToString(" · ")
+    val stateLabel = todayStateLabel(row.state)
     val editLabel = stringResource(R.string.pill_edit, pillName)
     val takeLabel = stringResource(R.string.pills_take_description, pillName, time)
     val takenLabel = stringResource(R.string.pills_taken_description, pillName, time)
@@ -335,13 +329,18 @@ private fun AgendaRow(
                             MaterialTheme.colorScheme.onSurface
                         },
                 )
-                if (detail.isNotEmpty()) {
+                if (pillDetails.isNotEmpty()) {
                     Text(
-                        text = detail,
+                        text = pillDetails,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Text(
+                    text = stateLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             when {
                 taken -> {
@@ -367,18 +366,6 @@ private fun AgendaRow(
         }
     }
 }
-
-@Composable
-private fun agendaStatus(row: TodayRow): String? =
-    when {
-        row.status == DoseStatus.TAKEN -> null
-        row.dose?.snoozedUntil != null -> stringResource(R.string.history_status_snoozed)
-        row.status == null -> stringResource(R.string.history_status_upcoming)
-        row.status == DoseStatus.PENDING -> stringResource(R.string.history_status_pending)
-        row.status == DoseStatus.SKIPPED -> stringResource(R.string.history_status_skipped)
-        row.status == DoseStatus.MISSED -> stringResource(R.string.history_status_missed)
-        else -> null
-    }
 
 @Composable
 private fun NotDuePillRow(

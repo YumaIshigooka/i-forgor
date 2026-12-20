@@ -32,10 +32,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
+import es.ishigooka.iforgor.alarm.DoseTarget
 import es.ishigooka.iforgor.data.PillsRepository
-import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
@@ -99,29 +100,6 @@ fun HistoryScreen(
             is DoseActionState.Failed -> stringResource(R.string.history_action_failed)
             else -> null
         }
-
-    val dispatch: (DoseAction, Long) -> Unit = { action, doseId ->
-        when (action) {
-            DoseAction.TAKE -> actions.take(doseId)
-            DoseAction.SKIP -> actions.skip(doseId)
-            DoseAction.SNOOZE -> actions.snooze(doseId)
-        }
-    }
-    val dispatchToday: (TodayRow, DoseAction) -> Unit = { row, action ->
-        val dose = row.dose
-        if (dose != null) {
-            dispatch(action, dose.id)
-        } else {
-            val ruleId = row.ruleId
-            if (ruleId != null) {
-                when (action) {
-                    DoseAction.TAKE -> actions.takeScheduled(ruleId, row.scheduledAt)
-                    DoseAction.SKIP -> actions.skipScheduled(ruleId, row.scheduledAt)
-                    DoseAction.SNOOZE -> Unit
-                }
-            }
-        }
-    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -228,13 +206,13 @@ fun HistoryScreen(
                         DoseCard(
                             pillName = row.pillName,
                             dueAt = row.dueAt,
-                            status = row.status,
+                            statusLabel = todayStateLabel(row.state),
                             actions = row.actions,
                             late = row.late,
                             timeFormat = timeFormat,
                             zone = zone,
                             busy = busy,
-                            onAction = { action -> dispatchToday(row, action) },
+                            onAction = { action -> actions.perform(action, row.target) },
                         )
                     }
                 }
@@ -272,13 +250,13 @@ fun HistoryScreen(
                             DoseCard(
                                 pillName = row.pillName,
                                 dueAt = row.dose.dueAt,
-                                status = row.dose.status,
+                                statusLabel = todayStateLabel(todayStateOf(row.dose.status, row.dose.snoozedUntil)),
                                 actions = row.actions,
                                 late = row.late,
                                 timeFormat = timeFormat,
                                 zone = zone,
                                 busy = busy,
-                                onAction = { action -> dispatch(action, row.dose.id) },
+                                onAction = { action -> actions.perform(action, DoseTarget.Existing(row.dose.id)) },
                             )
                         }
                     }
@@ -292,7 +270,7 @@ fun HistoryScreen(
 private fun DoseCard(
     pillName: String?,
     dueAt: Instant,
-    status: DoseStatus?,
+    statusLabel: String,
     actions: List<DoseAction>,
     late: Boolean,
     timeFormat: TimeFormat,
@@ -321,7 +299,7 @@ private fun DoseCard(
                 )
             }
             Text(
-                text = statusLabel(status),
+                text = statusLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -358,14 +336,4 @@ private fun actionLabel(
 
         DoseAction.SKIP -> stringResource(R.string.notification_skip)
         DoseAction.SNOOZE -> stringResource(R.string.action_snooze)
-    }
-
-@Composable
-private fun statusLabel(status: DoseStatus?): String =
-    when (status) {
-        null -> stringResource(R.string.history_status_upcoming)
-        DoseStatus.PENDING -> stringResource(R.string.history_status_pending)
-        DoseStatus.TAKEN -> stringResource(R.string.history_status_taken)
-        DoseStatus.SKIPPED -> stringResource(R.string.history_status_skipped)
-        DoseStatus.MISSED -> stringResource(R.string.history_status_missed)
     }
