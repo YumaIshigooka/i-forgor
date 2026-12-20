@@ -154,7 +154,12 @@ target surface; APIs 26/33/34/37 are deferred.
   Reopening the app after force-stop at 11:34 on Dec 20 created a `MISSED` row
   for Dec 19. The rule had not been created on Dec 19. Boot catch-up
   must not use a date before the pill/rule creation time, especially now that a
-  future terminal row no longer blocks it. Follow-up needed.
+  future terminal row no longer blocks it.
+  **Resolved for new rules by #51 (2026-12-20):** a new rule with no explicit
+  course start now stores its first upcoming occurrence as its start. Verified
+  by creating Wake Test at 12:56 for 13:05 and reopening after force-stop: no
+  Dec 19 row. Existing rules that predate the fix retain a null start date, and
+  their already-stored false history is not deleted automatically.
 - **W2 force-stop limit:** On this API 35 launcher, a force-stopped app's widget
   disappeared until the app was opened again. The widget-action path was
   verified with the process killed by `am kill` instead.
