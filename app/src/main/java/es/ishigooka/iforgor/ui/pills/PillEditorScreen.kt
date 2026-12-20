@@ -367,9 +367,13 @@ private fun EditorForm(
             Text(stringResource(if (busy) R.string.action_saving else R.string.action_save))
         }
         if (!isNew) {
+            val deleteLabel = stringResource(R.string.pill_delete_label, draft.name)
             OutlinedButton(
                 onClick = { showDelete = true },
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        contentDescription = deleteLabel
+                    },
                 enabled = !busy,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
