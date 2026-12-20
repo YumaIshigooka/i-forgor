@@ -41,6 +41,7 @@ import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import kotlinx.coroutines.CancellationException
+import java.time.Instant
 import java.time.ZoneId
 
 /**
@@ -82,12 +83,14 @@ fun HistoryScreen(
         loaded = true
     }
     val view =
-        remember(snapshot.doses, snapshot.pills, today, clock.now) {
+        remember(snapshot.doses, snapshot.pills, snapshot.rules, today, clock.now, zone) {
             historyView(
                 doses = snapshot.doses,
                 pills = snapshot.pills.associateBy { it.id },
                 today = today,
                 now = clock.now,
+                rules = snapshot.rules,
+                zone = zone,
             )
         }
     val actionError =
@@ -102,6 +105,21 @@ fun HistoryScreen(
             DoseAction.TAKE -> actions.take(doseId)
             DoseAction.SKIP -> actions.skip(doseId)
             DoseAction.SNOOZE -> actions.snooze(doseId)
+        }
+    }
+    val dispatchToday: (TodayRow, DoseAction) -> Unit = { row, action ->
+        val dose = row.dose
+        if (dose != null) {
+            dispatch(action, dose.id)
+        } else {
+            val ruleId = row.ruleId
+            if (ruleId != null) {
+                when (action) {
+                    DoseAction.TAKE -> actions.takeScheduled(ruleId, row.scheduledAt)
+                    DoseAction.SKIP -> actions.skipScheduled(ruleId, row.scheduledAt)
+                    DoseAction.SNOOZE -> Unit
+                }
+            }
         }
     }
 
@@ -206,13 +224,17 @@ fun HistoryScreen(
                         )
                     }
                 } else {
-                    items(view.today, key = { "today-${it.dose.id}" }) { row ->
+                    items(view.today, key = { it.key }) { row ->
                         DoseCard(
-                            row = row,
+                            pillName = row.pillName,
+                            dueAt = row.dueAt,
+                            status = row.status,
+                            actions = row.actions,
+                            late = row.late,
                             timeFormat = timeFormat,
                             zone = zone,
                             busy = busy,
-                            onAction = dispatch,
+                            onAction = { action -> dispatchToday(row, action) },
                         )
                     }
                 }
@@ -248,11 +270,15 @@ fun HistoryScreen(
                         }
                         items(day.rows, key = { "dose-${it.dose.id}" }) { row ->
                             DoseCard(
-                                row = row,
+                                pillName = row.pillName,
+                                dueAt = row.dose.dueAt,
+                                status = row.dose.status,
+                                actions = row.actions,
+                                late = row.late,
                                 timeFormat = timeFormat,
                                 zone = zone,
                                 busy = busy,
-                                onAction = dispatch,
+                                onAction = { action -> dispatch(action, row.dose.id) },
                             )
                         }
                     }
@@ -264,15 +290,18 @@ fun HistoryScreen(
 
 @Composable
 private fun DoseCard(
-    row: DoseRow,
+    pillName: String?,
+    dueAt: Instant,
+    status: DoseStatus?,
+    actions: List<DoseAction>,
+    late: Boolean,
     timeFormat: TimeFormat,
     zone: ZoneId,
     busy: Boolean,
-    onAction: (DoseAction, Long) -> Unit,
+    onAction: (DoseAction) -> Unit,
 ) {
-    val dose = row.dose
-    val time = timeFormat.format(dose.dueAt.atZone(zone).toLocalTime())
-    val pillLabel = row.pillName ?: stringResource(R.string.history_unknown_pill)
+    val time = timeFormat.format(dueAt.atZone(zone).toLocalTime())
+    val pillLabel = pillName ?: stringResource(R.string.history_unknown_pill)
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -292,18 +321,18 @@ private fun DoseCard(
                 )
             }
             Text(
-                text = statusLabel(dose.status),
+                text = statusLabel(status),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (row.actions.isNotEmpty()) {
+            if (actions.isNotEmpty()) {
                 Row {
-                    row.actions.forEach { action ->
-                        val label = actionLabel(action, late = row.late)
+                    actions.forEach { action ->
+                        val label = actionLabel(action, late = late)
                         val description =
                             stringResource(R.string.history_action_content, label, pillLabel, time)
                         TextButton(
-                            onClick = { onAction(action, dose.id) },
+                            onClick = { onAction(action) },
                             enabled = !busy,
                             modifier = Modifier.semantics { contentDescription = description },
                         ) {
@@ -332,8 +361,9 @@ private fun actionLabel(
     }
 
 @Composable
-private fun statusLabel(status: DoseStatus): String =
+private fun statusLabel(status: DoseStatus?): String =
     when (status) {
+        null -> stringResource(R.string.history_status_upcoming)
         DoseStatus.PENDING -> stringResource(R.string.history_status_pending)
         DoseStatus.TAKEN -> stringResource(R.string.history_status_taken)
         DoseStatus.SKIPPED -> stringResource(R.string.history_status_skipped)

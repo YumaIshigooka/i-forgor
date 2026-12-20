@@ -180,7 +180,8 @@
     <string name="history_past">History</string>
     <string name="history_nothing_today">Nothing scheduled for today.</string>
     <string name="history_empty_title">No doses yet</string>
-    <string name="history_empty_body">Doses appear here once a reminder has fired.</string>
+    <string name="history_empty_body">Scheduled pills and their dose history appear here.</string>
+    <string name="history_status_upcoming">Upcoming</string>
     <string name="history_status_pending">Pending</string>
     <string name="history_status_taken">Taken</string>
     <string name="history_status_skipped">Skipped</string>

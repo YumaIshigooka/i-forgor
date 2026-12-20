@@ -1,13 +1,16 @@
 package es.ishigooka.iforgor.ui.history
 
 import es.ishigooka.iforgor.domain.AlarmPolicy
+import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.Schedule
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /** What the user can still do to a dose from the list. */
@@ -21,6 +24,24 @@ data class DoseRow(
     val actions: List<DoseAction>,
 )
 
+/**
+ * One row in the Today list. A null [dose] is an occurrence projected from an
+ * active rule, available for an early Taken/Skip in the app.
+ */
+data class TodayRow(
+    val dose: Dose?,
+    val ruleId: Long?,
+    val pillName: String?,
+    val scheduledAt: Instant,
+    val dueAt: Instant,
+    val status: DoseStatus?,
+    val late: Boolean,
+    val actions: List<DoseAction>,
+) {
+    val key: String
+        get() = dose?.let { "dose-${it.id}" } ?: "plan-$ruleId-${scheduledAt.toEpochMilli()}"
+}
+
 /** One past day, with the number of empty days between it and the newer one. */
 data class HistoryDay(
     val date: LocalDate,
@@ -29,7 +50,7 @@ data class HistoryDay(
 )
 
 data class HistoryView(
-    val today: List<DoseRow>,
+    val today: List<TodayRow>,
     val days: List<HistoryDay>,
 )
 
@@ -45,14 +66,12 @@ fun historyView(
     pills: Map<Long, Pill>,
     today: LocalDate,
     now: Instant,
+    rules: List<AlarmRule> = emptyList(),
+    zone: ZoneId = ZoneId.systemDefault(),
     historyDays: Int = DEFAULT_HISTORY_DAYS,
 ): HistoryView {
     val from = today.minusDays(historyDays.toLong())
-    val todayRows =
-        doses
-            .filter { it.localDate == today }
-            .sortedWith(compareBy({ it.dueAt }, { it.id }))
-            .map { doseRow(it, pills, now) }
+    val todayRows = buildTodayRows(doses, pills, rules, today, now, zone)
 
     val byDate =
         doses
@@ -74,6 +93,63 @@ fun historyView(
             }
     return HistoryView(today = todayRows, days = days)
 }
+
+private fun buildTodayRows(
+    doses: List<Dose>,
+    pills: Map<Long, Pill>,
+    rules: List<AlarmRule>,
+    today: LocalDate,
+    now: Instant,
+    zone: ZoneId,
+): List<TodayRow> {
+    val existing = doses.filter { it.localDate == today }
+    val coveredRules = existing.mapTo(mutableSetOf()) { it.ruleId }
+    val projected =
+        rules
+            .asSequence()
+            .filter { rule ->
+                rule.enabled &&
+                    rule.id !in coveredRules &&
+                    pills[rule.pillId]?.active == true
+            }.mapNotNull { rule ->
+                val occurrence = Schedule.occurrenceOn(rule, today, zone) ?: return@mapNotNull null
+                if (!occurrence.isAfter(now)) return@mapNotNull null
+                TodayRow(
+                    dose = null,
+                    ruleId = rule.id,
+                    pillName = pills[rule.pillId]?.name,
+                    scheduledAt = occurrence,
+                    dueAt = occurrence,
+                    status = null,
+                    late = false,
+                    actions = listOf(DoseAction.TAKE, DoseAction.SKIP),
+                )
+            }.toList()
+    return (existing.map { todayRow(it, pills, now) } + projected)
+        .sortedWith(
+            compareBy(
+                { it.dueAt },
+                { it.dose?.id ?: Long.MAX_VALUE },
+                { it.ruleId ?: Long.MAX_VALUE },
+            ),
+        )
+}
+
+private fun todayRow(
+    dose: Dose,
+    pills: Map<Long, Pill>,
+    now: Instant,
+): TodayRow =
+    TodayRow(
+        dose = dose,
+        ruleId = dose.ruleId,
+        pillName = pills[dose.pillId]?.name,
+        scheduledAt = dose.scheduledAt,
+        dueAt = dose.dueAt,
+        status = dose.status,
+        late = dose.status == DoseStatus.MISSED,
+        actions = actionsFor(dose, now),
+    )
 
 private fun doseRow(
     dose: Dose,

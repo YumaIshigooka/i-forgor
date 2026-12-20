@@ -233,6 +233,38 @@ class AlarmRuntime(
             evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
         }
 
+    /**
+     * Applies Taken or Skipped to an occurrence that only exists as a schedule
+     * projection in the widget or Today UI.
+     *
+     * The occurrence is validated against the current rule and materialized
+     * first, then the normal action path runs. A stale projection (the rule was
+     * edited or the pill was paused) is a no-op.
+     */
+    override suspend fun onScheduledAction(
+        action: UserAction,
+        ruleId: Long,
+        scheduledAt: Instant,
+    ): Int {
+        if (action != UserAction.TAKEN && action != UserAction.SKIPPED) return 0
+        val doseId =
+            entryMutex.withLock {
+                repository.refresh()
+                val zone = zoneProvider()
+                val snapshot = repository.current()
+                val rule = snapshot.rules.firstOrNull { it.id == ruleId } ?: return@withLock null
+                if (!rule.enabled || snapshot.pills.firstOrNull { it.id == rule.pillId }?.active != true) {
+                    return@withLock null
+                }
+                val localDate = scheduledAt.atZone(zone).toLocalDate()
+                if (Schedule.occurrenceOn(rule, localDate, zone) != scheduledAt) {
+                    return@withLock null
+                }
+                repository.ensureDose(rule, scheduledAt, zone)?.id
+            } ?: return 0
+        return onAction(action, longArrayOf(doseId))
+    }
+
     /** Applies a user action and returns how many doses it actually changed. */
     override suspend fun onAction(
         action: UserAction,

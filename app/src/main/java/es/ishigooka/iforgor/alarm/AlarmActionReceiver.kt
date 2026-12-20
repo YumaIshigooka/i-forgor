@@ -7,8 +7,9 @@ import android.util.Log
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.domain.UserAction
 import kotlinx.coroutines.launch
+import java.time.Instant
 
-/** Handles Taken/Snooze/Skip from ring and missed notifications. */
+/** Handles Taken/Snooze/Skip from ring, missed notifications and projected widget rows. */
 class AlarmActionReceiver : BroadcastReceiver() {
     override fun onReceive(
         context: Context,
@@ -17,6 +18,8 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val app = context.applicationContext as IForgorApp
         val ids = intent.getLongArrayExtra(EXTRA_DOSE_IDS) ?: longArrayOf()
+        val ruleId = intent.getLongExtra(EXTRA_RULE_ID, -1L)
+        val scheduledAt = intent.getLongExtra(EXTRA_SCHEDULED_AT, -1L)
         app.appScope.launch {
             try {
                 runCatching {
@@ -26,6 +29,14 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         ACTION_SNOOZE -> app.container.runtime.onSnooze(ids)
                         ACTION_RING_DISMISSED -> app.container.runtime.onRingTimeout(ids.toList())
                         ACTION_MISSED_DISMISSED -> app.container.notifications.pruneMissedGroup()
+                        ACTION_SCHEDULED_TAKEN ->
+                            if (ruleId != -1L && scheduledAt != -1L) {
+                                app.container.runtime.onScheduledAction(
+                                    action = UserAction.TAKEN,
+                                    ruleId = ruleId,
+                                    scheduledAt = Instant.ofEpochMilli(scheduledAt),
+                                )
+                            }
                     }
                 }.onFailure { Log.e(TAG, "notification action failed", it) }
             } finally {
@@ -41,6 +52,9 @@ class AlarmActionReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE = "es.ishigooka.iforgor.action.SNOOZE"
         const val ACTION_RING_DISMISSED = "es.ishigooka.iforgor.action.RING_DISMISSED"
         const val ACTION_MISSED_DISMISSED = "es.ishigooka.iforgor.action.MISSED_DISMISSED"
+        const val ACTION_SCHEDULED_TAKEN = "es.ishigooka.iforgor.action.SCHEDULED_TAKEN"
         const val EXTRA_DOSE_IDS = "dose_ids"
+        const val EXTRA_RULE_ID = "rule_id"
+        const val EXTRA_SCHEDULED_AT = "scheduled_at"
     }
 }

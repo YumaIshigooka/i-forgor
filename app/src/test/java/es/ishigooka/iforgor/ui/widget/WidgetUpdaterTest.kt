@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.ui.widget
 
+import android.app.AlarmManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.view.View
@@ -70,6 +71,7 @@ class WidgetUpdaterTest {
                 scope = CoroutineScope(Dispatchers.Unconfined),
                 zoneProvider = { zone },
                 timeFormatProvider = { timeFormat },
+                nowProvider = { Instant.parse("2026-12-18T06:00:00Z") },
             )
     }
 
@@ -124,6 +126,22 @@ class WidgetUpdaterTest {
 
         assertEquals("Aspirin", firstPillText())
     }
+
+    @Test
+    fun `refresh schedules the next local-midnight widget refresh`() =
+        runBlocking {
+            source.snapshots.value = snapshotWithAspirin()
+
+            updater.refresh()
+
+            val alarms =
+                shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+            val daily =
+                alarms.single {
+                    shadowOf(it.operation).savedIntent.action == PillsWidgetProvider.ACTION_DAY_REFRESH
+                }
+            assertEquals(Instant.parse("2026-12-19T00:00:00Z").toEpochMilli(), daily.triggerAtTime)
+        }
 
     @Test
     fun `a not-yet-loaded source keeps the loading layout`() {

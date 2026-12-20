@@ -1,8 +1,11 @@
 package es.ishigooka.iforgor.ui.widget
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.ui.common.TimeFormat
@@ -13,17 +16,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Instant
 import java.time.ZoneId
 
 /**
  * The single serialized render path from the snapshot source to the widget.
  *
  * Updates happen on snapshot emissions (schedule writes, actions, policy
- * passes) and when the provider [refresh]es; there is no polling and the
- * widget never owns an alarm. "Not loaded yet" is [WidgetDisplay.Loading], not
- * an empty dose list; a failed refresh is [WidgetDisplay.Failed]. Renders are
- * mutex-serialized and always read the source's current state, so an older
- * snapshot cannot overwrite a newer one.
+ * passes), when the provider refreshes, and once at the next local midnight
+ * for the day-label boundary. There is no polling. "Not loaded yet" is
+ * [WidgetDisplay.Loading], not an empty dose list; a failed refresh is
+ * [WidgetDisplay.Failed]. Renders are mutex-serialized and always read the
+ * source's current state, so an older snapshot cannot overwrite a newer one.
  */
 class WidgetUpdater(
     context: Context,
@@ -31,6 +35,7 @@ class WidgetUpdater(
     private val scope: CoroutineScope,
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
     private val timeFormatProvider: () -> TimeFormat = { timeFormat(context) },
+    private val nowProvider: () -> Instant = { Instant.now() },
 ) {
     private val appContext = context.applicationContext
     private val renderMutex = Mutex()
@@ -78,7 +83,14 @@ class WidgetUpdater(
         val display =
             when {
                 loadFailed -> WidgetDisplay.Failed
-                source.loaded.value -> WidgetDisplay.Loaded(widgetState(source.current()))
+                source.loaded.value ->
+                    WidgetDisplay.Loaded(
+                        widgetState(
+                            source.current(),
+                            now = nowProvider(),
+                            zone = zoneProvider(),
+                        ),
+                    )
                 else -> WidgetDisplay.Loading
             }
         val manager = AppWidgetManager.getInstance(appContext)
@@ -86,7 +98,10 @@ class WidgetUpdater(
             manager.getAppWidgetIds(
                 ComponentName(appContext, PillsWidgetProvider::class.java),
             )
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) {
+            cancelDailyRefresh()
+            return
+        }
         val views =
             PillsWidgetRemoteViews.build(
                 appContext,
@@ -95,9 +110,43 @@ class WidgetUpdater(
                 zoneProvider(),
             )
         ids.forEach { id -> manager.updateAppWidget(id, views) }
+        scheduleDailyRefresh()
     }
+
+    /** Cancels the single widget day-boundary refresh, e.g. when the last widget is removed. */
+    fun cancelDailyRefresh() {
+        appContext.getSystemService(AlarmManager::class.java)?.cancel(dailyRefreshIntent())
+    }
+
+    private fun scheduleDailyRefresh() {
+        val zone = zoneProvider()
+        val nextMidnight =
+            nowProvider()
+                .atZone(zone)
+                .toLocalDate()
+                .plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant()
+        appContext
+            .getSystemService(AlarmManager::class.java)
+            ?.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                nextMidnight.toEpochMilli(),
+                dailyRefreshIntent(),
+            )
+    }
+
+    private fun dailyRefreshIntent(): PendingIntent =
+        PendingIntent.getBroadcast(
+            appContext,
+            DAILY_REFRESH_REQUEST,
+            Intent(appContext, PillsWidgetProvider::class.java)
+                .setAction(PillsWidgetProvider.ACTION_DAY_REFRESH),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     private companion object {
         const val TAG = "WidgetUpdater"
+        const val DAILY_REFRESH_REQUEST = 390_001
     }
 }

@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import es.ishigooka.iforgor.MainActivity
 import es.ishigooka.iforgor.ui.ring.RingActivity
+import java.time.Instant
 
 /**
  * The single owner of dose-action PendingIntent identity.
@@ -69,6 +70,27 @@ object DoseActionIntents {
             ids = longArrayOf(doseId),
             request = 0,
             data = "iforgor://dose-action/widget/$doseId".toUri(),
+        )
+
+    /**
+     * Takes an occurrence projected from the schedule rather than a dose row.
+     * The data URI covers the rule and instant, so two projected occurrences
+     * cannot replace each other's PendingIntent.
+     */
+    fun scheduledTaken(
+        context: Context,
+        ruleId: Long,
+        scheduledAt: Instant,
+    ): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, AlarmActionReceiver::class.java)
+                .setAction(AlarmActionReceiver.ACTION_SCHEDULED_TAKEN)
+                .setData("iforgor://dose-action/scheduled/$ruleId/${scheduledAt.toEpochMilli()}".toUri())
+                .putExtra(AlarmActionReceiver.EXTRA_RULE_ID, ruleId)
+                .putExtra(AlarmActionReceiver.EXTRA_SCHEDULED_AT, scheduledAt.toEpochMilli()),
+            FLAGS,
         )
 
     fun openApp(context: Context): PendingIntent =

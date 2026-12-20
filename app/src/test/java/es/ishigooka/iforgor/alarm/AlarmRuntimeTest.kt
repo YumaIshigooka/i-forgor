@@ -98,6 +98,32 @@ class AlarmRuntimeTest {
         shadowOf(context.getSystemService(NotificationManager::class.java)).getNotification(id)
 
     @Test
+    fun `an action on a projected occurrence materializes it`() =
+        runBlocking {
+            val pillId =
+                repository.savePill(
+                    Pill(name = "Aspirin"),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(9, 0))),
+                )
+            repository.refresh()
+            val rule = repository.current().rules.single { it.pillId == pillId }
+            val scheduledAt = Instant.parse("2026-12-07T08:00:00Z")
+            assertTrue(repository.current().doses.isEmpty())
+
+            val applied =
+                runtime.onScheduledAction(
+                    action = UserAction.TAKEN,
+                    ruleId = rule.id,
+                    scheduledAt = scheduledAt,
+                )
+
+            assertEquals(1, applied)
+            val dose = repository.current().doses.single()
+            assertEquals(DoseStatus.TAKEN, dose.status)
+            assertEquals(scheduledAt, dose.scheduledAt)
+        }
+
+    @Test
     fun `R10 a time change does not cancel the notification of a live ring`() =
         runBlocking {
             val (pill, doseId) = saveDose()

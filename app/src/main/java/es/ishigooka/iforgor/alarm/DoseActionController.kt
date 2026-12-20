@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 /** The outcome of one row action from the list. */
 sealed interface DoseActionState {
@@ -30,6 +31,12 @@ interface DoseActionRuntime {
     ): Int
 
     suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome
+
+    suspend fun onScheduledAction(
+        action: UserAction,
+        ruleId: Long,
+        scheduledAt: Instant,
+    ): Int
 }
 
 /**
@@ -54,6 +61,20 @@ class DoseActionController(
         }
 
     fun snooze(doseId: Long) = execute { runtime.onSnooze(longArrayOf(doseId)).applied }
+
+    fun takeScheduled(
+        ruleId: Long,
+        scheduledAt: Instant,
+    ) = execute {
+        runtime.onScheduledAction(UserAction.TAKEN, ruleId, scheduledAt) > 0
+    }
+
+    fun skipScheduled(
+        ruleId: Long,
+        scheduledAt: Instant,
+    ) = execute {
+        runtime.onScheduledAction(UserAction.SKIPPED, ruleId, scheduledAt) > 0
+    }
 
     fun consume() {
         if (_state.value !is DoseActionState.Running) _state.value = DoseActionState.Idle
