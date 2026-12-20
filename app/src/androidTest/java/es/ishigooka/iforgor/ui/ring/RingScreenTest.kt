@@ -4,10 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -170,6 +173,32 @@ class RingScreenTest : InstrumentedAppTest() {
         val rootCenter = (root.left + root.right) / 2
         val actionCenter = (action.left + action.right) / 2
         assertEquals(rootCenter.value, actionCenter.value, 2f)
+    }
+
+    @Test
+    fun ringScreenPillNameIsReadableInDarkTheme() {
+        val seeded = seedDue()
+        composeRule.setContent {
+            IForgorTheme(darkTheme = true, dynamicColor = false) {
+                RingRoute(
+                    ids = listOf(seeded.dose.id),
+                    locked = false,
+                    onClose = {},
+                )
+            }
+        }
+        awaitRingScreen()
+
+        val pixels =
+            composeRule
+                .onNodeWithText("Aspirin")
+                .captureToImage()
+                .toPixelMap()
+        val hasLightText =
+            (0 until pixels.height).any { y ->
+                (0 until pixels.width).any { x -> pixels[x, y].luminance() > 0.5f }
+            }
+        assertTrue("pill name should use the dark theme's light content color", hasLightText)
     }
 
     @Test
