@@ -7,7 +7,9 @@ import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -118,6 +120,7 @@ class WidgetStateTest {
         assertNull(item.doseId)
         assertEquals(1L, item.ruleId)
         assertEquals(Instant.parse("2026-12-13T12:00:00Z"), item.dueAt)
+        assertTrue(item.takeEarly)
     }
 
     @Test
@@ -128,6 +131,29 @@ class WidgetStateTest {
         val state = widgetState(snapshot(taken, rules = listOf(rule)), now, zone)
 
         assertEquals(Instant.parse("2026-12-14T09:00:00Z"), state.doses.single().dueAt)
+    }
+
+    @Test
+    fun `a skipped occurrence is not shown and its next occurrence is take early`() {
+        val rule = rule(LocalTime.of(12, 0))
+        val skipped = dose(1L, status = DoseStatus.SKIPPED, scheduledAt = Instant.parse("2026-12-13T12:00:00Z"))
+
+        val state = widgetState(snapshot(skipped, rules = listOf(rule)), now, zone)
+
+        val item = state.doses.single()
+        assertNull(item.doseId)
+        assertEquals(Instant.parse("2026-12-14T12:00:00Z"), item.dueAt)
+        assertTrue(item.takeEarly)
+    }
+
+    @Test
+    fun `a future pending row also offers take early`() {
+        val rule = rule(LocalTime.of(12, 0))
+        val pending = dose(1L, scheduledAt = Instant.parse("2026-12-13T12:00:00Z"))
+
+        val state = widgetState(snapshot(pending, rules = listOf(rule)), now, zone)
+
+        assertTrue(state.doses.single().takeEarly)
     }
 
     @Test
@@ -143,6 +169,7 @@ class WidgetStateTest {
         val state = widgetState(snapshot(yesterdayMissed, todayMissed), now, zone)
 
         assertEquals(listOf(1L), state.doses.map { it.doseId })
+        assertFalse(state.doses.single().takeEarly)
     }
 
     @Test
@@ -163,7 +190,9 @@ class WidgetStateTest {
         val state = widgetState(snapshot(overdue, rules = listOf(rule)), now, zone)
 
         assertEquals(1L, state.doses[0].doseId)
+        assertFalse(state.doses[0].takeEarly)
         assertNull(state.doses[1].doseId)
+        assertTrue(state.doses[1].takeEarly)
     }
 
     @Test

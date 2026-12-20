@@ -166,7 +166,9 @@ On boot, app update, time set, or timezone change:
    current zone's occurrence is a later slot the user already resolved; it does
    not suppress an earlier missed dose. This is decided by the shared
    `OccurrenceResolver`, the same module that resolves Today, the widget and the
-   next alarm. If the row exists but the occurrence moved in
+   next alarm. A newly saved rule with no explicit course start begins at its
+   first upcoming occurrence, so boot catch-up cannot invent history for a day
+   before the rule existed. If the row exists but the occurrence moved in
    the current zone, reschedule it preserving `snoozedUntil` and
    `autoSnoozeCount`; a future snooze is never dropped. A normal (unsnoozed)
    dose that is already due keeps its due instant when the move would put its
@@ -232,8 +234,13 @@ provider owns only launcher updates and its once-daily refresh.
   (default duration) / Skip. The ring service posts the ring notification
   itself as its first foreground notification, so a permitted full-screen
   intent is on the initial post; updating a notification that is already
-  posted does not trigger a full-screen launch. Android 14+ allows the user to
-  swipe ongoing notifications; the delete intent treats that as a timeout
+  posted does not trigger a full-screen launch. The ring notification must not
+  be marked silent: the custom-sound ring channel already disables sound and
+  vibration, and `setSilent(true)` gives the notification a suppressive group
+  alert behavior, which makes Android 14/15 decline the full-screen and
+  heads-up launch even when the full-screen intent and permission are present.
+  The system-sound fallback channel remains audible. Android 14+ allows the
+  user to swipe ongoing notifications; the delete intent treats that as a timeout
   (auto-snooze or missed), so audio cannot keep running without a state
   change. The "Snooze until…" picker is ring-screen UI and is not implemented
   yet.

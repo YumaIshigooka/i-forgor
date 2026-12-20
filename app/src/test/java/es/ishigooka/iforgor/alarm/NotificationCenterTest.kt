@@ -61,6 +61,33 @@ class NotificationCenterTest {
     }
 
     @Test
+    fun `a custom-sound ring keeps full-screen alert behavior`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val center = NotificationCenter(context)
+        val pill = Pill(id = 2, name = "Aspirin")
+        val dose =
+            Dose(
+                id = 7,
+                ruleId = 1,
+                pillId = pill.id,
+                localDate = LocalDate.of(2026, 12, 7),
+                scheduledAt = Instant.parse("2026-12-07T07:00:00Z"),
+            )
+
+        val notification =
+            center.ringNotification(
+                doses = listOf(dose),
+                pills = mapOf(pill.id to pill),
+                fullScreen = true,
+                snoozeMinutes = 10,
+                useSystemSound = false,
+            )
+
+        assertEquals(Notification.GROUP_ALERT_ALL, notification.groupAlertBehavior)
+        assertNotNull(notification.fullScreenIntent)
+    }
+
+    @Test
     fun `H5 the summary is removed with the last missed child`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val center = NotificationCenter(context)

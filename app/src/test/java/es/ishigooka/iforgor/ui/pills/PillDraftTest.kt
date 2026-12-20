@@ -2,16 +2,24 @@ package es.ishigooka.iforgor.ui.pills
 
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.RingStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 class PillDraftTest {
+    @Test
+    fun `a new draft defaults to a full-screen alarm`() {
+        assertEquals(RingStyle.FULL_SCREEN, PillDraft.blank().ringStyle)
+    }
+
     @Test
     fun `a blank draft needs a name and keeps one default reminder`() {
         val draft = PillDraft.blank()
@@ -105,6 +113,28 @@ class PillDraftTest {
             listOf(LocalTime.of(0, 30), LocalTime.of(8, 0), LocalTime.of(23, 30)),
             sorted.rules.map { it.defaultTime },
         )
+    }
+
+    @Test
+    fun `new rules start at their first upcoming occurrence`() {
+        val zone = ZoneId.of("Europe/Madrid")
+        val now = Instant.parse("2026-12-10T12:00:00Z") // 13:00 local
+        val passedToday = AlarmRule(defaultTime = LocalTime.of(8, 0))
+        val laterToday = AlarmRule(defaultTime = LocalTime.of(20, 0))
+        val existing = AlarmRule(id = 5L, defaultTime = LocalTime.of(9, 0))
+        val explicit = AlarmRule(defaultTime = LocalTime.of(7, 0), startDate = LocalDate.of(2026, 12, 1))
+        val draft =
+            PillDraft.blank().copy(
+                name = "Aspirin",
+                rules = listOf(passedToday, laterToday, existing, explicit),
+            )
+
+        val rules = draft.toEdit(now = now, zone = zone).rules
+
+        assertEquals(LocalDate.of(2026, 12, 11), rules.single { it.defaultTime == LocalTime.of(8, 0) }.startDate)
+        assertEquals(LocalDate.of(2026, 12, 10), rules.single { it.defaultTime == LocalTime.of(20, 0) }.startDate)
+        assertNull(rules.single { it.id == 5L }.startDate)
+        assertEquals(LocalDate.of(2026, 12, 1), rules.single { it.defaultTime == LocalTime.of(7, 0) }.startDate)
     }
 
     @Test

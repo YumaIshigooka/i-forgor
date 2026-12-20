@@ -83,6 +83,28 @@ class PillDraftSaveTest {
         }
 
     @Test
+    fun `a new rule is stored with its first upcoming occurrence as the start`() =
+        runBlocking {
+            val draft =
+                PillDraft
+                    .blank()
+                    .copy(
+                        name = "Aspirin",
+                        rules =
+                            listOf(
+                                AlarmRule(defaultTime = LocalTime.of(8, 0)),
+                                AlarmRule(defaultTime = LocalTime.of(20, 0)),
+                            ),
+                    )
+
+            editor.savePill(draft.toEdit(now = clock.instant(), zone = zone))
+
+            val rules = repository.current().rules
+            assertEquals(LocalDate.of(2026, 12, 11), rules.single { it.defaultTime == LocalTime.of(8, 0) }.startDate)
+            assertEquals(LocalDate.of(2026, 12, 10), rules.single { it.defaultTime == LocalTime.of(20, 0) }.startDate)
+        }
+
+    @Test
     fun `P7 editing a time through the editor drops the pending dose`() =
         runBlocking {
             val id = savedId(editor.savePill(PillDraft.blank().copy(name = "Aspirin").toEdit()))

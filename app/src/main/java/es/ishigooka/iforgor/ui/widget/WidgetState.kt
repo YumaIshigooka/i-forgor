@@ -15,6 +15,7 @@ data class WidgetDose(
     val pillName: String?,
     val dueAt: Instant,
     val late: Boolean = false,
+    val takeEarly: Boolean = false,
 )
 
 data class WidgetState(
@@ -77,6 +78,7 @@ fun widgetState(
                     pillName = dose.pillName,
                     dueAt = dose.dueAt,
                     late = dose.status == DoseStatus.MISSED,
+                    takeEarly = dose.doseId == null || dose.dueAt.isAfter(now),
                 )
             }.toList()
     return WidgetState(doses = doses)

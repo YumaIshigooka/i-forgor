@@ -5,7 +5,11 @@ import es.ishigooka.iforgor.data.PillPreferences
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
+import es.ishigooka.iforgor.domain.Schedule
 import es.ishigooka.iforgor.domain.courseWindow
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** Why the editor refuses to save; the screen maps each one to a message. */
 enum class PillDraftError { NAME, UNITS, NO_REMINDERS, DATE_WINDOW }
@@ -25,7 +29,7 @@ data class PillDraft(
     val notes: String = "",
     val units: String = "1",
     val active: Boolean = true,
-    val ringStyle: RingStyle = RingStyle.NOTIFICATION,
+    val ringStyle: RingStyle = RingStyle.FULL_SCREEN,
     val soundPath: String? = null,
     val rules: List<AlarmRule> = listOf(AlarmRule()),
 ) {
@@ -44,7 +48,11 @@ data class PillDraft(
      * pill and keeps rules that are not listed. [removedRuleIds] are the rules
      * the user removed from the form.
      */
-    fun toEdit(removedRuleIds: Set<Long> = emptySet()): PillEdit {
+    fun toEdit(
+        removedRuleIds: Set<Long> = emptySet(),
+        now: Instant? = null,
+        zone: ZoneId? = null,
+    ): PillEdit {
         check(errors().isEmpty()) { "draft is not valid: ${errors()}" }
         return PillEdit(
             pillId = id,
@@ -53,14 +61,40 @@ data class PillDraft(
             notes = notes.trim().ifEmpty { null },
             unitsPerDose = units.toInt(),
             active = active,
-            rules = toRules(pillId = id),
+            rules = toRules(pillId = id, now = now, zone = zone),
             removedRuleIds = removedRuleIds,
             preferences = PillPreferences(ringStyle = ringStyle, soundPath = soundPath),
         )
     }
 
-    /** The rules, sorted by time and pointing at [pillId]. */
-    fun toRules(pillId: Long): List<AlarmRule> = rules.sortedBy { it.defaultTime }.map { it.copy(pillId = pillId) }
+    /**
+     * The rules, sorted by time and pointing at [pillId].
+     *
+     * A new rule with no explicit course start starts at its first upcoming
+     * occurrence. Without that boundary, boot catch-up can materialize a
+     * missed dose for a day before the rule was created.
+     */
+    fun toRules(
+        pillId: Long,
+        now: Instant? = null,
+        zone: ZoneId? = null,
+    ): List<AlarmRule> =
+        rules.sortedBy { it.defaultTime }.map { rule ->
+            val bound = rule.copy(pillId = pillId)
+            if (bound.id == 0L && bound.startDate == null && now != null && zone != null) {
+                bound.copy(startDate = bound.firstUpcomingStart(now, zone))
+            } else {
+                bound
+            }
+        }
+
+    private fun AlarmRule.firstUpcomingStart(
+        now: Instant,
+        zone: ZoneId,
+    ): LocalDate? {
+        val candidate = if (enabled) this else copy(enabled = true)
+        return Schedule.nextOccurrence(candidate, now, zone)?.atZone(zone)?.toLocalDate()
+    }
 
     /** Replaces the rules and keeps them in time order. */
     fun withRules(rules: List<AlarmRule>): PillDraft = copy(rules = rules.sortedBy { it.defaultTime })

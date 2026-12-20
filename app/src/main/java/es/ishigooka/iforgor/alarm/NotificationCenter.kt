@@ -99,7 +99,10 @@ class NotificationCenter(
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setOngoing(ongoing)
                 .setAutoCancel(!ongoing)
-                .setSilent(!useSystemSound)
+                // The silent ring channel already prevents a second sound or
+                // vibration while the service plays the chosen alarm. Marking
+                // the notification itself silent makes the system suppress its
+                // full-screen and heads-up alert behavior.
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion(ids, snoozeMinutes))
                 .setContentIntent(DoseActionIntents.ringActivity(context, ids))
