@@ -14,10 +14,14 @@ on `main`, covered by unit and Robolectric tests:
 - `AlarmManager`/boot/ring/notification wiring with one owner per ring, a
   write-then-reconcile schedule seam and one batched dose plan per policy pass,
 - the full-screen ring screen and a non-blocking permission card,
-- a pill list and editor: name, strength, notes, units, active, one or more
+- a daily agenda and editor: today's occurrences in chronological order (one
+  row per reminder time), per-occurrence Take/Taken with taken rows outlined,
+  a separate "Pills not due today" section, and today's missed/snoozed/skipped
+  states; the editor holds name, strength, notes, units, active, one or more
   daily times with per-weekday custom times and an optional course window, plus
-  per-pill ring style and sound; delete with confirmation. Saves go through
-  `ScheduleEditor`, so alarms are re-armed or cancelled immediately (R8),
+  per-pill ring style and sound; delete with confirmation at the bottom of the
+  editor. Saves go through `ScheduleEditor`, so alarms are re-armed or cancelled
+  immediately (R8),
 - snooze-until on the ring screen, warning when a later dose will supersede the
   chosen target (R4/R2),
 - a settings screen for the grace period, ring duration, snooze defaults and the

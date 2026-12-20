@@ -82,6 +82,32 @@ class DoseActionControllerTest {
     }
 
     @Test
+    fun `perform routes an existing target through the dose entry`() {
+        controller.perform(DoseAction.TAKE, DoseTarget.Existing(7L))
+
+        assertEquals(listOf("TAKEN:7"), runtime.calls)
+    }
+
+    @Test
+    fun `perform routes a scheduled target through the scheduled entry`() {
+        val at = Instant.parse("2026-12-20T08:00:00Z")
+
+        controller.perform(DoseAction.SKIP, DoseTarget.Scheduled(7L, at))
+
+        assertEquals(listOf("SKIPPED:7:${at.toEpochMilli()}"), runtime.calls)
+    }
+
+    @Test
+    fun `perform leaves a scheduled snooze as a no-op`() {
+        val at = Instant.parse("2026-12-20T08:00:00Z")
+
+        controller.perform(DoseAction.SNOOZE, DoseTarget.Scheduled(7L, at))
+
+        assertEquals(DoseActionState.Idle, controller.state.value)
+        assertEquals(emptyList<String>(), runtime.calls)
+    }
+
+    @Test
     fun `a rejected action publishes Rejected`() {
         runtime.applied = false
 

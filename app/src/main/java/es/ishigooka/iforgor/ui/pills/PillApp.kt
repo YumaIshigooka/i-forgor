@@ -132,16 +132,18 @@ fun PillApp(
         HomeRoute.List -> {
             PillsScreen(
                 repository = container.repository,
-                pillWrites = container.pillWrites,
+                actions = container.doseActions,
                 permissions = permissions,
                 onRequestNotifications = onRequestNotifications,
                 onRequestExactAlarms = onRequestExactAlarms,
                 onRequestFullScreen = onRequestFullScreen,
                 onAdd = {
+                    container.doseActions.consume()
                     container.pillWrites.consume()
                     route = HomeRoute.NewPill
                 },
                 onEdit = { pillId ->
+                    container.doseActions.consume()
                     container.pillWrites.consume()
                     route = HomeRoute.EditPill(pillId)
                 },

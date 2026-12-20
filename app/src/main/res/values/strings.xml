@@ -33,7 +33,7 @@
     <string name="permission_full_screen_title">Full-screen alerts are off.</string>
     <string name="permission_allow_full_screen">Allow full-screen alerts</string>
 
-    <string name="pills_title">Your pills</string>
+    <string name="pills_title">Today</string>
     <string name="pills_empty_title">No pills yet</string>
     <string name="pills_empty_body">Add a pill and a reminder time. The alarm rings even when the app is closed.</string>
     <string name="pills_load_failed">Could not load your pills.</string>
@@ -43,6 +43,8 @@
         <item quantity="other">Skipped %1$d unreadable rows.</item>
     </plurals>
     <string name="pill_add">Add pill</string>
+    <string name="pills_nothing_due_today">Nothing due today</string>
+    <string name="pills_not_due_today">Pills not due today</string>
     <string name="pill_edit">Edit %1$s</string>
     <string name="pill_paused">Paused</string>
     <string name="pill_no_upcoming">No upcoming reminder</string>
@@ -101,6 +103,7 @@
     <string name="error_no_reminders">Add at least one reminder time.</string>
     <string name="error_save">Could not save. Try again.</string>
     <string name="error_save_not_armed">Saved, but the alarm could not be re-armed. Try again before closing.</string>
+    <string name="error_delete_not_armed">Pill deleted, but its alarms could not be re-armed.</string>
     <string name="error_delete">Could not delete. Try again.</string>
     <string name="reminder_enabled_label">Reminder at %1$s</string>
     <string name="reminder_remove_label">Remove reminder at %1$s</string>
@@ -114,6 +117,9 @@
     <string name="action_done">Done</string>
     <string name="action_clear">Clear</string>
     <string name="action_delete">Delete</string>
+    <string name="action_take">Take</string>
+    <string name="pills_take_description">%1$s: Take at %2$s</string>
+    <string name="pills_taken_description">%1$s: Taken at %2$s</string>
     <string name="action_remove">Remove</string>
     <string name="action_set">Set</string>
     <string name="action_back">Back</string>
@@ -192,6 +198,7 @@
     <string name="history_status_taken">Taken</string>
     <string name="history_status_skipped">Skipped</string>
     <string name="history_status_missed">Missed</string>
+    <string name="history_status_snoozed">Snoozed</string>
     <string name="history_action_failed">Could not update the dose. Try again.</string>
     <string name="history_action_rejected">That dose can no longer be changed.</string>
     <string name="history_action_content">%1$s: %2$s at %3$s</string>

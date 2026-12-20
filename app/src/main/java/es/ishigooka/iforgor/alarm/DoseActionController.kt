@@ -62,6 +62,29 @@ class DoseActionController(
 
     fun snooze(doseId: Long) = execute { runtime.onSnooze(longArrayOf(doseId)).applied }
 
+    /** Routes a row action to the existing or scheduled runtime entry. */
+    fun perform(
+        action: DoseAction,
+        target: DoseTarget,
+    ) {
+        when (target) {
+            is DoseTarget.Existing ->
+                when (action) {
+                    DoseAction.TAKE -> take(target.doseId)
+                    DoseAction.SKIP -> skip(target.doseId)
+                    DoseAction.SNOOZE -> snooze(target.doseId)
+                }
+
+            is DoseTarget.Scheduled ->
+                when (action) {
+                    DoseAction.TAKE -> takeScheduled(target.ruleId, target.scheduledAt)
+                    DoseAction.SKIP -> skipScheduled(target.ruleId, target.scheduledAt)
+                    // Snooze is only offered for a materialized dose.
+                    DoseAction.SNOOZE -> Unit
+                }
+        }
+    }
+
     fun takeScheduled(
         ruleId: Long,
         scheduledAt: Instant,

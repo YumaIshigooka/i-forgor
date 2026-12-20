@@ -1,5 +1,7 @@
 package es.ishigooka.iforgor.ui.history
 
+import es.ishigooka.iforgor.alarm.DoseAction
+import es.ishigooka.iforgor.alarm.DoseTarget
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
@@ -12,9 +14,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-
-/** What the user can still do to a dose from the list. */
-enum class DoseAction { TAKE, SKIP, SNOOZE }
 
 data class DoseRow(
     val dose: Dose,
@@ -29,17 +28,20 @@ data class DoseRow(
  * active rule, available for an early Taken/Skip in the app.
  */
 data class TodayRow(
-    val dose: Dose?,
-    val ruleId: Long?,
+    val pillId: Long,
     val pillName: String?,
-    val scheduledAt: Instant,
     val dueAt: Instant,
-    val status: DoseStatus?,
+    val state: TodayState,
     val late: Boolean,
     val actions: List<DoseAction>,
+    val target: DoseTarget,
 ) {
     val key: String
-        get() = dose?.let { "dose-${it.id}" } ?: "plan-$ruleId-${scheduledAt.toEpochMilli()}"
+        get() =
+            when (val target = target) {
+                is DoseTarget.Existing -> "dose-${target.doseId}"
+                is DoseTarget.Scheduled -> "plan-${target.ruleId}-${target.scheduledAt.toEpochMilli()}"
+            }
 }
 
 /** One past day, with the number of empty days between it and the newer one. */
@@ -114,22 +116,21 @@ private fun buildTodayRows(
                 val occurrence = resolved.occurrence
                 if (!occurrence.scheduledAt.isAfter(now)) return@mapNotNull null
                 TodayRow(
-                    dose = null,
-                    ruleId = occurrence.rule.id,
+                    pillId = occurrence.rule.pillId,
                     pillName = pills[occurrence.rule.pillId]?.name,
-                    scheduledAt = occurrence.scheduledAt,
                     dueAt = occurrence.scheduledAt,
-                    status = null,
+                    state = TodayState.UPCOMING,
                     late = false,
                     actions = listOf(DoseAction.TAKE, DoseAction.SKIP),
+                    target = DoseTarget.Scheduled(occurrence.rule.id, occurrence.scheduledAt),
                 )
             }.toList()
     return (existing.map { todayRow(it, pills, now) } + projected)
         .sortedWith(
             compareBy(
                 { it.dueAt },
-                { it.dose?.id ?: Long.MAX_VALUE },
-                { it.ruleId ?: Long.MAX_VALUE },
+                { (it.target as? DoseTarget.Existing)?.doseId ?: Long.MAX_VALUE },
+                { (it.target as? DoseTarget.Scheduled)?.ruleId ?: Long.MAX_VALUE },
             ),
         )
 }
@@ -140,14 +141,13 @@ private fun todayRow(
     now: Instant,
 ): TodayRow =
     TodayRow(
-        dose = dose,
-        ruleId = dose.ruleId,
+        pillId = dose.pillId,
         pillName = pills[dose.pillId]?.name,
-        scheduledAt = dose.scheduledAt,
         dueAt = dose.dueAt,
-        status = dose.status,
+        state = todayStateOf(dose.status, dose.snoozedUntil),
         late = dose.status == DoseStatus.MISSED,
         actions = actionsFor(dose, now),
+        target = DoseTarget.Existing(dose.id),
     )
 
 private fun doseRow(
