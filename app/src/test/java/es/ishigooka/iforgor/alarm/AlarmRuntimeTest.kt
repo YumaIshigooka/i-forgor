@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.alarm
 
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -70,6 +71,15 @@ class AlarmRuntimeTest {
         db.close()
     }
 
+    private fun scheduledRuleAlarm(ruleId: Long): Long? =
+        shadowOf(context.getSystemService(AlarmManager::class.java))
+            .scheduledAlarms
+            .firstOrNull { alarm ->
+                val intent = shadowOf(alarm.operation).savedIntent
+                intent.action == AlarmReceiver.ACTION_ALARM &&
+                    intent.getLongExtra(AlarmReceiver.EXTRA_RULE_ID, -1L) == ruleId
+            }?.triggerAtTime
+
     private fun saveDose(): Pair<Pill, Long> {
         val (pill, _, doseId) = saveNamedDose("Aspirin")
         return pill to doseId
@@ -121,6 +131,68 @@ class AlarmRuntimeTest {
             val dose = repository.current().doses.single()
             assertEquals(DoseStatus.TAKEN, dose.status)
             assertEquals(scheduledAt, dose.scheduledAt)
+        }
+
+    @Test
+    fun `an early action does not rearm the occurrence it resolved`() =
+        runBlocking {
+            val pillId =
+                repository.savePill(
+                    Pill(name = "Aspirin"),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(12, 0))),
+                )
+            repository.refresh()
+            val rule = repository.current().rules.single { it.pillId == pillId }
+            val at = Instant.parse("2026-12-07T11:00:00Z")
+
+            val applied = runtime.onScheduledAction(UserAction.TAKEN, rule.id, at)
+
+            assertEquals(1, applied)
+            assertEquals(
+                Instant.parse("2026-12-08T11:00:00Z").toEpochMilli(),
+                scheduledRuleAlarm(rule.id),
+            )
+        }
+
+    @Test
+    fun `a future terminal row does not suppress the current missed dose on boot`() =
+        runBlocking {
+            val pillId =
+                repository.savePill(
+                    Pill(name = "Aspirin"),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(6, 0))),
+                )
+            repository.refresh()
+            val rule = repository.current().rules.single { it.pillId == pillId }
+            val tomorrow = Instant.parse("2026-12-08T05:00:00Z")
+            assertEquals(1, runtime.onScheduledAction(UserAction.TAKEN, rule.id, tomorrow))
+
+            runtime.onBoot(allowService = false)
+
+            val doses = repository.current().doses
+            val today = doses.single { it.localDate == LocalDate.of(2026, 12, 7) }
+            assertEquals(DoseStatus.MISSED, today.status)
+            assertTrue(doses.any { it.localDate == LocalDate.of(2026, 12, 8) })
+        }
+
+    @Test
+    fun `a future terminal row does not suppress the current alarm`() =
+        runBlocking {
+            val pillId =
+                repository.savePill(
+                    Pill(name = "Aspirin"),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(6, 0))),
+                )
+            repository.refresh()
+            val rule = repository.current().rules.single { it.pillId == pillId }
+            val tomorrow = Instant.parse("2026-12-08T05:00:00Z")
+            assertEquals(1, runtime.onScheduledAction(UserAction.TAKEN, rule.id, tomorrow))
+
+            runtime.onAlarm(rule.id, Instant.parse("2026-12-07T05:00:00Z"))
+
+            val doses = repository.current().doses
+            assertTrue(doses.any { it.localDate == LocalDate.of(2026, 12, 7) })
+            assertTrue(doses.any { it.localDate == LocalDate.of(2026, 12, 8) })
         }
 
     @Test

@@ -20,10 +20,7 @@ data class UpcomingDose(
     val dueAt: Instant,
     val doseId: Long? = null,
     val status: DoseStatus? = null,
-) {
-    val projected: Boolean
-        get() = doseId == null
-}
+)
 
 /**
  * The next unresolved and upcoming doses for a widget or day plan.
@@ -42,7 +39,7 @@ fun upcomingDoses(
 ): List<UpcomingDose> {
     val today = now.atZone(zone).toLocalDate()
     val pillsById = pills.associateBy { it.id }
-    val dosesByRuleDate = doses.associateBy { it.ruleId to it.localDate }
+    val resolver = OccurrenceResolver(doses, zone)
     val existing =
         doses
             .asSequence()
@@ -56,12 +53,16 @@ fun upcomingDoses(
             .asSequence()
             .filter { rule -> rule.enabled && pillsById[rule.pillId]?.active == true }
             .mapNotNull { rule ->
-                nextProjection(
-                    rule,
-                    pillsById[rule.pillId]?.name,
-                    after = now,
-                    zone = zone,
-                    dosesByRuleDate = dosesByRuleDate,
+                val resolved = resolver.next(rule, now) ?: return@mapNotNull null
+                if (resolved.dose != null) return@mapNotNull null
+                val occurrence = resolved.occurrence
+                UpcomingDose(
+                    ruleId = occurrence.rule.id,
+                    pillId = occurrence.rule.pillId,
+                    pillName = pillsById[occurrence.rule.pillId]?.name,
+                    localDate = occurrence.localDate,
+                    scheduledAt = occurrence.scheduledAt,
+                    dueAt = occurrence.scheduledAt,
                 )
             }.toList()
     return (existing + projected)
@@ -79,37 +80,3 @@ private fun Dose.toUpcoming(pillName: String?): UpcomingDose =
         doseId = id,
         status = status,
     )
-
-private fun nextProjection(
-    rule: AlarmRule,
-    pillName: String?,
-    after: Instant,
-    zone: ZoneId,
-    dosesByRuleDate: Map<Pair<Long, LocalDate>, Dose>,
-): UpcomingDose? {
-    var cursor = after
-    repeat(MAX_PROJECTION_SKIPS) {
-        val occurrence = Schedule.nextOccurrence(rule, cursor, zone) ?: return null
-        val date = occurrence.atZone(zone).toLocalDate()
-        when (dosesByRuleDate[rule.id to date]?.status) {
-            DoseStatus.TAKEN, DoseStatus.SKIPPED -> cursor = occurrence
-            DoseStatus.PENDING, DoseStatus.MISSED -> return null
-            null ->
-                return UpcomingDose(
-                    ruleId = rule.id,
-                    pillId = rule.pillId,
-                    pillName = pillName,
-                    localDate = date,
-                    scheduledAt = occurrence,
-                    dueAt = occurrence,
-                )
-        }
-    }
-    return null
-}
-
-/**
- * Enough terminal dates to skip before considering a rule exhausted. A user
- * would need to have acted on this many future occurrences already.
- */
-private const val MAX_PROJECTION_SKIPS: Int = 32

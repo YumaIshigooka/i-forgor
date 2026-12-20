@@ -127,6 +127,7 @@ object AlarmPolicy {
         doses: List<Dose>,
     ): AlarmPlan {
         val rulesById = rules.associateBy { it.id }
+        val occurrences = OccurrenceResolver(doses, zone)
         val stale = mutableListOf<Dose>()
         val rescheduled = mutableListOf<RescheduledDose>()
         val active = mutableListOf<Dose>()
@@ -196,13 +197,7 @@ object AlarmPolicy {
                             ?.maxOfOrNull { it.scheduledAt }
                             ?.let { maxOf(now, it) }
                             ?: now
-                    Schedule.nextOccurrence(rule, coveredUntil, zone)?.let { instant ->
-                        Occurrence(
-                            rule = rule,
-                            localDate = instant.atZone(zone).toLocalDate(),
-                            scheduledAt = instant,
-                        )
-                    }
+                    occurrences.next(rule, coveredUntil)?.occurrence
                 }
 
         val missedIds = missed.map { it.id }.toSet()

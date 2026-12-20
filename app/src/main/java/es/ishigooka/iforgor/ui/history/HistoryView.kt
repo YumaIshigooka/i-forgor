@@ -4,8 +4,8 @@ import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.domain.OccurrenceResolver
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.Schedule
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
 import java.time.Instant
@@ -103,23 +103,22 @@ private fun buildTodayRows(
     zone: ZoneId,
 ): List<TodayRow> {
     val existing = doses.filter { it.localDate == today }
-    val coveredRules = existing.mapTo(mutableSetOf()) { it.ruleId }
+    val resolver = OccurrenceResolver(doses, zone)
     val projected =
         rules
             .asSequence()
-            .filter { rule ->
-                rule.enabled &&
-                    rule.id !in coveredRules &&
-                    pills[rule.pillId]?.active == true
-            }.mapNotNull { rule ->
-                val occurrence = Schedule.occurrenceOn(rule, today, zone) ?: return@mapNotNull null
-                if (!occurrence.isAfter(now)) return@mapNotNull null
+            .filter { rule -> rule.enabled && pills[rule.pillId]?.active == true }
+            .mapNotNull { rule ->
+                val resolved = resolver.on(rule, today) ?: return@mapNotNull null
+                if (resolved.dose != null) return@mapNotNull null
+                val occurrence = resolved.occurrence
+                if (!occurrence.scheduledAt.isAfter(now)) return@mapNotNull null
                 TodayRow(
                     dose = null,
-                    ruleId = rule.id,
-                    pillName = pills[rule.pillId]?.name,
-                    scheduledAt = occurrence,
-                    dueAt = occurrence,
+                    ruleId = occurrence.rule.id,
+                    pillName = pills[occurrence.rule.pillId]?.name,
+                    scheduledAt = occurrence.scheduledAt,
+                    dueAt = occurrence.scheduledAt,
                     status = null,
                     late = false,
                     actions = listOf(DoseAction.TAKE, DoseAction.SKIP),

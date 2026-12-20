@@ -160,9 +160,13 @@ On boot, app update, time set, or timezone change:
 1. Read all non-terminal doses and all enabled rules.
 2. For each rule, `Schedule.previousOccurrence(now)` identifies the most recent
    expected occurrence **within its 8-day recent-lookback window**. Ensure its
-   dose row exists, unless the rule already has a dose on or after that local
-   date: a zone move across a local-date boundary must not backfill a second
-   row behind the existing one. If the row exists but the occurrence moved in
+   dose row exists, unless the rule already has a live dose on or after that
+   local date: a zone move across a local-date boundary must not backfill a
+   second row behind the existing one. A future terminal row that matches the
+   current zone's occurrence is a later slot the user already resolved; it does
+   not suppress an earlier missed dose. This is decided by the shared
+   `OccurrenceResolver`, the same module that resolves Today, the widget and the
+   next alarm. If the row exists but the occurrence moved in
    the current zone, reschedule it preserving `snoozedUntil` and
    `autoSnoozeCount`; a future snooze is never dropped. A normal (unsnoozed)
    dose that is already due keeps its due instant when the move would put its
@@ -181,7 +185,8 @@ replace, exact-alarm permission) and from the user-open path in
 an alarm-delivered process start would otherwise materialize doses and post a
 fallback while `onAlarm` is starting the ring. Only a fresh `MainActivity`
 create runs it; a configuration-change recreation does not repeat the
-catch-up.
+catch-up. `BootReceiver` refreshes the widget after that pass; the widget
+provider owns only launcher updates and its once-daily refresh.
 
 ### R8 — Rule lifecycle
 
@@ -302,7 +307,7 @@ migration and backup policy: [persistence.md](persistence.md).
 | `missed` | valid doses that must become `MISSED` (superseded or beyond grace) |
 | `stale` | pending rows for a gone/disabled rule or a closed date window; delete them, never ring or notify |
 | `rescheduled` | pending rows moved by a timezone change; update `scheduled_at`, preserving snooze/count |
-| `rearm.next` | next occurrence per enabled rule |
+| `rearm.next` | next occurrence per enabled rule without a terminal row |
 | `rearm.snoozes` | future `snoozedUntil` rows, excluding anything missed |
 
 A `scheduledAt` mismatch is a zone move and becomes `rescheduled` (G3). The
@@ -310,7 +315,9 @@ repository deletes `PENDING` rows on a schedule edit (R8/P7) and `onAlarm`
 ignores an alarm whose `scheduledAt` no longer matches the rule, so the policy
 has no edit signal and needs none. Schedule edits are reconciled immediately by
 `ScheduleEditor` after the write. `rescheduled` is a data update, not an alarm;
-`rearm.next` is the alarm.
+`rearm.next` is the alarm. The same resolver skips a date with a terminal row
+when choosing that alarm, so taking or skipping a future occurrence moves the
+alarm to the next slot instead of leaving a dead wake-up.
 
 When `Snapshot.corruptRows > 0`, the runtime pauses destructive `stale` cleanup
 only for `Snapshot.suspectRuleIds()`: the corrupt rule, or every rule of a
@@ -451,7 +458,7 @@ split and stacked, not merged wide.
 | Settings | #34 | settings screen over `AlarmSettings` (grace, ring duration, snooze defaults, auto-snooze limit); save persists and re-arms through `AlarmRuntime.updateSettings` under the entry mutex |
 | Today & history | #35 | all of today’s scheduled pills, with future occurrences projected as Upcoming and actionable in-app; per-row Taken/Skip/Snooze for real doses, Taken late/Skip for missed, day-grouped history from the snapshot window with counted gaps (O3) |
 | Snapshot retention | #38 | 30-day terminal-dose window in the snapshot; pending/snoozed always loaded; one windowed read per write; aged missed notifications still act on the row |
-| Widget | #39 | RemoteViews home-screen widget (O8): next two unresolved/upcoming items — overdue and today-missed doses first, then scheduled occurrences — with a Taken action through the shared action broadcast; one `DoseActionIntents` owner for PendingIntent identity; loading/empty/error states, absolute date+time labels, one row template; updates from snapshot emissions, widget/time broadcasts and one local-midnight refresh; no polling |
+| Widget | #39 | RemoteViews home-screen widget (O8): next two unresolved/upcoming items — overdue and today-missed doses first, then scheduled occurrences — with a Taken action through the shared action broadcast; one `DoseActionIntents` owner for PendingIntent identity; loading/empty/error states, absolute date+time labels, one row template; updates from snapshot emissions, BootReceiver-owned boot/time reconciliation and one local-midnight refresh; no polling |
 | Export / import | #40 | Versioned JSON through SAF `CreateDocument`/`OpenDocument` (O9): full readable database (pills, rules, overrides and every dose, not the snapshot window) plus settings; custom ring sounds are device-local and omitted; the restore envelope bounds ids, dates and text, drops custom sound paths and requires a rule for every PENDING dose; export reports skipped rows; the file is size-bounded, strict-UTF-8 and validated before confirmation; a confirmed import is non-cancellable, replaces every row in one transaction, restores settings on failure (reporting a failed restore), clears old alarms/notifications and re-arms; O10 records the remaining two-store process-death window; no network or storage permission |
 | Instrumented tests | #41 | `androidTest` source set: real-container Compose tests for the editor, ring screen, settings and permission card; notification action/grouping, permission and full-screen mapping, AlarmManager registration and AlarmReceiver delivery; the normal gate compiles the instrumented APK and an optional manual API 35 emulator job runs it; H1–H8 remain manual and the emulator run is recorded in `docs/runtime-verification.md` |
 
