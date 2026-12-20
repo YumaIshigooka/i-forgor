@@ -31,6 +31,7 @@ data class DoseRow(
 data class TodayRow(
     val dose: Dose?,
     val ruleId: Long?,
+    val pillId: Long?,
     val pillName: String?,
     val scheduledAt: Instant,
     val dueAt: Instant,
@@ -116,6 +117,7 @@ private fun buildTodayRows(
                 TodayRow(
                     dose = null,
                     ruleId = occurrence.rule.id,
+                    pillId = occurrence.rule.pillId,
                     pillName = pills[occurrence.rule.pillId]?.name,
                     scheduledAt = occurrence.scheduledAt,
                     dueAt = occurrence.scheduledAt,
@@ -142,6 +144,7 @@ private fun todayRow(
     TodayRow(
         dose = dose,
         ruleId = dose.ruleId,
+        pillId = dose.pillId,
         pillName = pills[dose.pillId]?.name,
         scheduledAt = dose.scheduledAt,
         dueAt = dose.dueAt,

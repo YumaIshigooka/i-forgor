@@ -538,6 +538,7 @@ split and stacked, not merged wide.
 - WorkManager for exact medication alarms; `AlarmManager` stays the scheduler.
 - Room, Hilt and a multi-module split (see `docs/persistence.md` for the Room trade-off).
 - Direct Boot; alarms are restored after the first unlock. Revisit only if alarm-before-unlock becomes a requirement.
+- Interval cadences (for example every 2 days). The scheduler is daily (with per-weekday time overrides) plus a course window; an every-N-days rule would need a persisted interval, schedule/backup support and editor UX. Recorded during the daily-agenda redesign as a future upgrade, not part of that change.
 
 ### 8.5 Rules for this table
 

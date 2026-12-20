@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -69,9 +71,22 @@ fun PillEditorScreen(
     modifier: Modifier = Modifier,
 ) {
     val snapshot by repository.snapshot.collectAsState()
+    val writeState by pillWrites.state.collectAsState()
     var loaded by remember(pillId) { mutableStateOf(false) }
     var loadFailed by remember(pillId) { mutableStateOf(false) }
     val pill = pillId?.let { id -> snapshot.pills.firstOrNull { it.id == id } }
+
+    LaunchedEffect(writeState) {
+        val state = writeState
+        if (state is WriteState.Saved && state.kind == WriteKind.DELETE) {
+            pillWrites.consume()
+            onClose()
+        }
+        if (state is WriteState.SavedNotArmed && state.kind == WriteKind.DELETE) {
+            pillWrites.consume()
+            onClose()
+        }
+    }
 
     LaunchedEffect(pillId) {
         loadFailed =
@@ -98,6 +113,12 @@ fun PillEditorScreen(
         }
 
         !loaded -> {
+            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+
+        pill == null && writeState.isDeleteInFlight() -> {
             Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -140,6 +161,7 @@ private fun EditorForm(
     var timePickerIndex by rememberSaveable { mutableIntStateOf(-1) }
     var daysIndex by rememberSaveable { mutableIntStateOf(-1) }
     var datesIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var showDelete by rememberSaveable { mutableStateOf(false) }
     val writeState by pillWrites.state.collectAsState()
     val busy = writeState is WriteState.Running
     val errors = if (attempted) draft.errors() else emptySet()
@@ -177,7 +199,12 @@ private fun EditorForm(
 
     val writeError =
         when (val state = writeState) {
-            is WriteState.Failed -> if (state.kind == WriteKind.SAVE) stringResource(R.string.error_save) else null
+            is WriteState.Failed ->
+                when (state.kind) {
+                    WriteKind.SAVE -> stringResource(R.string.error_save)
+                    WriteKind.DELETE -> stringResource(R.string.error_delete)
+                }
+
             is WriteState.SavedNotArmed ->
                 if (state.kind == WriteKind.SAVE) stringResource(R.string.error_save_not_armed) else null
 
@@ -339,6 +366,43 @@ private fun EditorForm(
         ) {
             Text(stringResource(if (busy) R.string.action_saving else R.string.action_save))
         }
+        if (!isNew) {
+            OutlinedButton(
+                onClick = { showDelete = true },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) {
+                Text(stringResource(R.string.action_delete))
+            }
+        }
+    }
+
+    if (showDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showDelete = false },
+            title = { Text(stringResource(R.string.pill_delete_title, draft.name)) },
+            text = { Text(stringResource(R.string.pill_delete_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDelete = false
+                        pillWrites.delete(draft.id)
+                    },
+                    enabled = !busy,
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDelete = false },
+                    enabled = !busy,
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     val editedRule = draft.rules.getOrNull(timePickerIndex)
@@ -524,3 +588,11 @@ private fun <T> List<T>.replaceAt(
     index: Int,
     transform: (T) -> T,
 ): List<T> = mapIndexed { i, item -> if (i == index) transform(item) else item }
+
+private fun WriteState.isDeleteInFlight(): Boolean =
+    when (this) {
+        is WriteState.Running -> kind == WriteKind.DELETE
+        is WriteState.Saved -> kind == WriteKind.DELETE
+        is WriteState.SavedNotArmed -> kind == WriteKind.DELETE
+        else -> false
+    }

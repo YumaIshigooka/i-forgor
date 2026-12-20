@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +28,7 @@ import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,6 +100,31 @@ class PillEditorScreenTest : InstrumentedAppTest() {
         assertEquals(name, pill.name)
         assertFalse(pill.active)
         assertEquals(listOf(pill.id), current.rules.map { it.pillId })
+    }
+
+    @Test
+    fun editScreenDeletesPillFromTheBottom() {
+        val zone = ZoneId.systemDefault()
+        val ruleTime = LocalTime.now(zone).truncatedTo(ChronoUnit.MINUTES).plusHours(2)
+        val seeded = runBlocking { seedPill(name = "Delete me", ruleTime = ruleTime) }
+        val closed = AtomicBoolean(false)
+        editor(pillId = seeded.pillId, onClose = { closed.set(true) })
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_delete)).performScrollTo().performClick()
+        composeRule
+            .onNodeWithText(targetApp.getString(R.string.pill_delete_title, "Delete me"))
+            .assertIsDisplayed()
+        composeRule.onAllNodesWithText(targetApp.getString(R.string.action_delete)).onLast().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { closed.get() }
+        runBlocking { targetApp.container.repository.refresh() }
+        val current = targetApp.container.repository.current()
+
+        assertTrue(current.pills.isEmpty())
+        assertTrue(current.rules.isEmpty())
     }
 
     @Test
