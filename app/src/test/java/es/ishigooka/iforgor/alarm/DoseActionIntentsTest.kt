@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
@@ -41,6 +42,19 @@ class DoseActionIntentsTest {
         assertNotEquals(highDose, highWidget)
         assertNotEquals(taken, dismissed)
         assertEquals(AlarmActionReceiver.ACTION_MISSED_DISMISSED, shadowOf(dismissed).savedIntent.action)
+    }
+
+    @Test
+    fun `a projected occurrence action carries the rule and instant`() {
+        val at = Instant.parse("2026-12-20T08:00:00Z")
+        val pending = DoseActionIntents.scheduledTaken(context, 7L, at)
+
+        val intent = shadowOf(pending).savedIntent
+        assertEquals(AlarmActionReceiver.ACTION_SCHEDULED_TAKEN, intent.action)
+        assertEquals(7L, intent.getLongExtra(AlarmActionReceiver.EXTRA_RULE_ID, -1L))
+        assertEquals(at.toEpochMilli(), intent.getLongExtra(AlarmActionReceiver.EXTRA_SCHEDULED_AT, -1L))
+        assertNotNull(intent.data)
+        assertNotEquals(pending, DoseActionIntents.widgetTaken(context, 7L))
     }
 
     @Test

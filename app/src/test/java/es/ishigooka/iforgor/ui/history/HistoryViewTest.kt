@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.ui.history
 
+import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
@@ -9,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 class HistoryViewTest {
     private val today: LocalDate = LocalDate.of(2026, 12, 13)
@@ -33,13 +36,15 @@ class HistoryViewTest {
 
     private fun pills() = mapOf(1L to Pill(id = 1L, name = "Aspirin"))
 
+    private fun rule(time: LocalTime) = AlarmRule(id = 1L, pillId = 1L, defaultTime = time)
+
     @Test
     fun `R4 a pending dose offers snooze only once due`() {
         val due = dose(1L, scheduledAt = now.minusSeconds(60))
         val future = dose(2L, scheduledAt = now.plusSeconds(3600))
 
         val view = historyView(listOf(due, future), pills(), today, now)
-        val byId = view.today.associateBy { it.dose.id }
+        val byId = view.today.associateBy { it.dose?.id }
 
         assertEquals(
             listOf(DoseAction.TAKE, DoseAction.SKIP, DoseAction.SNOOZE),
@@ -54,7 +59,7 @@ class HistoryViewTest {
         val taken = dose(4L, status = DoseStatus.TAKEN)
 
         val view = historyView(listOf(missed, taken), pills(), today, now)
-        val byId = view.today.associateBy { it.dose.id }
+        val byId = view.today.associateBy { it.dose?.id }
 
         assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(3L).actions)
         assertTrue(byId.getValue(3L).late)
@@ -116,7 +121,7 @@ class HistoryViewTest {
 
         val view = historyView(listOf(late, early), pills(), today, now)
 
-        assertEquals(listOf(2L, 1L), view.today.map { it.dose.id })
+        assertEquals(listOf(2L, 1L), view.today.map { it.dose?.id })
     }
 
     @Test
@@ -131,7 +136,69 @@ class HistoryViewTest {
 
         val view = historyView(listOf(later, snoozed), pills(), today, now)
 
-        assertEquals(listOf(1L, 2L), view.today.map { it.dose.id })
+        assertEquals(listOf(1L, 2L), view.today.map { it.dose?.id })
+    }
+
+    @Test
+    fun `a future occurrence later today is projected with early actions`() {
+        val rule = rule(LocalTime.of(12, 0))
+
+        val view =
+            historyView(
+                doses = emptyList(),
+                pills = pills(),
+                today = today,
+                now = now,
+                rules = listOf(rule),
+                zone = ZoneId.of("UTC"),
+            )
+
+        val row = view.today.single()
+        assertNull(row.dose)
+        assertEquals(Instant.parse("2026-12-13T12:00:00Z"), row.dueAt)
+        assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), row.actions)
+    }
+
+    @Test
+    fun `a taken occurrence is not projected again`() {
+        val taken = dose(1L, scheduledAt = Instant.parse("2026-12-13T12:00:00Z"), status = DoseStatus.TAKEN)
+        val rule = rule(LocalTime.of(12, 0))
+
+        val view =
+            historyView(
+                doses = listOf(taken),
+                pills = pills(),
+                today = today,
+                now = now,
+                rules = listOf(rule),
+                zone = ZoneId.of("UTC"),
+            )
+
+        assertEquals(1, view.today.size)
+        assertEquals(
+            1L,
+            view.today
+                .single()
+                .dose
+                ?.id,
+        )
+    }
+
+    @Test
+    fun `a past occurrence without a row is not projected`() {
+        val rule = rule(LocalTime.of(9, 0))
+
+        val view =
+            historyView(
+                doses = emptyList(),
+                pills = pills(),
+                today = today,
+                now = now,
+                rules = listOf(rule),
+                zone = ZoneId.of("UTC"),
+            )
+
+        assertTrue(view.today.isEmpty())
     }
 
     @Test

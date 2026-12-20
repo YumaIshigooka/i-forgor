@@ -2,15 +2,19 @@ package es.ishigooka.iforgor.ui.widget
 
 import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.domain.upcomingDoses
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import java.time.Instant
 import java.time.ZoneId
 
 data class WidgetDose(
-    val doseId: Long,
+    val doseId: Long?,
+    val ruleId: Long,
+    val scheduledAt: Instant,
     val pillName: String?,
     val dueAt: Instant,
+    val late: Boolean = false,
 )
 
 data class WidgetState(
@@ -32,9 +36,8 @@ sealed interface WidgetDisplay {
  * The one label format for a widget dose: always date + time, in the app's
  * canonical [TimeFormat] and an explicitly supplied zone.
  *
- * It deliberately never says "Today": that is relative to a clock the widget
- * does not tick, and `updatePeriodMillis=0` means nobody would refresh it at
- * midnight.
+ * It deliberately never says "Today": even with the once-daily refresh, an
+ * update can be late, so the label stays absolute.
  */
 fun widgetTimeLabel(
     dueAt: Instant,
@@ -46,28 +49,34 @@ fun widgetTimeLabel(
 }
 
 /**
- * The next pending doses for the widget, ordered by effective due time.
- *
- * [Snapshot.doses] already holds every pending dose (retention never drops
- * them), so the widget never needs its own read or query. Terminal doses are
- * not shown; the list is capped because a home-screen cell is small.
+ * The next unresolved and upcoming doses for the widget, ordered by effective
+ * due time. Overdue doses come first; today's missed doses and the remaining
+ * schedule fill the rest. The list is capped because a home-screen cell is
+ * small.
  */
 fun widgetState(
     snapshot: Snapshot,
+    now: Instant,
+    zone: ZoneId,
     limit: Int = WIDGET_DOSE_LIMIT,
 ): WidgetState {
-    val pills = snapshot.pills.associateBy { it.id }
     val doses =
-        snapshot.doses
-            .asSequence()
-            .filter { it.status == DoseStatus.PENDING }
-            .sortedWith(compareBy({ it.dueAt }, { it.id }))
+        upcomingDoses(
+            pills = snapshot.pills,
+            rules = snapshot.rules,
+            doses = snapshot.doses,
+            now = now,
+            zone = zone,
+        ).asSequence()
             .take(limit)
             .map { dose ->
                 WidgetDose(
-                    doseId = dose.id,
-                    pillName = pills[dose.pillId]?.name,
+                    doseId = dose.doseId,
+                    ruleId = dose.ruleId,
+                    scheduledAt = dose.scheduledAt,
+                    pillName = dose.pillName,
                     dueAt = dose.dueAt,
+                    late = dose.status == DoseStatus.MISSED,
                 )
             }.toList()
     return WidgetState(doses = doses)

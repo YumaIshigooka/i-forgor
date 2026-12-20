@@ -6,13 +6,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Occurrence
-import es.ishigooka.iforgor.domain.Schedule
 import java.time.Clock
 import java.time.Instant
-import java.time.ZoneId
 
 /**
  * One alarm per rule and one per pending snooze. Exact when the user grants
@@ -21,19 +18,8 @@ import java.time.ZoneId
 class AlarmScheduler(
     private val context: Context,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
-
-    fun scheduleAll(rules: List<AlarmRule>) {
-        rules.forEach(::schedule)
-    }
-
-    fun schedule(rule: AlarmRule) {
-        cancel(rule.id)
-        val at = Schedule.nextOccurrence(rule, Instant.now(clock), zoneProvider()) ?: return
-        arm(at, alarmIntent(rule.id, at))
-    }
 
     fun schedule(occurrence: Occurrence) {
         cancel(occurrence.rule.id)

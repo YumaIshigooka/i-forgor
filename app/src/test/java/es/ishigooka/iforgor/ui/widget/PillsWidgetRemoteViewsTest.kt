@@ -37,6 +37,8 @@ class PillsWidgetRemoteViewsTest {
     ): WidgetDose =
         WidgetDose(
             doseId = id,
+            ruleId = id,
+            scheduledAt = Instant.parse("2026-12-18T07:00:00Z"),
             pillName = name,
             dueAt = Instant.parse("2026-12-18T07:00:00Z"),
         )
@@ -98,12 +100,24 @@ class PillsWidgetRemoteViewsTest {
                             )
                         },
                 ),
+                now = Instant.parse("2026-12-18T06:00:00Z"),
+                zone = zone,
                 limit = 3,
             )
 
         val view = apply(WidgetDisplay.Loaded(state))
 
         assertEquals(3, rows(view).childCount)
+    }
+
+    @Test
+    fun `a missed row offers Taken late rather than Taken`() {
+        val late = dose(1L, "Aspirin").copy(late = true)
+
+        val view = apply(WidgetDisplay.Loaded(WidgetState(listOf(late))))
+
+        val button = rows(view).getChildAt(0).findViewById<Button>(R.id.widget_take)
+        assertEquals(context.getString(R.string.notification_taken_late), button.text.toString())
     }
 
     @Test

@@ -10,9 +10,9 @@ import java.time.ZoneId
 
 /**
  * Renders the widget with RemoteViews (O8: no Glance dependency, no Compose
- * runtime in the launcher). Taken reuses the existing notification action
- * broadcast through [DoseActionIntents], so the runtime owns policy, teardown
- * and the next snapshot.
+ * runtime in the launcher). Taken uses [DoseActionIntents] for both a real
+ * dose and a projected occurrence, so the runtime owns policy, teardown and
+ * the next snapshot.
  *
  * Rows are added from one row template; the only row cap is the state list
  * produced by [widgetState].
@@ -64,8 +64,14 @@ object PillsWidgetRemoteViews {
         val time = widgetTimeLabel(dose.dueAt, timeFormat, zone)
         row.setTextViewText(R.id.widget_pill, pill)
         row.setTextViewText(R.id.widget_time, time)
-        row.setTextViewText(R.id.widget_take, context.getString(R.string.notification_taken))
-        row.setOnClickPendingIntent(R.id.widget_take, DoseActionIntents.widgetTaken(context, dose.doseId))
+        row.setTextViewText(
+            R.id.widget_take,
+            context.getString(if (dose.late) R.string.notification_taken_late else R.string.notification_taken),
+        )
+        val action =
+            dose.doseId?.let { DoseActionIntents.widgetTaken(context, it) }
+                ?: DoseActionIntents.scheduledTaken(context, dose.ruleId, dose.scheduledAt)
+        row.setOnClickPendingIntent(R.id.widget_take, action)
         row.setContentDescription(
             R.id.widget_take,
             context.getString(R.string.widget_take_description, pill, time),

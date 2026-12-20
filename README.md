@@ -22,12 +22,13 @@ on `main`, covered by unit and Robolectric tests:
   chosen target (R4/R2),
 - a settings screen for the grace period, ring duration, snooze defaults and the
   automatic-snooze limit; saving reconciles the alarms once,
-- today and history: per-dose Taken/Skip/Snooze for today, Taken late/Skip for
-  missed doses, and a day-grouped history that counts multi-day gaps,
+- today and history: all of today’s scheduled pills including upcoming ones,
+  per-dose Taken/Skip/Snooze, Taken late/Skip for missed doses, and a
+  day-grouped history that counts multi-day gaps,
 - a bounded snapshot: the last 30 days of terminal doses plus every pending or
   snoozed dose; older history stays in the database but is not loaded,
-- a home-screen widget: the next two pending doses with a Taken button,
-  updated from the snapshot and the existing action broadcast; no polling,
+- a home-screen widget: the next two unresolved/upcoming doses, with a Taken
+  button and a once-daily local-midnight refresh; no polling,
 - explicit export/import: versioned JSON of every pill, reminder, dose and
   setting through the system file picker; import validates the file, asks for
   confirmation, then replaces the database in one transaction and re-arms alarms.

@@ -701,6 +701,22 @@ class AlarmPolicyTest {
         assertTrue(p.missed.isEmpty())
     }
 
+    @Test
+    fun `a future terminal row moves the next alarm past that occurrence`() {
+        for (status in listOf(DoseStatus.TAKEN, DoseStatus.SKIPPED, DoseStatus.MISSED)) {
+            val terminal = dose(status = status)
+
+            val p = plan(at("2026-12-07T06:00:00Z"), listOf(terminal))
+
+            assertEquals(
+                at("2026-12-08T07:00:00Z"),
+                p.rearm.next
+                    .single()
+                    .scheduledAt,
+            )
+        }
+    }
+
     // ---------------------------------------------------------------- G
 
     @Test

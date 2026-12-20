@@ -16,6 +16,7 @@ import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.domain.OccurrenceResolver
 import es.ishigooka.iforgor.domain.Schedule
 import es.ishigooka.iforgor.domain.SnoozeDecision
 import es.ishigooka.iforgor.domain.TimeoutDecision
@@ -28,7 +29,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 
 /** The doses an action actually changed; empty means the runtime rejected it. */
@@ -174,6 +174,7 @@ class AlarmRuntime(
             val zone = zoneProvider()
             repository.refresh()
             val snapshot = repository.current()
+            val occurrences = OccurrenceResolver(snapshot.doses, zone)
             val requests =
                 snapshot.rules
                     .filter { it.enabled }
@@ -182,9 +183,11 @@ class AlarmRuntime(
                         val date = previous.atZone(zone).toLocalDate()
                         // A zone move can change which local date the rule's
                         // latest occurrence maps to. Never backfill a date on
-                        // or before a dose the rule already has: the newer row
-                        // is the same reminder after the boundary (G3).
-                        if (snapshot.hasDoseOnOrAfter(rule.id, date)) {
+                        // or before a live dose for the rule: the newer row is
+                        // the same reminder after the boundary (G3). A future
+                        // terminal row belongs to a later slot and does not
+                        // hide an earlier missed one.
+                        if (occurrences.blocksCatchUp(rule, date, now)) {
                             null
                         } else {
                             EnsureDoseRequest(rule, previous)
@@ -214,13 +217,17 @@ class AlarmRuntime(
             val expected = Schedule.occurrenceOn(rule, localDate, zone)
             if (expected != scheduledAt) {
                 // A stale alarm from an edited rule or an old timezone must not
-                // recreate the dose it was supposed to cancel.
-                scheduler.scheduleAll(repository.current().rules)
+                // recreate the dose it was supposed to cancel. Reconcile from
+                // the policy instead of re-arming a raw next occurrence, which
+                // could target an occurrence the user already resolved.
+                evaluateAndApply(now, allowService = true, zone = zone)
                 return@withLock
             }
             // The same identity guard as boot catch-up: an alarm for an older
-            // local date must not recreate a dose behind an existing later row.
-            if (!snapshot.hasDoseOnOrAfter(rule.id, localDate)) {
+            // local date must not recreate a dose behind an existing later row,
+            // unless that row is a future terminal occurrence the user resolved.
+            val occurrences = OccurrenceResolver(snapshot.doses, zone)
+            if (!occurrences.blocksCatchUp(rule, localDate, now)) {
                 repository.ensureDose(rule, scheduledAt, zone)
             }
             evaluateAndApply(now, allowService = true, zone = zone)
@@ -232,6 +239,38 @@ class AlarmRuntime(
             repository.refresh()
             evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
         }
+
+    /**
+     * Applies Taken or Skipped to an occurrence that only exists as a schedule
+     * projection in the widget or Today UI.
+     *
+     * The occurrence is validated against the current rule and materialized
+     * first, then the normal action path runs. A stale projection (the rule was
+     * edited or the pill was paused) is a no-op.
+     */
+    override suspend fun onScheduledAction(
+        action: UserAction,
+        ruleId: Long,
+        scheduledAt: Instant,
+    ): Int {
+        if (action != UserAction.TAKEN && action != UserAction.SKIPPED) return 0
+        val doseId =
+            entryMutex.withLock {
+                repository.refresh()
+                val zone = zoneProvider()
+                val snapshot = repository.current()
+                val rule = snapshot.rules.firstOrNull { it.id == ruleId } ?: return@withLock null
+                if (!rule.enabled || snapshot.pills.firstOrNull { it.id == rule.pillId }?.active != true) {
+                    return@withLock null
+                }
+                val localDate = scheduledAt.atZone(zone).toLocalDate()
+                if (Schedule.occurrenceOn(rule, localDate, zone) != scheduledAt) {
+                    return@withLock null
+                }
+                repository.ensureDose(rule, scheduledAt, zone)?.id
+            } ?: return 0
+        return onAction(action, longArrayOf(doseId))
+    }
 
     /** Applies a user action and returns how many doses it actually changed. */
     override suspend fun onAction(
@@ -471,11 +510,6 @@ class AlarmRuntime(
         plan.rearm.next.forEach { scheduler.schedule(it) }
         plan.rearm.snoozes.forEach { scheduler.scheduleSnooze(it) }
     }
-
-    private fun Snapshot.hasDoseOnOrAfter(
-        ruleId: Long,
-        date: LocalDate,
-    ): Boolean = doses.any { it.ruleId == ruleId && !it.localDate.isBefore(date) }
 
     private fun activeRules(snapshot: es.ishigooka.iforgor.data.Snapshot): List<AlarmRule> {
         val activePills = snapshot.pills.filter { it.active }.mapTo(mutableSetOf()) { it.id }

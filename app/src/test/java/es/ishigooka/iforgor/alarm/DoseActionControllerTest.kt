@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.Instant
 
 class DoseActionControllerTest {
     private class FakeRuntime : DoseActionRuntime {
@@ -29,6 +30,17 @@ class DoseActionControllerTest {
             calls += "SNOOZE:${doseIds.single()}"
             failure?.let { throw it }
             return SnoozeOutcome(if (applied) doseIds.toList() else emptyList())
+        }
+
+        override suspend fun onScheduledAction(
+            action: UserAction,
+            ruleId: Long,
+            scheduledAt: Instant,
+        ): Int {
+            gate?.await()
+            calls += "$action:$ruleId:${scheduledAt.toEpochMilli()}"
+            failure?.let { throw it }
+            return if (applied) 1 else 0
         }
     }
 
@@ -57,6 +69,16 @@ class DoseActionControllerTest {
 
         assertEquals(DoseActionState.Idle, controller.state.value)
         assertEquals(listOf("SNOOZE:7"), runtime.calls)
+    }
+
+    @Test
+    fun `a projected occurrence take uses the scheduled action`() {
+        val at = Instant.parse("2026-12-20T08:00:00Z")
+
+        controller.takeScheduled(7L, at)
+
+        assertEquals(DoseActionState.Idle, controller.state.value)
+        assertEquals(listOf("TAKEN:7:${at.toEpochMilli()}"), runtime.calls)
     }
 
     @Test

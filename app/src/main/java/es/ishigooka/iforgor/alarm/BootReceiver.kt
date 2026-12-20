@@ -42,6 +42,8 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 runCatching { app.container.runtime.onBoot(allowService) }
                     .onFailure { Log.e(TAG, "boot catch-up failed", it) }
+                runCatching { app.container.widgets.refresh() }
+                    .onFailure { Log.e(TAG, "widget refresh failed", it) }
             } finally {
                 pending.finish()
             }
