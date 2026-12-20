@@ -7,9 +7,7 @@ import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -56,17 +54,18 @@ class WidgetStateTest {
     )
 
     @Test
-    fun `next doses are the earliest pending by effective due time`() {
+    fun `today's pending rows sort by effective due time`() {
         val later = dose(1L, scheduledAt = now.plusSeconds(3600))
         val earlier = dose(2L, scheduledAt = now.plusSeconds(60))
 
         val state = widgetState(snapshot(later, earlier), now, zone)
 
-        assertEquals(listOf(2L, 1L), state.doses.map { it.doseId })
+        assertEquals(listOf(earlier.scheduledAt, later.scheduledAt), state.doses.map { it.dueAt })
+        assertEquals(listOf(WidgetDoseTag.UPCOMING, WidgetDoseTag.UPCOMING), state.doses.map { it.tag })
     }
 
     @Test
-    fun `a snoozed dose sorts by its snooze target`() {
+    fun `a snoozed dose is tagged snoozed and sorts by its target`() {
         val snoozed =
             dose(
                 1L,
@@ -77,30 +76,30 @@ class WidgetStateTest {
 
         val state = widgetState(snapshot(later, snoozed), now, zone)
 
-        assertEquals(listOf(1L, 2L), state.doses.map { it.doseId })
+        assertEquals(listOf(snoozed.snoozedUntil, later.scheduledAt), state.doses.map { it.dueAt })
+        assertEquals(listOf(WidgetDoseTag.SNOOZED, WidgetDoseTag.UPCOMING), state.doses.map { it.tag })
     }
 
     @Test
-    fun `terminal doses are ignored`() {
+    fun `taken and skipped doses are ignored`() {
         val taken = dose(1L, status = DoseStatus.TAKEN)
-        val pending = dose(2L)
+        val skipped = dose(2L, status = DoseStatus.SKIPPED)
+        val pending = dose(3L)
 
-        val state = widgetState(snapshot(taken, pending), now, zone)
+        val state = widgetState(snapshot(taken, skipped, pending), now, zone)
 
-        assertEquals(listOf(2L), state.doses.map { it.doseId })
+        assertEquals(listOf(pending.scheduledAt), state.doses.map { it.dueAt })
     }
 
     @Test
     fun `at most two doses are shown`() {
-        val state =
-            widgetState(
-                snapshot(dose(1L), dose(2L), dose(3L)),
-                now,
-                zone,
-            )
+        val second = dose(2L, scheduledAt = now.plusSeconds(120))
+        val first = dose(1L, scheduledAt = now.plusSeconds(60))
+        val third = dose(3L, scheduledAt = now.plusSeconds(180))
 
-        assertEquals(2, state.doses.size)
-        assertEquals(listOf(1L, 2L), state.doses.map { it.doseId })
+        val state = widgetState(snapshot(third, second, first), now, zone)
+
+        assertEquals(listOf(first.scheduledAt, second.scheduledAt), state.doses.map { it.dueAt })
     }
 
     @Test
@@ -111,88 +110,175 @@ class WidgetStateTest {
     }
 
     @Test
-    fun `a future rule is projected when no dose row exists`() {
+    fun `today's rule is projected when no dose row exists`() {
         val rule = rule(LocalTime.of(12, 0))
 
         val state = widgetState(snapshot(rules = listOf(rule)), now, zone)
 
         val item = state.doses.single()
-        assertNull(item.doseId)
-        assertEquals(1L, item.ruleId)
         assertEquals(Instant.parse("2026-12-13T12:00:00Z"), item.dueAt)
-        assertTrue(item.takeEarly)
+        assertEquals(WidgetDoseTag.UPCOMING, item.tag)
     }
 
     @Test
-    fun `a taken occurrence moves the projection to the next day`() {
+    fun `tomorrow's rule is not projected`() {
         val rule = rule(LocalTime.of(9, 0))
-        val taken = dose(1L, status = DoseStatus.TAKEN)
+
+        val state = widgetState(snapshot(rules = listOf(rule)), now, zone)
+
+        assertEquals(emptyList<WidgetDose>(), state.doses)
+    }
+
+    @Test
+    fun `a taken today occurrence does not show tomorrow's pill`() {
+        val rule = rule(LocalTime.of(9, 0))
+        val taken =
+            dose(
+                1L,
+                status = DoseStatus.TAKEN,
+                scheduledAt = Instant.parse("2026-12-13T09:00:00Z"),
+                localDate = today,
+                ruleId = rule.id,
+            )
 
         val state = widgetState(snapshot(taken, rules = listOf(rule)), now, zone)
 
-        assertEquals(Instant.parse("2026-12-14T09:00:00Z"), state.doses.single().dueAt)
+        assertEquals(emptyList<WidgetDose>(), state.doses)
     }
 
     @Test
-    fun `a skipped occurrence is not shown and its next occurrence is take early`() {
+    fun `a skipped today occurrence does not show tomorrow's pill`() {
         val rule = rule(LocalTime.of(12, 0))
-        val skipped = dose(1L, status = DoseStatus.SKIPPED, scheduledAt = Instant.parse("2026-12-13T12:00:00Z"))
+        val skipped =
+            dose(
+                1L,
+                status = DoseStatus.SKIPPED,
+                scheduledAt = Instant.parse("2026-12-13T12:00:00Z"),
+                localDate = today,
+                ruleId = rule.id,
+            )
 
         val state = widgetState(snapshot(skipped, rules = listOf(rule)), now, zone)
 
-        val item = state.doses.single()
-        assertNull(item.doseId)
-        assertEquals(Instant.parse("2026-12-14T12:00:00Z"), item.dueAt)
-        assertTrue(item.takeEarly)
+        assertEquals(emptyList<WidgetDose>(), state.doses)
     }
 
     @Test
-    fun `a future pending row also offers take early`() {
-        val rule = rule(LocalTime.of(12, 0))
-        val pending = dose(1L, scheduledAt = Instant.parse("2026-12-13T12:00:00Z"))
+    fun `a missed row from today is tagged missed`() {
+        val missed = dose(1L, status = DoseStatus.MISSED, scheduledAt = now.minusSeconds(3600))
 
-        val state = widgetState(snapshot(pending, rules = listOf(rule)), now, zone)
+        val state = widgetState(snapshot(missed), now, zone)
 
-        assertTrue(state.doses.single().takeEarly)
+        assertEquals(WidgetDoseTag.MISSED, state.doses.single().tag)
+        assertEquals(missed.scheduledAt, state.doses.single().dueAt)
     }
 
     @Test
-    fun `missed doses are only retained for today`() {
-        val todayMissed = dose(1L, status = DoseStatus.MISSED)
-        val yesterdayMissed =
+    fun `yesterday's missed row survives until 03_00`() {
+        val missed =
             dose(
-                2L,
+                1L,
                 status = DoseStatus.MISSED,
-                localDate = today.minusDays(1),
+                scheduledAt = Instant.parse("2026-12-12T23:50:00Z"),
+                localDate = LocalDate.of(2026, 12, 12),
             )
 
-        val state = widgetState(snapshot(yesterdayMissed, todayMissed), now, zone)
+        val state = widgetState(snapshot(missed), now = Instant.parse("2026-12-13T02:00:00Z"), zone)
 
-        assertEquals(listOf(1L), state.doses.map { it.doseId })
-        assertFalse(state.doses.single().takeEarly)
+        assertEquals(WidgetDoseTag.MISSED, state.doses.single().tag)
     }
 
     @Test
-    fun `an existing pending occurrence is not projected twice`() {
+    fun `a stale pending row from yesterday is not shown`() {
+        val stale =
+            dose(
+                1L,
+                scheduledAt = Instant.parse("2026-12-12T20:00:00Z"),
+                localDate = LocalDate.of(2026, 12, 12),
+            )
+
+        val state = widgetState(snapshot(stale), now = Instant.parse("2026-12-13T01:00:00Z"), zone)
+
+        assertEquals(emptyList<WidgetDose>(), state.doses)
+    }
+
+    @Test
+    fun `yesterday's missed row drops at 03_00`() {
+        val missed =
+            dose(
+                1L,
+                status = DoseStatus.MISSED,
+                scheduledAt = Instant.parse("2026-12-12T23:50:00Z"),
+                localDate = LocalDate.of(2026, 12, 12),
+            )
+
+        val state = widgetState(snapshot(missed), now = Instant.parse("2026-12-13T03:00:00Z"), zone)
+
+        assertEquals(emptyList<WidgetDose>(), state.doses)
+    }
+
+    @Test
+    fun `a snoozed row from yesterday is shown at today's target`() {
+        val snoozed =
+            dose(
+                1L,
+                scheduledAt = Instant.parse("2026-12-12T23:50:00Z"),
+                snoozedUntil = Instant.parse("2026-12-13T08:00:00Z"),
+                localDate = LocalDate.of(2026, 12, 12),
+            )
+
+        val state = widgetState(snapshot(snoozed), now = Instant.parse("2026-12-13T04:00:00Z"), zone)
+
+        val item = state.doses.single()
+        assertEquals(WidgetDoseTag.SNOOZED, item.tag)
+        assertEquals(Instant.parse("2026-12-13T08:00:00Z"), item.dueAt)
+    }
+
+    @Test
+    fun `a snoozed row from today survives a target after midnight`() {
+        val snoozed =
+            dose(
+                1L,
+                scheduledAt = Instant.parse("2026-12-13T23:00:00Z"),
+                snoozedUntil = Instant.parse("2026-12-14T00:10:00Z"),
+                localDate = today,
+            )
+
+        val state = widgetState(snapshot(snoozed), now = Instant.parse("2026-12-13T23:00:00Z"), zone)
+
+        val item = state.doses.single()
+        assertEquals(WidgetDoseTag.SNOOZED, item.tag)
+        assertEquals(Instant.parse("2026-12-14T00:10:00Z"), item.dueAt)
+    }
+
+    @Test
+    fun `a pending dose past its time but not missed is still upcoming`() {
+        val overdue = dose(1L, scheduledAt = now.minusSeconds(3600))
+
+        val state = widgetState(snapshot(overdue), now, zone)
+
+        assertEquals(WidgetDoseTag.UPCOMING, state.doses.single().tag)
+    }
+
+    @Test
+    fun `an existing today occurrence is not projected twice`() {
         val rule = rule(LocalTime.of(12, 0))
         val pending = dose(1L, scheduledAt = Instant.parse("2026-12-13T12:00:00Z"))
 
         val state = widgetState(snapshot(pending, rules = listOf(rule)), now, zone)
 
-        assertEquals(listOf(1L), state.doses.map { it.doseId })
+        assertEquals(1, state.doses.size)
+        assertEquals(pending.scheduledAt, state.doses.single().dueAt)
     }
 
     @Test
-    fun `overdue pending doses sort ahead of projected future ones`() {
+    fun `overdue pending rows sort ahead of today's projected rows`() {
         val overdue = dose(1L, scheduledAt = now.minusSeconds(3600), ruleId = 99L)
         val rule = rule(LocalTime.of(12, 0))
 
         val state = widgetState(snapshot(overdue, rules = listOf(rule)), now, zone)
 
-        assertEquals(1L, state.doses[0].doseId)
-        assertFalse(state.doses[0].takeEarly)
-        assertNull(state.doses[1].doseId)
-        assertTrue(state.doses[1].takeEarly)
+        assertEquals(listOf(overdue.scheduledAt, Instant.parse("2026-12-13T12:00:00Z")), state.doses.map { it.dueAt })
     }
 
     @Test

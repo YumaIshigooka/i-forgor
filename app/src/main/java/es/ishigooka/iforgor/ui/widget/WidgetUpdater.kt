@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import es.ishigooka.iforgor.data.SnapshotSource
+import es.ishigooka.iforgor.domain.WIDGET_MISSED_GRACE_HOURS
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.timeFormat
 import kotlinx.coroutines.CancellationException
@@ -18,16 +19,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * The single serialized render path from the snapshot source to the widget.
  *
  * Updates happen on snapshot emissions (schedule writes, actions, policy
- * passes), when the provider refreshes, and once at the next local midnight
- * for the day-label boundary. There is no polling. "Not loaded yet" is
- * [WidgetDisplay.Loading], not an empty dose list; a failed refresh is
- * [WidgetDisplay.Failed]. Renders are mutex-serialized and always read the
- * source's current state, so an older snapshot cannot overwrite a newer one.
+ * passes), when the provider refreshes, and at the next local day rollover or
+ * the widget's missed-grace boundary (03:00 local). There is no polling.
+ * "Not loaded yet" is [WidgetDisplay.Loading], not an empty dose list; a failed
+ * refresh is [WidgetDisplay.Failed]. Renders are mutex-serialized and always
+ * read the source's current state, so an older snapshot cannot overwrite a
+ * newer one.
  */
 class WidgetUpdater(
     context: Context,
@@ -113,25 +116,31 @@ class WidgetUpdater(
         scheduleDailyRefresh()
     }
 
-    /** Cancels the single widget day-boundary refresh, e.g. when the last widget is removed. */
+    /** Cancels the single widget refresh alarm, e.g. when the last widget is removed. */
     fun cancelDailyRefresh() {
         appContext.getSystemService(AlarmManager::class.java)?.cancel(dailyRefreshIntent())
     }
 
     private fun scheduleDailyRefresh() {
+        val now = nowProvider()
         val zone = zoneProvider()
-        val nextMidnight =
-            nowProvider()
-                .atZone(zone)
-                .toLocalDate()
-                .plusDays(1)
+        val today = now.atZone(zone).toLocalDate()
+        val graceEnd =
+            today
                 .atStartOfDay(zone)
+                .plus(WIDGET_MISSED_GRACE_HOURS, ChronoUnit.HOURS)
                 .toInstant()
+        val next =
+            if (now.isBefore(graceEnd)) {
+                graceEnd
+            } else {
+                today.plusDays(1).atStartOfDay(zone).toInstant()
+            }
         appContext
             .getSystemService(AlarmManager::class.java)
             ?.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                nextMidnight.toEpochMilli(),
+                next.toEpochMilli(),
                 dailyRefreshIntent(),
             )
     }
