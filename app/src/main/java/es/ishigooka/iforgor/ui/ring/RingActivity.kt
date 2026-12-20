@@ -6,15 +6,30 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,13 +40,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.UserAction
@@ -141,96 +161,142 @@ internal fun RingRoute(
     }
 
     if (!loaded) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        RingSurface {
             CircularProgressIndicator()
         }
         return
     }
 
     if (view == null) {
-        Text(
-            text = stringResource(R.string.ring_empty),
-            modifier = Modifier.padding(24.dp),
-        )
+        RingSurface {
+            Text(
+                text = stringResource(R.string.ring_empty),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         LaunchedEffect(Unit) { onClose() }
         return
     }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    RingSurface {
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+        )
+        Spacer(Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.ring_title),
-            style = MaterialTheme.typography.headlineLarge,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
         )
+        Spacer(Modifier.height(28.dp))
         if (locked) {
             Text(
                 text = stringResource(R.string.ring_locked_message),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
             )
         } else {
-            view.doses.forEach { dose ->
-                Text(
-                    text =
-                        view.pills[dose.pillId]?.name
-                            ?: stringResource(R.string.notification_missed_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                view.doses.forEach { dose ->
+                    Text(
+                        text =
+                            view.pills[dose.pillId]?.name
+                                ?: stringResource(R.string.notification_missed_title),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
         if (actionFailed) {
+            Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.ring_action_failed),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        Button(
-            onClick = {
-                submit {
-                    app.container.runtime.onAction(UserAction.TAKEN, ids.toLongArray()) > 0
-                }
-            },
-            enabled = !busy,
+        Spacer(Modifier.height(36.dp))
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.notification_taken))
-        }
-        Button(
-            onClick = {
-                submit {
-                    app.container.runtime
-                        .onSnooze(ids.toLongArray())
-                        .applied
-                }
-            },
-            enabled = !busy,
-        ) {
-            Text(stringResource(R.string.notification_snooze, settings.defaultSnoozeMinutes))
-        }
-        Button(
-            onClick = {
-                snoozeRejected = false
-                showSnoozeUntil = true
-            },
-            enabled = !busy,
-        ) {
-            Text(stringResource(R.string.snooze_until_action))
-        }
-        Button(
-            onClick = {
-                submit {
-                    app.container.runtime.onAction(UserAction.SKIPPED, ids.toLongArray()) > 0
-                }
-            },
-            enabled = !busy,
-        ) {
-            Text(stringResource(R.string.notification_skip))
+            Button(
+                onClick = {
+                    submit {
+                        app.container.runtime.onAction(UserAction.TAKEN, ids.toLongArray()) > 0
+                    }
+                },
+                enabled = !busy,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+            ) {
+                Text(stringResource(R.string.notification_taken))
+            }
+            OutlinedButton(
+                onClick = {
+                    submit {
+                        app.container.runtime
+                            .onSnooze(ids.toLongArray())
+                            .applied
+                    }
+                },
+                enabled = !busy,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+            ) {
+                Text(stringResource(R.string.notification_snooze, settings.defaultSnoozeMinutes))
+            }
+            OutlinedButton(
+                onClick = {
+                    snoozeRejected = false
+                    showSnoozeUntil = true
+                },
+                enabled = !busy,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+            ) {
+                Text(stringResource(R.string.snooze_until_action))
+            }
+            TextButton(
+                onClick = {
+                    submit {
+                        app.container.runtime.onAction(UserAction.SKIPPED, ids.toLongArray()) > 0
+                    }
+                },
+                enabled = !busy,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.notification_skip))
+            }
         }
     }
 
@@ -257,6 +323,41 @@ internal fun RingRoute(
                     snoozeRejected = false
                 }
             },
+        )
+    }
+}
+
+/**
+ * The full-screen surface shared by loading, empty and active ring states.
+ *
+ * Content is centered in the safe area, but can scroll when a large font or a
+ * merged ring makes it taller than the viewport. The first version of this
+ * screen laid every child out at the top-left because it used a plain Column
+ * without an alignment; the surface is the alignment seam for the whole screen.
+ */
+@Composable
+private fun RingSurface(content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val top = lerp(colors.surface, colors.primaryContainer, 0.35f)
+    BoxWithConstraints(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(top, colors.surface)))
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = 480.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            content = content,
         )
     }
 }

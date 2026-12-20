@@ -8,9 +8,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
@@ -151,6 +153,23 @@ class RingScreenTest : InstrumentedAppTest() {
                 .single()
                 .status,
         )
+    }
+
+    @Test
+    fun ringActionIsCenteredHorizontally() {
+        val seeded = seedDue()
+        ring(doseId = seeded.dose.id)
+        awaitRingScreen()
+
+        val root = composeRule.onRoot().getUnclippedBoundsInRoot()
+        val action =
+            composeRule
+                .onNodeWithText(targetApp.getString(R.string.notification_taken))
+                .getUnclippedBoundsInRoot()
+
+        val rootCenter = (root.left + root.right) / 2
+        val actionCenter = (action.left + action.right) / 2
+        assertEquals(rootCenter.value, actionCenter.value, 2f)
     }
 
     @Test
