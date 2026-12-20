@@ -59,6 +59,7 @@ fun SettingsScreen(
     var snooze by rememberSaveable { mutableIntStateOf(draft.defaultSnoozeMinutes) }
     var autoBase by rememberSaveable { mutableIntStateOf(draft.autoSnoozeBaseMinutes) }
     var autoMax by rememberSaveable { mutableIntStateOf(draft.autoSnoozeMax) }
+    var widgetMax by rememberSaveable { mutableIntStateOf(draft.widgetMaxItems) }
     val state by writes.state.collectAsState()
     val busy = state is SettingsWriteState.Running
     val error =
@@ -137,6 +138,14 @@ fun SettingsScreen(
             range = AlarmSettings.AUTO_SNOOZE_MAX,
             onChange = { autoMax = it },
         )
+        SettingSlider(
+            title = stringResource(R.string.settings_widget_max_title),
+            body = stringResource(R.string.settings_widget_max_body),
+            valueLabel = pluralStringResource(R.plurals.settings_widget_items, widgetMax, widgetMax),
+            value = widgetMax,
+            range = AlarmSettings.WIDGET_MAX_ITEMS,
+            onChange = { widgetMax = it },
+        )
 
         Text(
             text = stringResource(R.string.settings_backup_title),
@@ -168,6 +177,7 @@ fun SettingsScreen(
                         defaultSnoozeMinutes = snooze,
                         autoSnoozeBaseMinutes = autoBase,
                         autoSnoozeMax = autoMax,
+                        widgetMaxItems = widgetMax,
                     ).toSettings(),
                 )
             },

@@ -29,8 +29,8 @@ class AppContainer(
 ) {
     val db = Db(context)
     val repository = PillsRepository(db)
-    val widgets = WidgetUpdater(context, repository, appScope)
     val settings = SettingsStore(context)
+    val widgets = WidgetUpdater(context, repository, appScope, settings.settings)
     val scheduler = AlarmScheduler(context)
     val notifications = NotificationCenter(context)
     val ringSession = RingSession()

@@ -132,10 +132,16 @@
     <string name="settings_auto_base_body">The first automatic snooze when the alarm is not answered.</string>
     <string name="settings_auto_max_title">Automatic snooze limit</string>
     <string name="settings_auto_max_body">How many automatic snoozes before the dose is missed; 0 means the first timeout misses it.</string>
+    <string name="settings_widget_max_title">Widget items</string>
+    <string name="settings_widget_max_body">Maximum number of doses shown in the home-screen widget. Resize the widget taller to fit more.</string>
     <string name="settings_minutes">%1$d min</string>
     <plurals name="settings_snoozes">
         <item quantity="one">%1$d snooze</item>
         <item quantity="other">%1$d snoozes</item>
+    </plurals>
+    <plurals name="settings_widget_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
     </plurals>
     <string name="settings_backup_title">Backup</string>
     <string name="settings_backup_body">Export your data to a file, or replace it from a backup.</string>

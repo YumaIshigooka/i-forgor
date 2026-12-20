@@ -116,6 +116,7 @@ class BackupCodecTest {
                 defaultSnoozeMinutes = 15,
                 autoSnoozeBaseMinutes = 30,
                 autoSnoozeMax = 7,
+                widgetMaxItems = 4,
             )
         return BackupData(
             database = BackupDatabase(pills = pills, rules = rules, doses = doses),
@@ -141,6 +142,16 @@ class BackupCodecTest {
         val decoded = BackupCodec.decode(BackupCodec.encode(original))
 
         assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `a v1 backup without widgetMaxItems defaults to two`() {
+        val root = JSONObject(BackupCodec.encode(sampleBackup()))
+        root.getJSONObject("settings").remove("widgetMaxItems")
+
+        val decoded = BackupCodec.decode(root.toString())
+
+        assertEquals(AlarmSettings.DEFAULT_WIDGET_MAX_ITEMS, decoded.settings.widgetMaxItems)
     }
 
     @Test
@@ -180,6 +191,7 @@ class BackupCodecTest {
                 encodedWith { it.getJSONArray("pills").getJSONObject(0).put("name", " ") },
                 encodedWith { it.getJSONArray("pills").getJSONObject(0).put("unitsPerDose", 0) },
                 encodedWith { it.getJSONObject("settings").put("graceMinutes", 999) },
+                encodedWith { it.getJSONObject("settings").put("widgetMaxItems", 99) },
                 encodedWith { it.remove("pills") },
             )
 

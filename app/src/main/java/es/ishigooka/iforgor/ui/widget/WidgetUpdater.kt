@@ -8,11 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import es.ishigooka.iforgor.data.SnapshotSource
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.WIDGET_MISSED_GRACE_HOURS
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.timeFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -36,6 +40,7 @@ class WidgetUpdater(
     context: Context,
     private val source: SnapshotSource,
     private val scope: CoroutineScope,
+    private val settings: StateFlow<AlarmSettings> = MutableStateFlow(AlarmSettings()),
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
     private val timeFormatProvider: () -> TimeFormat = { timeFormat(context) },
     private val nowProvider: () -> Instant = { Instant.now() },
@@ -54,6 +59,12 @@ class WidgetUpdater(
             // than painting the placeholder snapshot as an empty schedule.
             source.loaded.first { it }
             source.snapshot.collect { render(clearError = true) }
+        }
+        scope.launch {
+            // The widget item limit lives in settings; a change must redraw
+            // the widget without waiting for the next database emission. Skip
+            // the initial value: the snapshot path already renders it.
+            settings.drop(1).collect { render(clearError = false) }
         }
     }
 
@@ -92,6 +103,7 @@ class WidgetUpdater(
                             source.current(),
                             now = nowProvider(),
                             zone = zoneProvider(),
+                            limit = settings.value.widgetMaxItems,
                         ),
                     )
                 else -> WidgetDisplay.Loading

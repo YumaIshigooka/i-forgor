@@ -27,6 +27,7 @@ class SettingsStoreTest {
                 defaultSnoozeMinutes = 15,
                 autoSnoozeBaseMinutes = 10,
                 autoSnoozeMax = 3,
+                widgetMaxItems = 4,
             )
         store.update(custom)
         assertEquals(custom, store.settings.value)
@@ -65,6 +66,7 @@ class SettingsStoreTest {
                 .putInt("default_snooze_minutes", 0)
                 .putInt("auto_snooze_base_minutes", 0)
                 .putInt("auto_snooze_max", 99)
+                .putInt("widget_max_items", 99)
                 .commit()
 
             val readBack = SettingsStore(context).settings.value
@@ -73,12 +75,16 @@ class SettingsStoreTest {
             assertEquals(1, readBack.defaultSnoozeMinutes)
             assertEquals(1, readBack.autoSnoozeBaseMinutes)
             assertEquals(10, readBack.autoSnoozeMax)
+            assertEquals(5, readBack.widgetMaxItems)
 
             assertThrows(IllegalArgumentException::class.java) {
                 AlarmSettings(graceMinutes = 999)
             }
             assertThrows(IllegalArgumentException::class.java) {
                 AlarmSettings(ringTimeoutSeconds = 7200)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                AlarmSettings(widgetMaxItems = 0)
             }
         } finally {
             context.deleteSharedPreferences("alarm_settings")

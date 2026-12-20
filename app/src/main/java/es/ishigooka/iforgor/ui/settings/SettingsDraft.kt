@@ -14,6 +14,7 @@ data class SettingsDraft(
     val defaultSnoozeMinutes: Int,
     val autoSnoozeBaseMinutes: Int,
     val autoSnoozeMax: Int,
+    val widgetMaxItems: Int,
 ) {
     fun toSettings(): AlarmSettings =
         AlarmSettings(
@@ -22,6 +23,7 @@ data class SettingsDraft(
             defaultSnoozeMinutes = defaultSnoozeMinutes,
             autoSnoozeBaseMinutes = autoSnoozeBaseMinutes,
             autoSnoozeMax = autoSnoozeMax,
+            widgetMaxItems = widgetMaxItems,
         )
 
     companion object {
@@ -32,6 +34,7 @@ data class SettingsDraft(
                 defaultSnoozeMinutes = settings.defaultSnoozeMinutes,
                 autoSnoozeBaseMinutes = settings.autoSnoozeBaseMinutes,
                 autoSnoozeMax = settings.autoSnoozeMax,
+                widgetMaxItems = settings.widgetMaxItems,
             )
     }
 }

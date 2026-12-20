@@ -1,6 +1,7 @@
 package es.ishigooka.iforgor.ui.widget
 
 import android.app.AlarmManager
+import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.view.View
@@ -9,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.data.SnapshotSource
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.ui.common.TimeFormat
@@ -31,7 +33,7 @@ import java.time.ZoneId
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26])
+@Config(sdk = [26], application = Application::class)
 class WidgetUpdaterTest {
     private class FakeSource : SnapshotSource {
         val snapshots = MutableStateFlow(Snapshot())
@@ -54,6 +56,7 @@ class WidgetUpdaterTest {
     private lateinit var shadow: ShadowAppWidgetManager
     private lateinit var source: FakeSource
     private lateinit var updater: WidgetUpdater
+    private val settingsFlow = MutableStateFlow(AlarmSettings())
     private var widgetId = 0
     private var now: Instant = Instant.parse("2026-12-18T06:00:00Z")
     private val zone: ZoneId = ZoneId.of("UTC")
@@ -70,6 +73,7 @@ class WidgetUpdaterTest {
                 context = context,
                 source = source,
                 scope = CoroutineScope(Dispatchers.Unconfined),
+                settings = settingsFlow,
                 zoneProvider = { zone },
                 timeFormatProvider = { timeFormat },
                 nowProvider = { now },
@@ -90,6 +94,27 @@ class WidgetUpdaterTest {
                     ),
                 ),
         )
+
+    private fun snapshotWithThreeDoses(): Snapshot =
+        Snapshot(
+            pills = listOf(Pill(id = 1L, name = "Aspirin")),
+            doses =
+                (1L..3L).map { id ->
+                    Dose(
+                        id = id,
+                        ruleId = id,
+                        pillId = 1L,
+                        localDate = LocalDate.of(2026, 12, 18),
+                        scheduledAt = Instant.parse("2026-12-18T07:00:00Z"),
+                    )
+                },
+        )
+
+    private fun rowCount(): Int =
+        (
+            shadow.getViewFor(widgetId)?.findViewById<View>(R.id.widget_rows)
+                as? android.widget.LinearLayout
+        )?.childCount ?: -1
 
     private fun firstPillText(): String? =
         shadow
@@ -126,6 +151,19 @@ class WidgetUpdaterTest {
         source.snapshots.value = snapshotWithAspirin()
 
         assertEquals("Aspirin", firstPillText())
+    }
+
+    @Test
+    fun `changing the widget item limit redraws the widget`() {
+        source.loadedState.value = true
+        source.snapshots.value = snapshotWithThreeDoses()
+
+        updater.start()
+        assertEquals(2, rowCount())
+
+        settingsFlow.value = AlarmSettings(widgetMaxItems = 3)
+
+        assertEquals(3, rowCount())
     }
 
     @Test
