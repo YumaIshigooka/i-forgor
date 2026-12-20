@@ -464,6 +464,8 @@ split and stacked, not merged wide.
 
 ### 8.2 Remaining
 
+**MVP scope (2026-12-20):** Android 15 / API 35 only; verification on other API levels is deferred until after the MVP.
+
 | Step | PR | Scope | Depends on | Must cover |
 |---|---|---|---|---|
 | 9 | `verify/device` | Run H1–H8 and the permission/lifecycle checklist on API 26/33/34/35/37 and record device, API and outcome in `docs/runtime-verification.md`; findings become follow-up PRs. | 8 | every H row, including the alarm-caused-start and zone-change races |
