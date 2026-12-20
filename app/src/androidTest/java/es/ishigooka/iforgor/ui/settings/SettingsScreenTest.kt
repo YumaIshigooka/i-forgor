@@ -76,6 +76,8 @@ class SettingsScreenTest : InstrumentedAppTest() {
                     targetApp.getString(R.string.settings_minutes, 10),
                 targetApp.getString(R.string.settings_auto_max_title) to
                     targetApp.resources.getQuantityString(R.plurals.settings_snoozes, 4, 4),
+                targetApp.getString(R.string.settings_widget_max_title) to
+                    targetApp.resources.getQuantityString(R.plurals.settings_widget_items, 2, 2),
             )
         sliders.forEach { (title, value) ->
             composeRule

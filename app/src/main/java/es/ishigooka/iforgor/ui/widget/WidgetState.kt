@@ -1,6 +1,7 @@
 package es.ishigooka.iforgor.ui.widget
 
 import es.ishigooka.iforgor.data.Snapshot
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.upcomingDoses
 import es.ishigooka.iforgor.ui.common.TimeFormat
@@ -77,6 +78,7 @@ fun widgetState(
                         when {
                             dose.status == DoseStatus.MISSED -> WidgetDoseTag.MISSED
                             dose.snoozed -> WidgetDoseTag.SNOOZED
+                            !dose.dueAt.isAfter(now) -> WidgetDoseTag.MISSED
                             else -> WidgetDoseTag.UPCOMING
                         },
                 )
@@ -84,4 +86,4 @@ fun widgetState(
     return WidgetState(doses = doses)
 }
 
-const val WIDGET_DOSE_LIMIT: Int = 2
+const val WIDGET_DOSE_LIMIT: Int = AlarmSettings.DEFAULT_WIDGET_MAX_ITEMS

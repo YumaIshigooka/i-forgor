@@ -15,6 +15,7 @@ class SettingsDraftTest {
                 defaultSnoozeMinutes = 30,
                 autoSnoozeBaseMinutes = 45,
                 autoSnoozeMax = 1,
+                widgetMaxItems = 4,
             )
 
         val draft = SettingsDraft.from(settings)
@@ -24,6 +25,7 @@ class SettingsDraftTest {
         assertEquals(30, draft.defaultSnoozeMinutes)
         assertEquals(45, draft.autoSnoozeBaseMinutes)
         assertEquals(1, draft.autoSnoozeMax)
+        assertEquals(4, draft.widgetMaxItems)
         assertEquals(settings, draft.toSettings())
     }
 
@@ -54,5 +56,6 @@ class SettingsDraftTest {
         assertEquals(900, updated.ringTimeoutSeconds)
         assertEquals(10, updated.defaultSnoozeMinutes)
         assertEquals(10, updated.autoSnoozeBaseMinutes)
+        assertEquals(AlarmSettings.DEFAULT_WIDGET_MAX_ITEMS, updated.widgetMaxItems)
     }
 }

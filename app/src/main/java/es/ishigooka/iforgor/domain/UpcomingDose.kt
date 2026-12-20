@@ -31,9 +31,9 @@ data class UpcomingDose(
  * The widget's today window.
  *
  * It keeps today's unresolved rows and today's remaining schedule, plus the
- * previous day's missed rows for [WIDGET_MISSED_GRACE_HOURS] after local
- * midnight. A snoozed row stays visible when its snooze target falls in the
- * window even when its original local date is older. The result is chronological by
+ * previous day's unresolved/missed rows for [WIDGET_MISSED_GRACE_HOURS] after
+ * local midnight. A snoozed row stays visible when its snooze target falls in
+ * the window even when its original local date is older. The result is chronological by
  * effective due time, so missed and overdue rows sit at the top and a snoozed
  * row sits at its snooze target. TAKEN/SKIPPED rows and future-day projections
  * are omitted.
@@ -65,7 +65,7 @@ fun upcomingDoses(
             .filter { dose ->
                 when (dose.status) {
                     DoseStatus.PENDING ->
-                        dose.localDate == today ||
+                        dose.localDate in allowedDates ||
                             (
                                 dose.snoozedUntil != null &&
                                     dose.dueAt.atZone(zone).toLocalDate() in allowedDates

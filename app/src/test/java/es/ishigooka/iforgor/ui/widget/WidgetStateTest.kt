@@ -189,15 +189,29 @@ class WidgetStateTest {
     }
 
     @Test
-    fun `a stale pending row from yesterday is not shown`() {
-        val stale =
+    fun `a pending row from yesterday is tagged missed during the grace`() {
+        val pending =
             dose(
                 1L,
                 scheduledAt = Instant.parse("2026-12-12T20:00:00Z"),
                 localDate = LocalDate.of(2026, 12, 12),
             )
 
-        val state = widgetState(snapshot(stale), now = Instant.parse("2026-12-13T01:00:00Z"), zone)
+        val state = widgetState(snapshot(pending), now = Instant.parse("2026-12-13T01:00:00Z"), zone)
+
+        assertEquals(WidgetDoseTag.MISSED, state.doses.single().tag)
+    }
+
+    @Test
+    fun `a pending row from yesterday drops after the grace`() {
+        val pending =
+            dose(
+                1L,
+                scheduledAt = Instant.parse("2026-12-12T20:00:00Z"),
+                localDate = LocalDate.of(2026, 12, 12),
+            )
+
+        val state = widgetState(snapshot(pending), now = Instant.parse("2026-12-13T04:00:00Z"), zone)
 
         assertEquals(emptyList<WidgetDose>(), state.doses)
     }
@@ -252,12 +266,12 @@ class WidgetStateTest {
     }
 
     @Test
-    fun `a pending dose past its time but not missed is still upcoming`() {
+    fun `a pending dose past its time is tagged missed`() {
         val overdue = dose(1L, scheduledAt = now.minusSeconds(3600))
 
         val state = widgetState(snapshot(overdue), now, zone)
 
-        assertEquals(WidgetDoseTag.UPCOMING, state.doses.single().tag)
+        assertEquals(WidgetDoseTag.MISSED, state.doses.single().tag)
     }
 
     @Test
@@ -279,6 +293,7 @@ class WidgetStateTest {
         val state = widgetState(snapshot(overdue, rules = listOf(rule)), now, zone)
 
         assertEquals(listOf(overdue.scheduledAt, Instant.parse("2026-12-13T12:00:00Z")), state.doses.map { it.dueAt })
+        assertEquals(WidgetDoseTag.MISSED, state.doses[0].tag)
     }
 
     @Test
