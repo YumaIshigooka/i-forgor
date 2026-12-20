@@ -10,6 +10,9 @@ physical-device/OEM runs remain open. This document records step 9 of
 instrumented suite is supporting evidence; passing it does not by itself mark
 an H row.
 
+**MVP scope (2026-12-20):** Android 15 / API 35 only. Verification on the
+other API levels is deferred until after the MVP.
+
 ## Devices / API levels
 
 | API | Why |
@@ -126,6 +129,36 @@ corrupt-sound fallback on a device, and physical-device/OEM checks.
 | W3 | API 26: schedule write, alarm firing and action from the widget | widget updates each time; survives launcher restart |
 | W4 | API 34+: leave the widget on the home screen for a day, change timezone | no periodic polling (`updatePeriodMillis=0`); one inexact local-midnight refresh; labels follow the new zone; the Today-missed set rolls over at midnight |
 
+### Android 15 widget pass (2026-12-20)
+
+Run on a Pixel AVD (`pixel`, `sdk_gphone64_x86_64`, Android 15 / API 35),
+using the debug-signed release APK built from `d3c38e6`. This is the MVP
+target surface; APIs 26/33/34/37 are deferred.
+
+| ID | Result | Evidence | Limits |
+|---|---|---|---|
+| W1 | partial | widget showed "No doses scheduled" before a schedule existed and then `Aspirin — Dec 20, 2026 12:00 PM`; later added a second row; provider metadata is `updatePeriodMillis=0` | loading and unreadable-database states were not captured |
+| W2 | partial | with the app alive, Taken on a projected row marked the dose and advanced the widget; with the process killed by `am kill`, Taken cold-started the process and advanced `Dec 22` to `Dec 23` | force-stop removed the widget from Pixel Launcher until the app was opened; a tap while force-stopped could not be performed |
+| W3 | pass | schedule writes updated the widget; the 11:45 alarm posted ring notification 42; Taken on its widget row cleared the ring notification and advanced the rows; a launcher force-stop/restart kept the widget | W3's API 26 target is deferred; this was the API 35 equivalent |
+| W4 | partial | changing the zone to `Pacific/Pago_Pago` at local 23:46 refreshed the widget, its labels and the "today" missed set; the midnight refresh fired at 00:04:39 and the missed row cleared at 00:04:46 | the local-midnight refresh is inexact and was delivered late; the missed row was the F3 catch-up row; this was a timezone/midnight simulation, not a full day unattended |
+
+**Findings**
+
+- **F3 — Boot catch-up can backfill before the rule existed.** Aspirin was
+  created on Dec 20 at 11:31 for 12:00, with Dec 20 and Dec 21 taken early.
+  Reopening the app after force-stop at 11:34 on Dec 20 created a `MISSED` row
+  for Dec 19. The rule had not been created on Dec 19. Boot catch-up
+  must not use a date before the pill/rule creation time, especially now that a
+  future terminal row no longer blocks it. Follow-up needed.
+- **W2 force-stop limit:** On this API 35 launcher, a force-stopped app's widget
+  disappeared until the app was opened again. The widget-action path was
+  verified with the process killed by `am kill` instead.
+- **W4 refresh latency:** The day-refresh alarm is scheduled for the next local
+  midnight but is inexact; the pass observed a 4m39s delivery delay. If the
+  missed set must roll over at exactly midnight, use exact alarms when the
+  permission is available.
+
+
 ## Backup checks (step 7)
 
 The SAF picker, provider access and a real device's Settings UI are outside the
@@ -155,5 +188,8 @@ JVM suite. These rows stay unverified until recorded here.
 | 2026-12-18/19 | H6 | AVD `iforgor-35` / 35 | partial | After boot, fallback notification 42 with actions, no service, timeout alarm scheduled | Timeout outcome not waited; handler covered by H2. The app had to be unstopped and notification-permitted first. |
 | 2026-12-18/19 | H7 | — | not run | — | Platform rejection not produced; JVM handler test only. |
 | 2026-12-18/19 | H8 | AVD `iforgor-33` / 33 | pass | Timezone change left notification 42, service and MediaPlayer running | F2 duplicate dose, tracked in #43. |
-| — | W1–W4 | — | not run | — | Widget PR only. |
+| 2026-12-20 | W1 | Pixel AVD `pixel` (`sdk_gphone64_x86_64`, Android 15) / 35 | partial | empty state then next-upcoming; `updatePeriodMillis=0` | loading and unreadable-database states not captured. |
+| 2026-12-20 | W2 | Pixel AVD `pixel` (`sdk_gphone64_x86_64`, Android 15) / 35 | partial | Taken while alive and with process killed by `am kill`; row advanced | Force-stop removed the widget until the app was opened. |
+| 2026-12-20 | W3 | Pixel AVD `pixel` (`sdk_gphone64_x86_64`, Android 15) / 35 | pass | schedule write, 11:45 ring notification 42, widget Taken, launcher restart | API 26 target deferred; API 35 equivalent exercised. |
+| 2026-12-20 | W4 | Pixel AVD `pixel` (`sdk_gphone64_x86_64`, Android 15) / 35 | partial | timezone refresh; day alarm fired 00:04:39; missed row cleared 00:04:46 | Inexact midnight delivery; simulated rather than a full day. |
 | — | BK1–BK4 | — | not run | — | Export/import PR only. |
