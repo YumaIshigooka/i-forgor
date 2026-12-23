@@ -196,7 +196,7 @@ class NotificationCenter(
         manager.activeNotifications
             .asSequence()
             .filter { it.notification.group == GROUP_MISSED && it.id != MISSED_GROUP_ID }
-            .mapNotNull { missedDoseId(it.notification) }
+            .mapNotNull { missedDoseId(it.id, it.notification) }
             .toSet()
 
     /** Removes the group summary once the user has dismissed every missed-dose child. */
@@ -262,10 +262,13 @@ class NotificationCenter(
 
     private fun missedId(doseId: Long): Int = MISSED_BASE + (doseId xor (doseId ushr 32)).toInt()
 
-    private fun missedDoseId(notification: Notification): Long? {
+    private fun missedDoseId(
+        notificationId: Int,
+        notification: Notification,
+    ): Long? {
         val stored = notification.extras?.getLong(EXTRA_DOSE_ID, Long.MIN_VALUE) ?: Long.MIN_VALUE
         if (stored != Long.MIN_VALUE) return stored
-        val offset = notification.id - MISSED_BASE
+        val offset = notificationId - MISSED_BASE
         return if (offset >= 0) offset.toLong() else null
     }
 
