@@ -5,7 +5,7 @@ import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.ui.history.TodayState
+import es.ishigooka.iforgor.ui.history.DayState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,7 +95,7 @@ class PillAgendaTest {
         val agenda = pillAgenda(snapshot, now, zone)
 
         assertEquals(1, agenda.today.size)
-        assertEquals(TodayState.TAKEN, agenda.today.single().state)
+        assertEquals(DayState.TAKEN, agenda.today.single().state)
         assertTrue(agenda.notDue.isEmpty())
     }
 

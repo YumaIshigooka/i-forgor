@@ -48,10 +48,10 @@ import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
+import es.ishigooka.iforgor.ui.history.DayRow
+import es.ishigooka.iforgor.ui.history.DayState
 import es.ishigooka.iforgor.ui.history.PillLabel
-import es.ishigooka.iforgor.ui.history.TodayRow
-import es.ishigooka.iforgor.ui.history.TodayState
-import es.ishigooka.iforgor.ui.history.todayStateLabel
+import es.ishigooka.iforgor.ui.history.dayStateLabel
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import kotlinx.coroutines.CancellationException
@@ -110,7 +110,7 @@ fun PillsScreen(
 
     val showLoading =
         loadState == LoadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
-    val take: (TodayRow) -> Unit = { row ->
+    val take: (DayRow) -> Unit = { row ->
         if (!busy) actions.perform(DoseAction.TAKE, row.target)
     }
 
@@ -272,7 +272,7 @@ fun PillsScreen(
 
 @Composable
 private fun AgendaRow(
-    row: TodayRow,
+    row: DayRow,
     pill: Pill?,
     timeFormat: TimeFormat,
     zone: ZoneId,
@@ -280,7 +280,7 @@ private fun AgendaRow(
     onEdit: () -> Unit,
     onTake: () -> Unit,
 ) {
-    val taken = row.state == TodayState.TAKEN
+    val taken = row.state == DayState.TAKEN
     val time = timeFormat.format(row.dueAt.atZone(zone).toLocalTime())
     val pillName =
         when (val label = row.pillLabel) {
@@ -288,7 +288,7 @@ private fun AgendaRow(
             PillLabel.Deleted -> stringResource(R.string.pill_deleted)
         }
     val pillDetails = if (pill != null) details(pill) else ""
-    val stateLabel = todayStateLabel(row.state)
+    val stateLabel = dayStateLabel(row.state)
     val editLabel = stringResource(R.string.pill_edit, pillName)
     val takeLabel = stringResource(R.string.pills_take_description, pillName, time)
     val takenLabel = stringResource(R.string.pills_taken_description, pillName, time)
