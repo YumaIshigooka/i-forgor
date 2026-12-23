@@ -106,8 +106,7 @@ class PillsRepository(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
 ) : SnapshotSource,
-    BackupStore,
-    DoseHistory {
+    BackupStore {
     private val mutex = Mutex()
 
     private val _snapshot = MutableStateFlow(Snapshot())
@@ -526,12 +525,16 @@ class PillsRepository(
         }
 
     /** Doses with a local date in [[from], [to]], inclusive. */
-    override suspend fun dosesBetween(
+    suspend fun dosesBetween(
         from: LocalDate,
         to: LocalDate,
     ): List<Dose> =
         locked {
-            HistoryRows.read(helper.readableDatabase, from, to)
+            helper.readableDatabase
+                .rawQuery(
+                    "SELECT * FROM doses WHERE local_date BETWEEN ? AND ? ORDER BY scheduled_at",
+                    arrayOf(from.toString(), to.toString()),
+                ).use { cursor -> cursor.readDoses() }
         }
 
     // ---------------------------------------------------------- backup/restore

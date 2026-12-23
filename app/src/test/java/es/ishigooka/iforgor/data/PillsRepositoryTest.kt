@@ -444,8 +444,7 @@ class PillsRepositoryTest {
                     .none { it.id == oldDose.id },
             )
 
-            val history: DoseHistory = repo
-            val read = history.dosesBetween(oldDate, oldDate).single()
+            val read = repo.dosesBetween(oldDate, oldDate).single()
 
             assertEquals(oldDose.id, read.id)
             assertEquals("Aspirin", read.archivedPillName)

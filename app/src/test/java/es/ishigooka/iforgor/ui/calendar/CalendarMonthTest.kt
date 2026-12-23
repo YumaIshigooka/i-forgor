@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.ui.calendar
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.ui.history.DayIndex
 import es.ishigooka.iforgor.ui.history.DayState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,17 +46,21 @@ class CalendarMonthTest {
             .single { it.date == date }
             .states
 
+    private fun monthFor(
+        doses: List<Dose>,
+        pills: Map<Long, Pill> = emptyMap(),
+    ): CalendarMonth =
+        calendarMonth(
+            grid = grid,
+            index = DayIndex(doses, pills, emptyList(), zone),
+            today = today,
+            now = now,
+        )
+
     @Test
     fun `weeks have seven days and mark days outside the month`() {
         val month =
-            calendarMonth(
-                grid = grid,
-                doses = emptyList(),
-                pills = emptyMap(),
-                today = today,
-                now = now,
-                zone = zone,
-            )
+            monthFor(doses = emptyList())
 
         assertEquals(6, month.weeks.size)
         assertTrue(month.weeks.all { it.size == 7 })
@@ -94,13 +99,9 @@ class CalendarMonthTest {
         val deleted = dose(2L, pillId = 9L, date = today, archivedPillName = "Deleted")
 
         val month =
-            calendarMonth(
-                grid = grid,
+            monthFor(
                 doses = listOf(current, deleted),
                 pills = mapOf(1L to Pill(id = 1L, name = "Aspirin")),
-                today = today,
-                now = now,
-                zone = zone,
             )
 
         assertEquals(listOf(DayState.TAKEN), statesOn(month, today))
@@ -112,14 +113,7 @@ class CalendarMonthTest {
         val deleted = dose(2L, pillId = 9L, date = yesterday, archivedPillName = "Deleted")
 
         val month =
-            calendarMonth(
-                grid = grid,
-                doses = listOf(deleted),
-                pills = emptyMap(),
-                today = today,
-                now = now,
-                zone = zone,
-            )
+            monthFor(doses = listOf(deleted))
 
         assertEquals(listOf(DayState.TAKEN), statesOn(month, yesterday))
     }

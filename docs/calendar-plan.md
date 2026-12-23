@@ -23,8 +23,8 @@ place for today and for looking up any date.
   Selecting an action on a non-today dose shows a dialog naming the date and
   the change.
 - The calendar can browse **all stored history**. The visible month is loaded
-  on demand through the `DoseHistory` seam; the bounded 30-day snapshot stays
-  in place for the main screen and widget.
+  on demand through the repository's inclusive date-range read; the bounded
+  30-day snapshot stays in place for the main screen and widget.
 
 ## Deleted pills
 
@@ -34,8 +34,8 @@ The delete confirmation offers **"Also delete dose history"**, default off.
   and receive the pill's name in `doses.archived_pill_name`, so history remains
   readable after the pill row is gone (P8).
 - **On (delete history):** every dose for the pill is removed in the same
-  transaction as the pill and its rules. The removed dose ids are passed to the
-  runtime so their missed notifications are cleared.
+  transaction as the pill and its rules. The runtime derives missed-notification
+  cleanup from the persisted rows on the next reconcile.
 
 Rows created before the archived-name column, or whose pill name was already
 unavailable, render as "Deleted pill". The read rule is one module: live pill
@@ -46,18 +46,16 @@ on past calendar days.
 
 ## Read model and data access
 
-- Keep the calendar logic pure: a month model and a selected-day model take
-  doses, pills, rules, the date, now and the zone, and return the grid plus
-  status summaries. Compose only renders and forwards actions.
-- The visible month is one `DoseHistory.dosesBetween(gridStart, gridEnd)` read
-  through the history module (`HistoryRows`); `PillsRepository` implements that
-  seam under its lock. Past dates use those rows directly; future dates use
-  `OccurrenceResolver` over the current rules; today uses the live snapshot so
-  actions update immediately.
+- Keep the calendar logic pure: build one day index from the loaded doses,
+  pills, rules and zone, then derive the month grid and selected-day rows from
+  it. Compose only renders and forwards actions.
+- The visible month is one `dosesBetween(gridStart, gridEnd)` read. Past dates
+  use those rows directly; future dates use `OccurrenceResolver` over the
+  current rules; today uses the live snapshot so actions update immediately.
 - Reload the visible month after an action. Aged doses outside the snapshot do
   not necessarily change the snapshot; the month must not go stale.
-- Reuse the existing Today read model and `AlarmPolicy` decisions. Generalize
-  `today` into "selected day" rather than adding a parallel action policy.
+- Reuse the day read model (`DayIndex`/`DayRow`) and `AlarmPolicy` decisions.
+  The month and the selected day share one index and one occurrence resolver.
 - Group by the stored `localDate`. `scheduledAt` remains the display/action
   instant, so a timezone move does not rewrite history.
 
@@ -79,8 +77,9 @@ on past calendar days.
 
 1. Deleted-pill history policy: delete-time choice, archived pill name, schema
    v3 migration, backup support, and missed-notification cleanup.
-2. Calendar read model and on-demand month source, with pure unit tests.
-3. Calendar UI, selected-day panel and non-today edit guardrails.
+2. Calendar read model with a shared day index, with pure unit tests.
+3. Calendar UI, on-demand month loading, selected-day panel and non-today edit
+   guardrails.
 4. Instrumented coverage, runtime verification notes, and documentation
    updates.
 
