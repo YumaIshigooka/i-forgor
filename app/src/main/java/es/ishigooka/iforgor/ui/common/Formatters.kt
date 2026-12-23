@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
@@ -42,6 +43,11 @@ fun formatDate(
     date: LocalDate,
     locale: Locale = Locale.getDefault(),
 ): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date)
+
+fun formatMonth(
+    month: YearMonth,
+    locale: Locale = Locale.getDefault(),
+): String = DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month)
 
 fun formatDay(
     day: DayOfWeek,

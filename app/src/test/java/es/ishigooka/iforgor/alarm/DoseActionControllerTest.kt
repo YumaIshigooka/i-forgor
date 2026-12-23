@@ -140,4 +140,16 @@ class DoseActionControllerTest {
         assertEquals(DoseActionState.Idle, controller.state.value)
         assertEquals(listOf("TAKEN:1"), runtime.calls)
     }
+
+    @Test
+    fun `revision increments after every settled action`() {
+        assertEquals(0, controller.revision.value)
+
+        controller.take(7L)
+        assertEquals(1, controller.revision.value)
+
+        runtime.applied = false
+        controller.skip(8L)
+        assertEquals(2, controller.revision.value)
+    }
 }

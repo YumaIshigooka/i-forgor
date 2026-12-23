@@ -22,12 +22,17 @@ on `main`, covered by unit and Robolectric tests:
   per-pill ring style and sound; delete with confirmation at the bottom of the
   editor, optionally removing the pill's dose history. Saves go through
   `ScheduleEditor`, so alarms are re-armed or cancelled immediately (R8),
+- a full month calendar above the agenda: choosing a day shows that day's
+  doses, with today's current-pill agenda, kept deleted-pill history on past
+  days, read-only future occurrences, on-demand history outside the snapshot,
+  and confirmation before editing a non-today dose,
 - snooze-until on the ring screen, warning when a later dose will supersede the
   chosen target (R4/R2),
 - a settings screen for the grace period, ring duration, snooze defaults and the
   automatic-snooze limit; saving reconciles the alarms once,
 - a bounded snapshot: the last 30 days of terminal doses plus every pending or
-  snoozed dose; older history stays in the database but is not loaded,
+  snoozed dose; older history stays in the database and the calendar loads it
+  on demand,
 - a home-screen widget: the next two unresolved/upcoming doses, with a Taken
   button and a once-daily local-midnight refresh; no polling,
 - explicit export/import: versioned JSON of every pill, reminder, dose and
@@ -113,8 +118,8 @@ it and uploads the unsigned artifact.
   older than the 30-day snapshot, and are capped at 16 MiB. Unreadable or
   unrepresentable rows are skipped on export and the screen reports the count.
   Custom ring sounds are not backed up; restored pills use the system alarm sound.
-- Terminal doses older than 30 days are not loaded into the snapshot; the rows
-  remain in the database and are included in an exported backup.
+- Terminal doses older than 30 days are not in the snapshot; the calendar loads
+  them on demand and exported backups include them.
 
 ## License
 
