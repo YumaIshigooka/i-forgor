@@ -12,7 +12,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** Why the editor refuses to save; the screen maps each one to a message. */
-enum class PillDraftError { NAME, UNITS, NO_REMINDERS, DATE_WINDOW }
+enum class PillDraftError { NAME, NAME_TOO_LONG, UNITS, NO_REMINDERS, DATE_WINDOW }
 
 /**
  * The editable state of one pill.
@@ -36,6 +36,7 @@ data class PillDraft(
     fun errors(): Set<PillDraftError> =
         buildSet {
             if (name.isBlank()) add(PillDraftError.NAME)
+            if (name.trim().length > Pill.MAX_NAME_LENGTH) add(PillDraftError.NAME_TOO_LONG)
             if (units.toIntOrNull()?.let { it >= 1 } != true) add(PillDraftError.UNITS)
             if (rules.isEmpty()) add(PillDraftError.NO_REMINDERS)
             if (rules.any { !it.courseWindow.isValid }) add(PillDraftError.DATE_WINDOW)

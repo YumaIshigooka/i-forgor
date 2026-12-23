@@ -146,6 +146,7 @@ class PillAgendaTest {
                 id = 99,
                 ruleId = 99,
                 pillId = 99,
+                archivedPillName = "Deleted",
                 localDate = today,
                 scheduledAt = Instant.parse("2026-12-10T07:00:00Z"),
                 status = DoseStatus.TAKEN,

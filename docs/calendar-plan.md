@@ -38,8 +38,11 @@ The delete confirmation offers **"Also delete dose history"**, default off.
   runtime so their missed notifications are cleared.
 
 Rows created before the archived-name column, or whose pill name was already
-unavailable, render as "Deleted pill". Today's agenda stays current-pill only;
-kept deleted-pill history appears on past calendar days.
+unavailable, render as "Deleted pill". The read rule is one module: live pill
+name, then the archived name, then "Deleted pill". Archived names are legal only
+on terminal doses whose pill row is gone, and imports reject contradictory
+rows. Today's agenda stays current-pill only; kept deleted-pill history appears
+on past calendar days.
 
 ## Read model and data access
 

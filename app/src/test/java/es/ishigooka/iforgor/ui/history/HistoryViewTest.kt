@@ -7,7 +7,6 @@ import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -26,10 +25,12 @@ class HistoryViewTest {
         scheduledAt: Instant = now,
         status: DoseStatus = DoseStatus.PENDING,
         snoozedUntil: Instant? = null,
+        archivedPillName: String? = null,
     ) = Dose(
         id = id,
         ruleId = id,
         pillId = pillId,
+        archivedPillName = archivedPillName,
         localDate = date,
         scheduledAt = scheduledAt,
         status = status,
@@ -218,9 +219,54 @@ class HistoryViewTest {
     }
 
     @Test
-    fun `an unknown pill keeps a null name for the screen to label`() {
+    fun `a dose with no pill and no archived name is labelled deleted`() {
         val view = historyView(listOf(dose(1L, pillId = 9L)), emptyMap(), today, now)
 
-        assertNull(view.today.single().pillName)
+        assertEquals(PillLabel.Deleted, view.today.single().pillLabel)
+    }
+
+    @Test
+    fun `a deleted pill uses its archived name on today and history rows`() {
+        val archived =
+            dose(
+                1L,
+                pillId = 9L,
+                status = DoseStatus.TAKEN,
+                archivedPillName = "Aspirin",
+            )
+        val previous =
+            dose(
+                2L,
+                pillId = 9L,
+                date = today.minusDays(1),
+                status = DoseStatus.TAKEN,
+                archivedPillName = "Aspirin",
+            )
+
+        val view = historyView(listOf(archived, previous), emptyMap(), today, now)
+
+        assertEquals(PillLabel.Named("Aspirin"), view.today.single().pillLabel)
+        assertEquals(
+            PillLabel.Named("Aspirin"),
+            view.days
+                .single()
+                .rows
+                .single()
+                .pillLabel,
+        )
+    }
+
+    @Test
+    fun `a live pill name wins over an archived name`() {
+        val dose =
+            dose(
+                1L,
+                status = DoseStatus.TAKEN,
+                archivedPillName = "Old name",
+            )
+
+        val view = historyView(listOf(dose), pills(), today, now)
+
+        assertEquals(PillLabel.Named("Aspirin"), view.today.single().pillLabel)
     }
 }

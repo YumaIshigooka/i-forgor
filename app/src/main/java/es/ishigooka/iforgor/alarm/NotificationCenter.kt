@@ -8,6 +8,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import es.ishigooka.iforgor.R
@@ -161,6 +162,7 @@ class NotificationCenter(
                 .setContentTitle(context.getString(R.string.notification_missed_title))
                 .setContentText(context.getString(R.string.notification_missed_text, name))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(name))
+                .addExtras(Bundle().apply { putLong(EXTRA_DOSE_ID, dose.id) })
                 .setAutoCancel(true)
                 .setGroup(GROUP_MISSED)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -183,6 +185,19 @@ class NotificationCenter(
         ids.forEach { compat.cancel(missedId(it)) }
         pruneMissedGroup()
     }
+
+    /**
+     * Dose ids of the missed notifications currently in the tray.
+     *
+     * New notifications carry the id in their extras. Older notifications from
+     * before the extra existed fall back to the invertible per-dose id.
+     */
+    fun activeMissedDoseIds(): Set<Long> =
+        manager.activeNotifications
+            .asSequence()
+            .filter { it.notification.group == GROUP_MISSED && it.id != MISSED_GROUP_ID }
+            .mapNotNull { missedDoseId(it.notification) }
+            .toSet()
 
     /** Removes the group summary once the user has dismissed every missed-dose child. */
     fun pruneMissedGroup() {
@@ -247,6 +262,13 @@ class NotificationCenter(
 
     private fun missedId(doseId: Long): Int = MISSED_BASE + (doseId xor (doseId ushr 32)).toInt()
 
+    private fun missedDoseId(notification: Notification): Long? {
+        val stored = notification.extras?.getLong(EXTRA_DOSE_ID, Long.MIN_VALUE) ?: Long.MIN_VALUE
+        if (stored != Long.MIN_VALUE) return stored
+        val offset = notification.id - MISSED_BASE
+        return if (offset >= 0) offset.toLong() else null
+    }
+
     private companion object {
         const val CHANNEL_RING = "ring"
         const val CHANNEL_RING_FALLBACK = "ring_fallback"
@@ -255,5 +277,6 @@ class NotificationCenter(
         const val GROUP_MISSED = "missed"
         const val MISSED_BASE = 2000
         const val MISSED_GROUP_ID = MISSED_BASE - 1
+        const val EXTRA_DOSE_ID = "es.ishigooka.iforgor.extra.DOSE_ID"
     }
 }

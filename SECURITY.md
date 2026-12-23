@@ -17,9 +17,16 @@ not open a public issue for a suspected vulnerability.
   plaintext JSON to a destination the user chooses through SAF; the app does not
   encrypt the backup. Imported files are untrusted input: strict UTF-8, a
   16 MiB cap, version and shape validation, bounded ids/dates/text, no custom
-  sound path, a rule for every pending dose, and domain/referential checks happen
-  before any local data is replaced. Custom sound URI grants are device-local and
-  are not part of a backup.
+  sound path, a rule for every pending dose, and domain/referential checks
+  (including archived pill names only on terminal rows whose pill is gone)
+  happen before any local data is replaced. Custom sound URI grants are
+  device-local and are not part of a backup.
+
+Deleting a pill keeps terminal dose history and the pill's archived name by
+default. Choosing **Also delete dose history** removes those rows from the local
+database; earlier manual exports keep their own copies, and SQLite may retain
+deleted pages in free space or the WAL until reused. Missed notifications whose
+dose row is deleted are cleared on the next reconcile.
 
 A compromised device or a rooted phone is outside the app's threat model; the
 database is not encrypted beyond the OS's file-based encryption.

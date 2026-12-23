@@ -53,6 +53,7 @@ class AlarmRuntime(
     BackupImporter,
     DoseActionRuntime {
     private val entryMutex = Mutex()
+    private val notificationLifetime = NotificationLifetime(notifications, repository)
 
     /** The ids of the last runtime-owned fallback ring timeout, for import cleanup. */
     private var fallbackRingIds: LongArray? = null
@@ -62,14 +63,9 @@ class AlarmRuntime(
      * UI, so a due ring may start a service; this never runs the boot
      * materialization loop.
      */
-    override suspend fun onScheduleChanged() = reconcileDoses()
-
-    override suspend fun onDoseHistoryDeleted(doseIds: LongArray) = reconcileDoses(doseIds)
-
-    private suspend fun reconcileDoses(removedDoseIds: LongArray = longArrayOf()) =
+    override suspend fun onScheduleChanged() =
         entryMutex.withLock {
             repository.refresh()
-            if (removedDoseIds.isNotEmpty()) notifications.cancelMissed(removedDoseIds)
             evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
         }
 
@@ -440,6 +436,8 @@ class AlarmRuntime(
         allowService: Boolean,
         zone: ZoneId,
     ) {
+        notificationLifetime.pruneMissed()
+        pruneDeadRings()
         val snapshot = repository.current()
         val plan =
             AlarmPolicy.evaluate(
@@ -514,6 +512,25 @@ class AlarmRuntime(
         current.rules.forEach { if (it.id !in nextRuleIds) scheduler.cancel(it.id) }
         plan.rearm.next.forEach { scheduler.schedule(it) }
         plan.rearm.snoozes.forEach { scheduler.scheduleSnooze(it) }
+    }
+
+    /**
+     * Tears down runtime-owned rings whose dose rows are no longer pending.
+     *
+     * A live ring must survive a time/zone pass that merely omits it from the
+     * plan (R10), so only a missing or terminal row ends it. Snooze and
+     * ring-timeout alarms are one-shot and re-evaluate current state when they
+     * fire.
+     */
+    private suspend fun pruneDeadRings() {
+        ringSession.active()?.let { ring ->
+            if (ring.doseIds.any { repository.dose(it)?.status != DoseStatus.PENDING }) {
+                ringSession.end()
+                scheduler.cancelRingTimeout(ring.doseIds.toLongArray())
+                notifications.cancelRing()
+                RingService.stop(context)
+            }
+        }
     }
 
     private fun activeRules(snapshot: es.ishigooka.iforgor.data.Snapshot): List<AlarmRule> {

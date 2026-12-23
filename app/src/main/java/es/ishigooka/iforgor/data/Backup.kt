@@ -27,8 +27,10 @@ data class BackupPill(
  *
  * Construction is also the validated restore envelope: a [BackupDatabase] can
  * only exist if the scheduler, notification ids, ring service and UI can accept
- * every value it carries. The codec wraps this in a typed error for imported
- * files; local export filters invalid rows and reports the skipped count.
+ * every value it carries. Terminal doses may outlive their rule or pill; an
+ * archived pill name additionally requires the pill row to be gone. The codec
+ * wraps this in a typed error for imported files; local export filters invalid
+ * rows and reports the skipped count.
  */
 data class BackupDatabase(
     val pills: List<BackupPill> = emptyList(),
@@ -64,6 +66,9 @@ data class BackupDatabase(
         require(ruleDates.distinct().size == ruleDates.size) {
             "duplicate dose for one rule and local date"
         }
+        require(doses.all { it.archivedPillName == null || it.pillId !in knownPills }) {
+            "an archived pill name must describe a deleted pill"
+        }
         val ruleOwners = rules.associate { it.id to it.pillId }
         require(doses.all { it.isRestorable(ruleOwners) }) {
             "a dose is outside the restorable envelope"
@@ -96,7 +101,7 @@ object BackupLimits {
     const val MAX_ID: Long = 1_000_000_000L
     val ID_RANGE: LongRange = 1L..MAX_ID
 
-    const val MAX_NAME_LENGTH: Int = 512
+    const val MAX_NAME_LENGTH: Int = Pill.MAX_NAME_LENGTH
     const val MAX_STRENGTH_LENGTH: Int = 512
     const val MAX_NOTES_LENGTH: Int = 16_384
 

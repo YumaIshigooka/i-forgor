@@ -107,6 +107,16 @@ class BackupRepositoryTest {
                     status = DoseStatus.MISSED,
                     actedAt = Instant.parse("2026-12-05T20:00:00Z"),
                 ),
+                Dose(
+                    id = doseId + 3,
+                    ruleId = ruleId + 100,
+                    pillId = pillId + 100,
+                    archivedPillName = "Deleted backup pill",
+                    localDate = LocalDate.of(2026, 12, 4),
+                    scheduledAt = Instant.parse("2026-12-04T19:45:00Z"),
+                    status = DoseStatus.TAKEN,
+                    actedAt = Instant.parse("2026-12-04T19:46:00Z"),
+                ),
             )
         return BackupDatabase(
             pills = listOf(BackupPill(pill, Instant.parse("2026-11-01T09:30:00Z"))),
@@ -222,7 +232,7 @@ class BackupRepositoryTest {
             assertEquals(listOf(7L), repository.current().pills.map { it.id })
             assertEquals(listOf(3L), repository.current().rules.map { it.id })
             assertEquals(
-                setOf(100L, 101L, 102L),
+                setOf(100L, 101L, 102L, 103L),
                 repository
                     .current()
                     .doses

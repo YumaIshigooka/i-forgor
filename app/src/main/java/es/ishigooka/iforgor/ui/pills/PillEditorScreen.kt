@@ -239,8 +239,17 @@ private fun EditorForm(
             label = { Text(stringResource(R.string.field_name)) },
             singleLine = true,
             enabled = !busy,
-            isError = PillDraftError.NAME in errors,
-            supportingText = errorText(PillDraftError.NAME in errors, R.string.error_name),
+            isError = PillDraftError.NAME in errors || PillDraftError.NAME_TOO_LONG in errors,
+            supportingText =
+                errorText(
+                    show = PillDraftError.NAME in errors || PillDraftError.NAME_TOO_LONG in errors,
+                    message =
+                        if (PillDraftError.NAME in errors) {
+                            R.string.error_name
+                        } else {
+                            R.string.error_name_too_long
+                        },
+                ),
         )
         OutlinedTextField(
             value = draft.strength,
@@ -365,10 +374,7 @@ private fun EditorForm(
         if (!isNew) {
             val deleteLabel = stringResource(R.string.pill_delete_label, draft.name)
             OutlinedButton(
-                onClick = {
-                    deleteHistory = false
-                    showDelete = true
-                },
+                onClick = { showDelete = true },
                 modifier =
                     Modifier.fillMaxWidth().semantics {
                         contentDescription = deleteLabel
@@ -383,7 +389,12 @@ private fun EditorForm(
 
     if (showDelete) {
         AlertDialog(
-            onDismissRequest = { if (!busy) showDelete = false },
+            onDismissRequest = {
+                if (!busy) {
+                    showDelete = false
+                    deleteHistory = false
+                }
+            },
             title = { Text(stringResource(R.string.pill_delete_title, draft.name)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -432,7 +443,10 @@ private fun EditorForm(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showDelete = false },
+                    onClick = {
+                        showDelete = false
+                        deleteHistory = false
+                    },
                     enabled = !busy,
                 ) {
                     Text(stringResource(R.string.action_cancel))

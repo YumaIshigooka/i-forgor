@@ -29,16 +29,9 @@ class ScheduleEditorTest {
         private val throwOnReconcile: Boolean = false,
     ) : ScheduleReconciler {
         var calls = 0
-        var removedDoseIds: List<Long>? = null
 
         override suspend fun onScheduleChanged() {
             calls++
-            if (throwOnReconcile) error("reconcile failed")
-        }
-
-        override suspend fun onDoseHistoryDeleted(doseIds: LongArray) {
-            calls++
-            removedDoseIds = doseIds.toList()
             if (throwOnReconcile) error("reconcile failed")
         }
     }
@@ -97,7 +90,7 @@ class ScheduleEditorTest {
         }
 
     @Test
-    fun `R8 deleting a pill with history removes terminal doses and reports them`() =
+    fun `R8 deleting a pill with history removes terminal doses`() =
         runBlocking {
             val id =
                 (ScheduleEditor(repository, FakeReconciler()).savePill(edit()) as WriteOutcome.Saved)
@@ -114,7 +107,6 @@ class ScheduleEditorTest {
 
             assertEquals(WriteOutcome.Saved(id), outcome)
             assertEquals(1, reconciler.calls)
-            assertEquals(listOf(dose.id), reconciler.removedDoseIds)
             assertTrue(repository.current().doses.isEmpty())
         }
 

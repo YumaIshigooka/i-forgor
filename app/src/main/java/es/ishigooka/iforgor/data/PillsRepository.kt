@@ -218,42 +218,36 @@ class PillsRepository(
      *
      * By default only `PENDING` doses go; terminal history stays and is stamped
      * with the pill's current name so it remains readable (P8). With
-     * [deleteHistory], every dose for the pill is removed instead; the removed
-     * dose ids are returned so the runtime can clear their missed notifications.
+     * [deleteHistory], every dose for the pill is removed instead.
      */
     suspend fun deletePill(
         pillId: Long,
         deleteHistory: Boolean = false,
-    ): List<Long> =
-        locked {
-            val db = helper.writableDatabase
-            val removed =
-                db.transaction {
-                    val removedIds =
-                        if (deleteHistory) {
-                            val ids = readDoseIds(db, "pill_id = ?", arrayOf(pillId.toString()))
-                            db.delete("doses", "pill_id = ?", arrayOf(pillId.toString()))
-                            ids
-                        } else {
-                            val name = readPillName(db, pillId)?.takeIf { it.isNotBlank() }
-                            if (name != null) {
-                                val values = ContentValues().apply { put("archived_pill_name", name) }
-                                db.update(
-                                    "doses",
-                                    values,
-                                    "pill_id = ? AND status != ?",
-                                    arrayOf(pillId.toString(), DoseStatus.PENDING.name),
-                                )
-                            }
-                            deletePendingDoses(db, "pill_id = ?", arrayOf(pillId.toString()))
-                            emptyList<Long>()
-                        }
-                    db.delete("pills", "id = ?", arrayOf(pillId.toString()))
-                    removedIds
+    ) = locked {
+        val db = helper.writableDatabase
+        db.transaction {
+            if (deleteHistory) {
+                db.delete("doses", "pill_id = ?", arrayOf(pillId.toString()))
+            } else {
+                val name =
+                    readPillName(db, pillId)?.takeIf {
+                        it.isNotBlank() && it.length <= Pill.MAX_NAME_LENGTH
+                    }
+                if (name != null) {
+                    val values = ContentValues().apply { put("archived_pill_name", name) }
+                    db.update(
+                        "doses",
+                        values,
+                        "pill_id = ? AND status != ?",
+                        arrayOf(pillId.toString(), DoseStatus.PENDING.name),
+                    )
                 }
-            reloadLocked()
-            removed
+                deletePendingDoses(db, "pill_id = ?", arrayOf(pillId.toString()))
+            }
+            db.delete("pills", "id = ?", arrayOf(pillId.toString()))
         }
+        reloadLocked()
+    }
 
     // ---------------------------------------------------------------- doses
 
@@ -657,6 +651,9 @@ class PillsRepository(
         db: SQLiteDatabase,
         pill: Pill,
     ): Long {
+        require(pill.name.length <= Pill.MAX_NAME_LENGTH) {
+            "pill name must be at most ${Pill.MAX_NAME_LENGTH} characters"
+        }
         val values =
             pillValues(
                 pill = pill,
@@ -789,21 +786,6 @@ class PillsRepository(
         db
             .rawQuery("SELECT name FROM pills WHERE id = ?", arrayOf(pillId.toString()))
             .use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-
-    private fun readDoseIds(
-        db: SQLiteDatabase,
-        where: String,
-        args: Array<String>,
-    ): List<Long> =
-        db
-            .rawQuery("SELECT id FROM doses WHERE $where ORDER BY id", args)
-            .use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) {
-                        add(cursor.getLong(0))
-                    }
-                }
-            }
 
     /** [readRulesForPill] for edits: unreadable rows are skipped, not fatal (P28). */
     private fun readRulesForPillLenient(

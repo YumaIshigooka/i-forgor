@@ -85,7 +85,6 @@ class BackupCodecTest {
                     id = 101,
                     ruleId = 3,
                     pillId = 7,
-                    archivedPillName = "Archived aspirin",
                     localDate = LocalDate.of(2026, 12, 6),
                     scheduledAt = Instant.parse("2026-12-06T07:00:00Z"),
                     status = DoseStatus.TAKEN,
@@ -108,6 +107,16 @@ class BackupCodecTest {
                     scheduledAt = Instant.parse("2026-12-06T19:45:00Z"),
                     status = DoseStatus.MISSED,
                     actedAt = Instant.parse("2026-12-06T20:00:00Z"),
+                ),
+                Dose(
+                    id = 104,
+                    ruleId = 99,
+                    pillId = 99,
+                    archivedPillName = "Deleted aspirin",
+                    localDate = LocalDate.of(2026, 12, 5),
+                    scheduledAt = Instant.parse("2026-12-05T07:00:00Z"),
+                    status = DoseStatus.TAKEN,
+                    actedAt = Instant.parse("2026-12-05T07:05:00Z"),
                 ),
             )
         val settings =
@@ -236,10 +245,13 @@ class BackupCodecTest {
                     it.getJSONArray("doses").getJSONObject(0).put("localDate", LocalDate.MAX.toString())
                 },
                 encodedWith {
-                    it.getJSONArray("doses").getJSONObject(1).put(
+                    it.getJSONArray("doses").getJSONObject(4).put(
                         "archivedPillName",
                         "x".repeat(BackupLimits.MAX_NAME_LENGTH + 1),
                     )
+                },
+                encodedWith {
+                    it.getJSONArray("doses").getJSONObject(1).put("archivedPillName", "Still live")
                 },
             )
 

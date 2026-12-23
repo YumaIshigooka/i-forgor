@@ -4,15 +4,9 @@ import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import kotlinx.coroutines.CancellationException
 
-/** The alarm/schedule reconcile seam a schedule write calls after it commits. */
+/** The one alarm-reconcile entry a schedule write calls after it commits. */
 fun interface ScheduleReconciler {
     suspend fun onScheduleChanged()
-
-    /**
-     * Clears missed notifications for history rows that a delete removed, then
-     * reconciles. The default keeps fakes and old callers focused on reconcile.
-     */
-    suspend fun onDoseHistoryDeleted(doseIds: LongArray) = onScheduleChanged()
 }
 
 /** The result of one committed-or-not schedule write. */
@@ -54,22 +48,19 @@ class ScheduleEditor(
     private val repository: PillsRepository,
     private val reconciler: ScheduleReconciler,
 ) : ScheduleWriter {
-    override suspend fun savePill(edit: PillEdit): WriteOutcome =
-        write {
-            WriteCommit(pillId = repository.applyPillEdit(edit))
-        }
+    override suspend fun savePill(edit: PillEdit): WriteOutcome = write { repository.applyPillEdit(edit) }
 
     override suspend fun deletePill(
         pillId: Long,
         deleteHistory: Boolean,
     ): WriteOutcome =
         write {
-            val removed = repository.deletePill(pillId, deleteHistory)
-            WriteCommit(pillId = pillId, removedDoseIds = removed)
+            repository.deletePill(pillId, deleteHistory)
+            pillId
         }
 
-    private suspend fun write(commit: suspend () -> WriteCommit): WriteOutcome {
-        val committed =
+    private suspend fun write(commit: suspend () -> Long): WriteOutcome {
+        val pillId =
             try {
                 commit()
             } catch (cancellation: CancellationException) {
@@ -78,21 +69,12 @@ class ScheduleEditor(
                 return WriteOutcome.Failed(error)
             }
         return try {
-            if (committed.removedDoseIds.isEmpty()) {
-                reconciler.onScheduleChanged()
-            } else {
-                reconciler.onDoseHistoryDeleted(committed.removedDoseIds.toLongArray())
-            }
-            WriteOutcome.Saved(committed.pillId)
+            reconciler.onScheduleChanged()
+            WriteOutcome.Saved(pillId)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
-            WriteOutcome.SavedNotArmed(committed.pillId, error)
+            WriteOutcome.SavedNotArmed(pillId, error)
         }
     }
-
-    private data class WriteCommit(
-        val pillId: Long,
-        val removedDoseIds: List<Long> = emptyList(),
-    )
 }

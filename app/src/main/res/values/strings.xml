@@ -58,7 +58,8 @@
     <string name="pill_delete_title">Delete %1$s?</string>
     <string name="pill_delete_body">Pending reminders are removed. Past doses are kept unless you also delete history.</string>
     <string name="pill_delete_history">Also delete dose history</string>
-    <string name="pill_delete_history_warning">This permanently removes all past doses for this pill.</string>
+    <string name="pill_delete_history_warning">This removes all past doses for this pill from this device.</string>
+    <string name="pill_deleted">Deleted pill</string>
 
     <string name="editor_new_title">New pill</string>
     <string name="editor_edit_title">Edit pill</string>
@@ -101,6 +102,7 @@
     <string name="date_clear_end">Clear end date</string>
     <string name="error_date_window">The end date is before the start date.</string>
     <string name="error_name">Enter a pill name.</string>
+    <string name="error_name_too_long">The name can contain at most 512 characters.</string>
     <string name="error_units">Units must be a whole number, at least 1.</string>
     <string name="error_no_reminders">Add at least one reminder time.</string>
     <string name="error_save">Could not save. Try again.</string>
