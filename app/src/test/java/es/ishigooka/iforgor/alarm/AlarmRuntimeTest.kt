@@ -232,6 +232,19 @@ class AlarmRuntimeTest {
         }
 
     @Test
+    fun `deleting a ringing pill's history stops the live ring`() =
+        runBlocking {
+            val (pill, doseId) = saveDose()
+            liveRing(pill, doseId)
+
+            repository.deletePill(pill.id, deleteHistory = true)
+            runtime.onScheduleChanged()
+
+            assertNull(postedNotification(RingService.NOTIFICATION_ID))
+            assertNull(ringSession.active())
+        }
+
+    @Test
     fun `R5 updating settings persists them and reconciles`() =
         runBlocking {
             val updated =
@@ -402,6 +415,67 @@ class AlarmRuntimeTest {
                 DoseStatus.TAKEN,
                 repository.dose(oldDose.id)?.status,
             )
+            assertTrue(shadowOf(manager).allNotifications.isEmpty())
+        }
+
+    @Test
+    fun `ScheduleEditor deleting history clears the missed notification`() =
+        runBlocking {
+            val (pill, _, doseId) = saveNamedDose("Aspirin")
+            db.writableDatabase.execSQL(
+                "UPDATE doses SET status = ?, acted_at = ? WHERE id = ?",
+                arrayOf<Any>(DoseStatus.MISSED.name, now.toEpochMilli(), doseId),
+            )
+            repository.refresh()
+            val dose = requireNotNull(repository.current().doses.firstOrNull { it.id == doseId })
+            notifications.showMissed(dose, pill)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            assertEquals(2, shadowOf(manager).allNotifications.size)
+
+            val outcome =
+                ScheduleEditor(repository, runtime).deletePill(pill.id, deleteHistory = true)
+
+            assertTrue(outcome is WriteOutcome.Saved)
+            assertTrue(shadowOf(manager).allNotifications.isEmpty())
+        }
+
+    @Test
+    fun `a stale missed notification is cleared on boot after a committed delete`() =
+        runBlocking {
+            val (pill, _, doseId) = saveNamedDose("Aspirin")
+            db.writableDatabase.execSQL(
+                "UPDATE doses SET status = ?, acted_at = ? WHERE id = ?",
+                arrayOf<Any>(DoseStatus.MISSED.name, now.toEpochMilli(), doseId),
+            )
+            repository.refresh()
+            val dose = requireNotNull(repository.current().doses.firstOrNull { it.id == doseId })
+            notifications.showMissed(dose, pill)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            repository.deletePill(pill.id, deleteHistory = true)
+            assertEquals(2, shadowOf(manager).allNotifications.size)
+
+            runtime.onBoot(allowService = false)
+
+            assertTrue(shadowOf(manager).allNotifications.isEmpty())
+        }
+
+    @Test
+    fun `a later reconcile clears a stale missed notification`() =
+        runBlocking {
+            val (pill, _, doseId) = saveNamedDose("Aspirin")
+            db.writableDatabase.execSQL(
+                "UPDATE doses SET status = ?, acted_at = ? WHERE id = ?",
+                arrayOf<Any>(DoseStatus.MISSED.name, now.toEpochMilli(), doseId),
+            )
+            repository.refresh()
+            val dose = requireNotNull(repository.current().doses.firstOrNull { it.id == doseId })
+            notifications.showMissed(dose, pill)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            repository.deletePill(pill.id, deleteHistory = true)
+            assertEquals(2, shadowOf(manager).allNotifications.size)
+
+            runtime.onScheduleChanged()
+
             assertTrue(shadowOf(manager).allNotifications.isEmpty())
         }
 

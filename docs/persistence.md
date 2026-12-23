@@ -20,7 +20,7 @@ real: no compile-time query checking and no schema export. If the data model
 grows beyond a handful of tables, migrating to Room is the sane move. The
 `P1–P31` tests are the safety net until then.
 
-## Schema (v2)
+## Schema (v3)
 
 ```
 pills(id, name, strength, notes, color_argb, stock_count, units_per_dose,
@@ -28,14 +28,21 @@ pills(id, name, strength, notes, color_argb, stock_count, units_per_dose,
 alarm_rules(id, pill_id → pills ON DELETE CASCADE, default_minutes,
             enabled, start_date, end_date)
 day_overrides(rule_id → alarm_rules ON DELETE CASCADE, day_of_week, minutes)
-doses(id, rule_id, pill_id, local_date, scheduled_at, status, acted_at,
-      snoozed_until, auto_snooze_count, snooze_count)
+doses(id, rule_id, pill_id, archived_pill_name, local_date, scheduled_at,
+      status, acted_at, snoozed_until, auto_snooze_count, snooze_count)
 ```
 
 Key decisions:
 
 - **`doses` has no foreign key to rules or pills.** History must survive
-  deleting a pill; terminal doses keep their `scheduled_at` and `pill_id`.
+  deleting a pill; terminal doses keep their `scheduled_at`, `pill_id` and, on
+  deletion, the pill's name in `archived_pill_name`. Choosing to delete history
+  removes the dose rows instead.
+- **`archived_pill_name` has an invariant.** It is allowed only on terminal
+  doses, and only while the pill row is gone. Pill names are bounded to 512
+  characters at the domain/write boundary, so archiving cannot push otherwise
+  exportable history outside the backup envelope. Imported rows that violate
+  either rule are rejected.
 - **`UNIQUE(rule_id, local_date)`** makes `ensureDose` idempotent: a late alarm
   and a boot catch-up cannot create two rows for one occurrence.
 - **`status` is TEXT with a CHECK**, because readable rows matter more than a
@@ -121,11 +128,14 @@ window is treated like any other out-of-window row and is not counted.
 
 ## Migrations
 
-v2 adds `idx_doses_scheduled`; the v1 → v2 upgrade only creates that index, and
-`P27` opens a v1-versioned database file and upgrades it. The fixture is minimal (the index only needs `doses`), so it proves the migration path, not full-schema equality. Unknown upgrade paths still
-fail loudly (P10) instead of dropping tables: a destructive fallback would
-silently erase dose history. Future table/column changes need explicit steps and
-the same real-v1 test pattern; do not replace this with a "drop and recreate".
+v2 adds `idx_doses_scheduled`; v3 adds `doses.archived_pill_name`. Both upgrades
+are additive. `P27` opens real v1- and v2-versioned database files, upgrades
+them, and compares their column/index fingerprints with a fresh v3 database.
+Columns are compared by name because `ALTER TABLE` appends a column while
+`CREATE TABLE` places it where declared. Unknown upgrade paths still fail
+loudly (P10) instead of dropping tables: a destructive fallback would silently
+erase dose history. Future table/column changes need explicit steps and the
+same real-version test pattern; do not replace this with a "drop and recreate".
 
 ## Backups
 
@@ -162,18 +172,20 @@ Custom ring sounds are device-local URI grants and are not part of the backup;
 a restored pill uses the system alarm sound. Instants are ISO-8601 strings,
 dates are ISO local dates and times are `HH:mm`. Doses are not restricted to the
 snapshot window: old terminal history is part of the backup even though it is
-not loaded by the UI.
+not loaded by the UI. A deleted pill's terminal rows carry their archived name
+in the backup; older files without that field remain readable.
 
 The restore envelope bounds what an imported file may carry: positive ids within
 `1..1,000,000,000` (so derived Int PendingIntent/notification identities stay
 distinct and SQLite sequences stay sane), dates in 1900–2100 with an ordered
 course window, instants in the corresponding range, text limits (name/strength
 512 characters, notes 16,384), no custom sound path, and a rule for every
-`PENDING` dose. Terminal doses may outlive their rule. The file is read as strict
-UTF-8 through a 16 MiB byte cap; export applies the same cap to the text it
-writes. The codec validates the format, the version (older, newer, missing and
-non-integer versions have distinct errors), every field and the ids/references
-before the screen offers an import confirmation.
+`PENDING` dose. Terminal doses may outlive their rule or pill; an archived name
+requires a terminal dose and a missing pill. The file is read as strict UTF-8
+through a 16 MiB byte cap; export applies the same cap to the text it writes.
+The codec validates the format, the version (older, newer, missing and
+non-integer versions have distinct errors), every field and the
+ids/references before the screen offers an import confirmation.
 
 Exports can be incomplete, but never silently: `BackupStore` returns the
 restorable database plus `skippedRows`. Unreadable rows, rules whose pill is
@@ -201,7 +213,7 @@ in the backup. A read failure writes no content, and a transaction failure leave
 the old rows intact (P38). Settings and the database are still two stores (O10):
 a process death between the settings write and the database commit can leave
 imported settings with the old rows. The preferred follow-up is to move the five
-settings into SQLite (schema v3) and replace `BackupData` atomically.
+settings into SQLite (schema v4) and replace `BackupData` atomically.
 
 ## Settings
 

@@ -31,7 +31,10 @@ sealed interface WriteOutcome {
 interface ScheduleWriter {
     suspend fun savePill(edit: PillEdit): WriteOutcome
 
-    suspend fun deletePill(pillId: Long): WriteOutcome
+    suspend fun deletePill(
+        pillId: Long,
+        deleteHistory: Boolean = false,
+    ): WriteOutcome
 }
 
 /**
@@ -47,9 +50,12 @@ class ScheduleEditor(
 ) : ScheduleWriter {
     override suspend fun savePill(edit: PillEdit): WriteOutcome = write { repository.applyPillEdit(edit) }
 
-    override suspend fun deletePill(pillId: Long): WriteOutcome =
+    override suspend fun deletePill(
+        pillId: Long,
+        deleteHistory: Boolean,
+    ): WriteOutcome =
         write {
-            repository.deletePill(pillId)
+            repository.deletePill(pillId, deleteHistory)
             pillId
         }
 

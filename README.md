@@ -20,8 +20,8 @@ on `main`, covered by unit and Robolectric tests:
   states; the editor holds name, strength, notes, units, active, one or more
   daily times with per-weekday custom times and an optional course window, plus
   per-pill ring style and sound; delete with confirmation at the bottom of the
-  editor. Saves go through `ScheduleEditor`, so alarms are re-armed or cancelled
-  immediately (R8),
+  editor, optionally removing the pill's dose history. Saves go through
+  `ScheduleEditor`, so alarms are re-armed or cancelled immediately (R8),
 - snooze-until on the ring screen, warning when a later dose will supersede the
   chosen target (R4/R2),
 - a settings screen for the grace period, ring duration, snooze defaults and the
@@ -92,6 +92,8 @@ it and uploads the unsigned artifact.
 - [Alarm and snooze policy](docs/alarm-policy.md) — R1–R10, state machine, A–H
   cases, and the [remaining PR roadmap](docs/alarm-policy.md#8-pr-plan).
 - [Persistence](docs/persistence.md) — schema, migrations, backups, retention debt.
+- [Calendar plan](docs/calendar-plan.md) — the approved replacement for the
+  removed History screen.
 - [Testing standard](docs/testing.md) — what a PR is expected to cover.
 - [Runtime verification](docs/runtime-verification.md) — the H1–H8 device matrix.
 

@@ -149,6 +149,11 @@ interruption.
   SKIPPED and dismisses the notification.
 - Dismissing the notification without acting leaves the dose `MISSED`; it is
   **not re-posted** on boot or app start.
+- The tray is derived from persistence: every reconcile keeps a missed
+  notification only while the full dose table still contains its id as
+  `MISSED` (P13). Deleting the row removes the notification on the next pass;
+  process death or a failed reconcile cannot strand it. Notifications carry
+  their dose id, with an invertible id fallback for older posts.
 - Multiple missed doses use one notification per dose with a shared notification
   group and per-dose actions; a single summary with bulk actions is deliberately
   not used because it could rewrite history. A compact summary is deferred.
@@ -208,6 +213,11 @@ provider owns only launcher updates and its once-daily refresh.
   evaluate, re-arm), so a new rule is armed and a removed or disabled rule is
   cancelled immediately. The reconcile deliberately does not run the boot
   materialization loop.
+- Deleting a pill keeps terminal history and archives the pill name on it by
+  default (P8); a second explicit choice removes all dose rows. Both choices
+  use the same one-reconcile write path. There is no second reconciler method
+  or in-memory id list: the next pass derives notification and ring cleanup
+  from rows.
 - `AlarmPolicy` reports a pending dose as **stale** when its rule is gone,
   disabled, or outside its date window. A user edit is handled by the
   repository (`savePill` deletes that rule's `PENDING` rows), so the policy
@@ -251,6 +261,10 @@ provider owns only launcher updates and its once-daily refresh.
   replaced by the service when it starts. If `startForeground` is rejected,
   the asynchronous fallback owns id 42, so the stopping service's `onDestroy`
   must not cancel it.
+- A live ring session whose covered row is gone or terminal is torn down on
+  the next reconcile. A time/zone pass that merely omits a still-pending ring
+  from its plan leaves it running (H8). Snooze and ring-timeout alarms are
+  one-shot and re-evaluate current state when delivered.
 - Missed notification: normal importance, dismissible, actions Taken late /
   Skip; never re-posts.
 - Notification actions call the same policy decisions as the ring screen.
@@ -390,6 +404,7 @@ runtime owner. Tests are named after the ID.
 | D3 | user taps Taken late | policy `Apply`; TAKEN + dismissal are runtime |
 | D4 | user taps Skip | policy `Apply`; SKIPPED + dismissal are runtime |
 | D5 | notification dismissed without acting | policy `Ignore`; stays MISSED, no re-post (runtime) |
+| D6 | missed row deleted or replaced while its notification is posted | next reconcile removes the notification; an aged-out row keeps it (P13) |
 
 ### E — Boot / process death
 
@@ -442,6 +457,7 @@ device-verification PR is §8.2 step 9.
 | H6 | boot/permission fallback (no FGS) | dismissible notification with actions and an AlarmManager timeout that auto-snoozes or marks missed |
 | H7 | `startForeground` rejected (e.g. a boot-receiver start on API 35) | no crash; fallback notification 42 with actions and an AlarmManager timeout |
 | H8 | system time/timezone change while ringing | audio and notification 42 keep running until end/timeout/action; the catch-up pass does not cancel them |
+| H9 | covered dose row deleted while a ring session is active | next reconcile tears down the ring, its notification and timeout |
 
 ## 8. PR plan
 
@@ -488,9 +504,9 @@ split and stacked, not merged wide.
 | P3 | `snoozedUntil` / `autoSnoozeCount` round-trip |
 | P4 | deleting a rule keeps dose history |
 | P5 | `savePill` is transactional (pill + rules + overrides) |
-| P6 | schema version 2 is reported by the helper |
+| P6 | schema version 3 is reported by the helper |
 | P7 | rule time edit drops `PENDING` doses, keeps terminal history |
-| P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history |
+| P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history with the archived pill name; the explicit delete-history choice removes every dose |
 | P9 | settings round-trip and survive a new instance |
 | P10 | schema upgrade fails loudly instead of dropping data |
 | P11 | SQL metacharacters in user text are stored as data |
@@ -509,7 +525,7 @@ split and stacked, not merged wide.
 | P24 | duplicate rule ids are rejected |
 | P25 | settings bounds are shared and corrupted values clamp |
 | P26 | rule times must be minute precision |
-| P27 | schema v1 to v2 adds the scheduled index |
+| P27 | schema v1 to v3 adds the scheduled index and archived pill name |
 | P28 | corrupt rows are skipped and counted |
 | P29 | `ensureDoses` materializes a batch in one pass |
 | P30 | pill and dose invariants |
@@ -526,11 +542,12 @@ split and stacked, not merged wide.
 | P41 | an import applies settings, clears old notifications and re-arms the imported rules |
 | P42 | an import is not applied until the user confirms; cancelling leaves local data untouched |
 | P43 | the restore envelope bounds ids, instants, dates, course windows and text, and drops custom sound paths |
-| P44 | a PENDING dose requires its rule; terminal history may outlive a rule |
+| P44 | a PENDING dose requires its rule; terminal history may outlive a rule; an archived name requires a terminal dose and a deleted pill |
 | P45 | export clears custom sounds and reports unreadable or unrepresentable rows as skipped |
 | P46 | controller → runtime → repository export/import round-trip with only the file seam faked |
 | P47 | a confirmed import completes even when its caller is cancelled |
 | P48 | an import cancels a fallback ring timeout that belongs to the previous data |
+| P49 | a pill name above the backup text limit is rejected at the write boundary |
 
 ### 8.4 Not planned for v0.x
 
@@ -579,7 +596,7 @@ split and stacked, not merged wide.
 | O7 | Snooze-until target that crosses a later dose | **Resolved:** the picker allows it and warns inline; the later dose supersedes (R2) |
 | O8 | Widget toolkit (Glance vs RemoteViews) | **Resolved:** RemoteViews. No new dependency or Compose runtime in the launcher; minSdk 26; the existing snapshot, action broadcast and strings are reused |
 | O9 | Export format and import semantics | **Resolved:** versioned JSON of pills/rules/doses/settings; custom sounds are device-local and omitted; import replaces all local data after confirmation; no merge in v1 |
-| O10 | Import atomicity across settings and SQLite | **Open follow-up:** settings still live in `SharedPreferences`. A confirmed import is non-cancellable and restores settings when the database transaction fails, but a process death between the settings write and the commit is not journaled. Preferred fix: move the five settings into SQLite (schema v3) and replace all of `BackupData` in one transaction. |
+| O10 | Import atomicity across settings and SQLite | **Open follow-up:** settings still live in `SharedPreferences`. A confirmed import is non-cancellable and restores settings when the database transaction fails, but a process death between the settings write and the commit is not journaled. Preferred fix: move the five settings into SQLite (schema v4) and replace all of `BackupData` in one transaction. |
 
 ## 11. References
 

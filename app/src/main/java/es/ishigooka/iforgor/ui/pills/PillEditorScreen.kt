@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -185,6 +188,7 @@ private fun EditorForm(
     var daysIndex by rememberSaveable { mutableIntStateOf(-1) }
     var datesIndex by rememberSaveable { mutableIntStateOf(-1) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
+    var deleteHistory by rememberSaveable { mutableStateOf(false) }
     val errors = if (attempted) draft.errors() else emptySet()
     val isNew = draft.id == 0L
     val initialRuleIds =
@@ -235,8 +239,17 @@ private fun EditorForm(
             label = { Text(stringResource(R.string.field_name)) },
             singleLine = true,
             enabled = !busy,
-            isError = PillDraftError.NAME in errors,
-            supportingText = errorText(PillDraftError.NAME in errors, R.string.error_name),
+            isError = PillDraftError.NAME in errors || PillDraftError.NAME_TOO_LONG in errors,
+            supportingText =
+                errorText(
+                    show = PillDraftError.NAME in errors || PillDraftError.NAME_TOO_LONG in errors,
+                    message =
+                        if (PillDraftError.NAME in errors) {
+                            R.string.error_name
+                        } else {
+                            R.string.error_name_too_long
+                        },
+                ),
         )
         OutlinedTextField(
             value = draft.strength,
@@ -376,14 +389,52 @@ private fun EditorForm(
 
     if (showDelete) {
         AlertDialog(
-            onDismissRequest = { if (!busy) showDelete = false },
+            onDismissRequest = {
+                if (!busy) {
+                    showDelete = false
+                    deleteHistory = false
+                }
+            },
             title = { Text(stringResource(R.string.pill_delete_title, draft.name)) },
-            text = { Text(stringResource(R.string.pill_delete_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.pill_delete_body))
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = deleteHistory,
+                                    enabled = !busy,
+                                    role = Role.Checkbox,
+                                    onValueChange = { deleteHistory = it },
+                                ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = deleteHistory,
+                            onCheckedChange = null,
+                            enabled = !busy,
+                        )
+                        Text(
+                            text = stringResource(R.string.pill_delete_history),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                    if (deleteHistory) {
+                        Text(
+                            text = stringResource(R.string.pill_delete_history_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showDelete = false
-                        pillWrites.delete(draft.id)
+                        pillWrites.delete(draft.id, deleteHistory)
                     },
                     enabled = !busy,
                 ) {
@@ -392,7 +443,10 @@ private fun EditorForm(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showDelete = false },
+                    onClick = {
+                        showDelete = false
+                        deleteHistory = false
+                    },
                     enabled = !busy,
                 ) {
                     Text(stringResource(R.string.action_cancel))

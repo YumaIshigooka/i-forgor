@@ -17,19 +17,19 @@ import java.time.temporal.ChronoUnit
 
 data class DoseRow(
     val dose: Dose,
-    val pillName: String?,
+    val pillLabel: PillLabel,
     /** A missed dose offers "Taken late" rather than "Taken". */
     val late: Boolean,
     val actions: List<DoseAction>,
 )
 
 /**
- * One row in the Today list. A null [dose] is an occurrence projected from an
- * active rule, available for an early Taken/Skip in the app.
+ * One row in the Today list: either a materialized dose or an occurrence
+ * projected from an active rule, available for an early Taken/Skip in the app.
  */
 data class TodayRow(
     val pillId: Long,
-    val pillName: String?,
+    val pillLabel: PillLabel,
     val dueAt: Instant,
     val state: TodayState,
     val late: Boolean,
@@ -63,8 +63,9 @@ data class HistoryView(
  * empty days between sections, so the screen only formats and forwards clicks.
  * The window is [historyDays] past days plus today.
  *
- * Day rows include terminal doses for deleted pills with a null `pillName`
- * (P8). Callers that should show only current pills must filter them out.
+ * Day rows include terminal doses for deleted pills; [pillLabel] uses their
+ * archived name when available (P8). Callers that should show only current
+ * pills must filter them out.
  */
 fun historyView(
     doses: List<Dose>,
@@ -120,7 +121,7 @@ private fun buildTodayRows(
                 if (!occurrence.scheduledAt.isAfter(now)) return@mapNotNull null
                 TodayRow(
                     pillId = occurrence.rule.pillId,
-                    pillName = pills[occurrence.rule.pillId]?.name,
+                    pillLabel = PillLabel.Named(pills.getValue(occurrence.rule.pillId).name),
                     dueAt = occurrence.scheduledAt,
                     state = TodayState.UPCOMING,
                     late = false,
@@ -145,7 +146,7 @@ private fun todayRow(
 ): TodayRow =
     TodayRow(
         pillId = dose.pillId,
-        pillName = pills[dose.pillId]?.name,
+        pillLabel = pillLabel(dose, pills),
         dueAt = dose.dueAt,
         state = todayStateOf(dose.status, dose.snoozedUntil),
         late = dose.status == DoseStatus.MISSED,
@@ -160,7 +161,7 @@ private fun doseRow(
 ): DoseRow =
     DoseRow(
         dose = dose,
-        pillName = pills[dose.pillId]?.name,
+        pillLabel = pillLabel(dose, pills),
         late = dose.status == DoseStatus.MISSED,
         actions = actionsFor(dose, now),
     )

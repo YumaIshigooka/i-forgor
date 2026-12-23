@@ -107,6 +107,16 @@ class BackupRepositoryTest {
                     status = DoseStatus.MISSED,
                     actedAt = Instant.parse("2026-12-05T20:00:00Z"),
                 ),
+                Dose(
+                    id = doseId + 3,
+                    ruleId = ruleId + 100,
+                    pillId = pillId + 100,
+                    archivedPillName = "Deleted backup pill",
+                    localDate = LocalDate.of(2026, 12, 4),
+                    scheduledAt = Instant.parse("2026-12-04T19:45:00Z"),
+                    status = DoseStatus.TAKEN,
+                    actedAt = Instant.parse("2026-12-04T19:46:00Z"),
+                ),
             )
         return BackupDatabase(
             pills = listOf(BackupPill(pill, Instant.parse("2026-11-01T09:30:00Z"))),
@@ -156,6 +166,29 @@ class BackupRepositoryTest {
         }
 
     @Test
+    fun `P35 export keeps a deleted pill's archived name on terminal history`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Aspirin"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+            repository.refresh()
+            val rule = repository.current().rules.single()
+            val dose = requireNotNull(repository.ensureDose(rule, now, zone))
+            repository.markTaken(dose.id, now.plusSeconds(30))
+
+            repository.deletePill(rule.pillId)
+
+            val read = repository.readBackup()
+            val archived = read.database.doses.single()
+            assertEquals(0, read.skippedRows)
+            assertTrue(read.database.pills.isEmpty())
+            assertTrue(read.database.rules.isEmpty())
+            assertEquals("Aspirin", archived.archivedPillName)
+            assertEquals(DoseStatus.TAKEN, archived.status)
+        }
+
+    @Test
     fun `P36 a database backup round-trips into a fresh database and survives reopen`() =
         runBlocking {
             val source = backup()
@@ -199,7 +232,7 @@ class BackupRepositoryTest {
             assertEquals(listOf(7L), repository.current().pills.map { it.id })
             assertEquals(listOf(3L), repository.current().rules.map { it.id })
             assertEquals(
-                setOf(100L, 101L, 102L),
+                setOf(100L, 101L, 102L, 103L),
                 repository
                     .current()
                     .doses

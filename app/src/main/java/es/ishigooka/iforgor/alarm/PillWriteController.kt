@@ -49,7 +49,10 @@ class PillWriteController(
 
     fun save(edit: PillEdit) = start(WriteKind.SAVE) { writer.savePill(edit) }
 
-    fun delete(pillId: Long) = start(WriteKind.DELETE) { writer.deletePill(pillId) }
+    fun delete(
+        pillId: Long,
+        deleteHistory: Boolean = false,
+    ) = start(WriteKind.DELETE) { writer.deletePill(pillId, deleteHistory) }
 
     /** Drops a finished outcome once a screen has shown or handled it. */
     fun consume() {

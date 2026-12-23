@@ -272,7 +272,25 @@ class PillsRepositoryTest {
             assertTrue(snapshot.rules.isEmpty())
             assertEquals(1, snapshot.doses.size)
             assertEquals(taken.id, snapshot.doses.single().id)
+            assertEquals("Aspirin", snapshot.doses.single().archivedPillName)
             assertTrue(snapshot.doses.none { it.id == pending.id })
+        }
+
+    @Test
+    fun `P8 deleting a pill with history removes every dose`() =
+        runBlocking {
+            val (pillId, rule) = savePillWithRule()
+            requireNotNull(repo.ensureDose(rule, at, zone))
+            val taken = requireNotNull(repo.ensureDose(rule, at.plusSeconds(86_400), zone))
+            repo.markTaken(taken.id, at.plusSeconds(90_000))
+
+            repo.deletePill(pillId, deleteHistory = true)
+            repo.refresh()
+
+            val snapshot = repo.snapshot.value
+            assertTrue(snapshot.pills.isEmpty())
+            assertTrue(snapshot.rules.isEmpty())
+            assertTrue(snapshot.doses.isEmpty())
         }
 
     @Test
@@ -300,6 +318,21 @@ class PillsRepositoryTest {
             repo.refresh()
             assertEquals(2, repo.snapshot.value.pills.size)
         }
+
+    @Test
+    fun `P49 a name above the backup limit is rejected on write`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repo.savePill(pill("x".repeat(Pill.MAX_NAME_LENGTH + 1)), emptyList())
+            }
+        }
+
+        runBlocking { repo.refresh() }
+        assertTrue(
+            repo.snapshot.value.pills
+                .isEmpty(),
+        )
+    }
 
     @Test
     fun `P12 disabling a rule drops pending doses and keeps terminal history`() =

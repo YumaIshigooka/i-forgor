@@ -30,6 +30,18 @@ class PillDraftTest {
     }
 
     @Test
+    fun `a name above the storage limit is rejected`() {
+        val longest = "x".repeat(Pill.MAX_NAME_LENGTH)
+        val draft = PillDraft.blank().copy(name = longest)
+
+        assertEquals(emptySet<PillDraftError>(), draft.errors())
+        assertEquals(
+            setOf(PillDraftError.NAME_TOO_LONG),
+            draft.copy(name = "x".repeat(Pill.MAX_NAME_LENGTH + 1)).errors(),
+        )
+    }
+
+    @Test
     fun `units must be a whole number of at least one`() {
         val draft = PillDraft.blank().copy(name = "Aspirin")
 

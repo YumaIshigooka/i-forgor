@@ -93,6 +93,7 @@ internal fun Cursor.toDose(): Dose =
         id = getLong(getColumnIndexOrThrow("id")),
         ruleId = getLong(getColumnIndexOrThrow("rule_id")),
         pillId = getLong(getColumnIndexOrThrow("pill_id")),
+        archivedPillName = getStringOrNull("archived_pill_name"),
         localDate = LocalDate.parse(getString(getColumnIndexOrThrow("local_date"))),
         scheduledAt = Instant.ofEpochMilli(getLong(getColumnIndexOrThrow("scheduled_at"))),
         status =
@@ -185,6 +186,7 @@ internal fun doseValues(
         if (includeId) put("id", dose.id)
         put("rule_id", dose.ruleId)
         put("pill_id", dose.pillId)
+        put("archived_pill_name", dose.archivedPillName)
         put("local_date", dose.localDate.toString())
         put("scheduled_at", dose.scheduledAt.toEpochMilli())
         put("status", dose.status.name)

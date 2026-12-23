@@ -48,6 +48,7 @@ import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
+import es.ishigooka.iforgor.ui.history.PillLabel
 import es.ishigooka.iforgor.ui.history.TodayRow
 import es.ishigooka.iforgor.ui.history.TodayState
 import es.ishigooka.iforgor.ui.history.todayStateLabel
@@ -281,7 +282,11 @@ private fun AgendaRow(
 ) {
     val taken = row.state == TodayState.TAKEN
     val time = timeFormat.format(row.dueAt.atZone(zone).toLocalTime())
-    val pillName = row.pillName ?: stringResource(R.string.widget_unknown_pill)
+    val pillName =
+        when (val label = row.pillLabel) {
+            is PillLabel.Named -> label.name
+            PillLabel.Deleted -> stringResource(R.string.pill_deleted)
+        }
     val pillDetails = if (pill != null) details(pill) else ""
     val stateLabel = todayStateLabel(row.state)
     val editLabel = stringResource(R.string.pill_edit, pillName)

@@ -22,7 +22,8 @@ import java.time.LocalTime
  * and `settings`. Ids are preserved because rules and doses refer to them;
  * instants are ISO-8601 strings; rule times are `HH:mm`. The codec validates
  * shape, versions, domain invariants and referential rules before returning a
- * [BackupData]; callers never see a partially decoded document.
+ * [BackupData]; callers never see a partially decoded document. A dose's
+ * `archivedPillName` is optional for older v1 backups.
  */
 object BackupCodec {
     const val FORMAT = "i-forgor-backup"
@@ -157,6 +158,7 @@ object BackupCodec {
             put("id", dose.id)
             put("ruleId", dose.ruleId)
             put("pillId", dose.pillId)
+            putNullable("archivedPillName", dose.archivedPillName)
             put("localDate", dose.localDate.toString())
             put("scheduledAt", dose.scheduledAt.toString())
             put("status", dose.status.name)
@@ -224,6 +226,12 @@ object BackupCodec {
             id = json.requireLong("id"),
             ruleId = json.requireLong("ruleId"),
             pillId = json.requireLong("pillId"),
+            archivedPillName =
+                if (json.has("archivedPillName")) {
+                    json.requireStringOrNull("archivedPillName")
+                } else {
+                    null
+                },
             localDate = parseDate(json.requireString("localDate")),
             scheduledAt = parseInstant(json.requireString("scheduledAt")),
             status = parseEnum<DoseStatus>(json.requireString("status")),

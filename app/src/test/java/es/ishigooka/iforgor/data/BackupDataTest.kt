@@ -42,10 +42,12 @@ class BackupDataTest {
         status: DoseStatus = DoseStatus.PENDING,
         actedAt: Instant? = null,
         scheduledAt: Instant = this.scheduledAt,
+        archivedPillName: String? = null,
     ) = Dose(
         id = id,
         ruleId = ruleId,
         pillId = pillId,
+        archivedPillName = archivedPillName,
         localDate = date,
         scheduledAt = scheduledAt,
         status = status,
@@ -189,6 +191,21 @@ class BackupDataTest {
                     ),
             )
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules = listOf(rule(3, 1)),
+                doses =
+                    listOf(
+                        dose(
+                            100,
+                            3,
+                            1,
+                            archivedPillName = "x".repeat(BackupLimits.MAX_NAME_LENGTH + 1),
+                        ),
+                    ),
+            )
+        }
     }
 
     @Test
@@ -228,5 +245,53 @@ class BackupDataTest {
             )
 
         assertEquals(DoseStatus.TAKEN, database.doses.single().status)
+    }
+
+    @Test
+    fun `P44 terminal history may outlive its pill and keep its archived name`() {
+        val database =
+            BackupDatabase(
+                doses =
+                    listOf(
+                        dose(
+                            100,
+                            3,
+                            1,
+                            status = DoseStatus.TAKEN,
+                            actedAt = scheduledAt.plusSeconds(60),
+                            archivedPillName = "Aspirin",
+                        ),
+                    ),
+            )
+
+        assertEquals("Aspirin", database.doses.single().archivedPillName)
+    }
+
+    @Test
+    fun `P44 an archived name requires a deleted pill and a terminal dose`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules = listOf(rule(3, 1)),
+                doses =
+                    listOf(
+                        dose(
+                            100,
+                            3,
+                            1,
+                            status = DoseStatus.TAKEN,
+                            actedAt = scheduledAt.plusSeconds(60),
+                            archivedPillName = "Aspirin",
+                        ),
+                    ),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupDatabase(
+                pills = listOf(pill(1)),
+                rules = listOf(rule(3, 1)),
+                doses = listOf(dose(100, 3, 1, archivedPillName = "Aspirin")),
+            )
+        }
     }
 }

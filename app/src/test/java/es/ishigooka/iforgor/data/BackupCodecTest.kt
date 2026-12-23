@@ -108,6 +108,16 @@ class BackupCodecTest {
                     status = DoseStatus.MISSED,
                     actedAt = Instant.parse("2026-12-06T20:00:00Z"),
                 ),
+                Dose(
+                    id = 104,
+                    ruleId = 99,
+                    pillId = 99,
+                    archivedPillName = "Deleted aspirin",
+                    localDate = LocalDate.of(2026, 12, 5),
+                    scheduledAt = Instant.parse("2026-12-05T07:00:00Z"),
+                    status = DoseStatus.TAKEN,
+                    actedAt = Instant.parse("2026-12-05T07:05:00Z"),
+                ),
             )
         val settings =
             AlarmSettings(
@@ -152,6 +162,23 @@ class BackupCodecTest {
         val decoded = BackupCodec.decode(root.toString())
 
         assertEquals(AlarmSettings.DEFAULT_WIDGET_MAX_ITEMS, decoded.settings.widgetMaxItems)
+    }
+
+    @Test
+    fun `a v1 backup without archivedPillName decodes as null`() {
+        val root = JSONObject(BackupCodec.encode(sampleBackup()))
+        val doses = root.getJSONArray("doses")
+        for (index in 0 until doses.length()) {
+            doses.getJSONObject(index).remove("archivedPillName")
+        }
+
+        val decoded = BackupCodec.decode(root.toString())
+
+        assertNull(
+            decoded.database.doses
+                .first()
+                .archivedPillName,
+        )
     }
 
     @Test
@@ -216,6 +243,15 @@ class BackupCodecTest {
                 },
                 encodedWith {
                     it.getJSONArray("doses").getJSONObject(0).put("localDate", LocalDate.MAX.toString())
+                },
+                encodedWith {
+                    it.getJSONArray("doses").getJSONObject(4).put(
+                        "archivedPillName",
+                        "x".repeat(BackupLimits.MAX_NAME_LENGTH + 1),
+                    )
+                },
+                encodedWith {
+                    it.getJSONArray("doses").getJSONObject(1).put("archivedPillName", "Still live")
                 },
             )
 

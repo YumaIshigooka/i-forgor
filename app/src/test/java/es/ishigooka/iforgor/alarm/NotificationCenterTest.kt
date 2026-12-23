@@ -61,6 +61,17 @@ class NotificationCenterTest {
     }
 
     @Test
+    fun `missed notifications expose their dose ids`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val center = NotificationCenter(context)
+        center.createChannels()
+        center.showMissed(dose(id = 7, pillId = 2), pill(id = 2, name = "Aspirin"))
+        center.showMissed(dose(id = 8, pillId = 3), pill(id = 3, name = "Metformin"))
+
+        assertEquals(setOf(7L, 8L), center.activeMissedDoseIds())
+    }
+
+    @Test
     fun `a custom-sound ring keeps full-screen alert behavior`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val center = NotificationCenter(context)

@@ -45,6 +45,10 @@ class Db(
             db.execSQL(CREATE_DOSES_SCHEDULED_INDEX)
             version = 2
         }
+        if (version < 3) {
+            db.execSQL(ADD_DOSES_ARCHIVED_PILL_NAME)
+            version = 3
+        }
         check(version == newVersion) {
             "No migration from schema v$oldVersion to v$newVersion"
         }
@@ -52,7 +56,7 @@ class Db(
 
     companion object {
         const val DB_NAME = "iforgor.db"
-        const val VERSION = 2
+        const val VERSION = 3
 
         private const val CREATE_PILLS = """
             CREATE TABLE pills (
@@ -100,6 +104,7 @@ class Db(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 rule_id INTEGER NOT NULL,
                 pill_id INTEGER NOT NULL,
+                archived_pill_name TEXT,
                 local_date TEXT NOT NULL,
                 scheduled_at INTEGER NOT NULL,
                 status TEXT NOT NULL
@@ -125,5 +130,8 @@ class Db(
 
         private const val CREATE_DOSES_SCHEDULED_INDEX =
             "CREATE INDEX idx_doses_scheduled ON doses(scheduled_at)"
+
+        private const val ADD_DOSES_ARCHIVED_PILL_NAME =
+            "ALTER TABLE doses ADD COLUMN archived_pill_name TEXT"
     }
 }
