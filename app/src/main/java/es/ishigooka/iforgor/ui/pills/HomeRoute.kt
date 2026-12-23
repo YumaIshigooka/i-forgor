@@ -16,8 +16,6 @@ sealed interface HomeRoute {
     data object Settings : HomeRoute
 
     data object Backup : HomeRoute
-
-    data object History : HomeRoute
 }
 
 val HomeRouteSaver: Saver<HomeRoute, Any> =
@@ -29,7 +27,6 @@ val HomeRouteSaver: Saver<HomeRoute, Any> =
                 is HomeRoute.EditPill -> listOf("edit", route.pillId)
                 HomeRoute.Settings -> listOf("settings")
                 HomeRoute.Backup -> listOf("backup")
-                HomeRoute.History -> listOf("history")
             }
         },
         restore = { saved ->
@@ -38,7 +35,6 @@ val HomeRouteSaver: Saver<HomeRoute, Any> =
                 "edit" -> HomeRoute.EditPill(saved[1] as Long)
                 "settings" -> HomeRoute.Settings
                 "backup" -> HomeRoute.Backup
-                "history" -> HomeRoute.History
                 else -> HomeRoute.List
             }
         },

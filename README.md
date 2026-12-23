@@ -26,9 +26,6 @@ on `main`, covered by unit and Robolectric tests:
   chosen target (R4/R2),
 - a settings screen for the grace period, ring duration, snooze defaults and the
   automatic-snooze limit; saving reconciles the alarms once,
-- today and history: all of today’s scheduled pills including upcoming ones,
-  per-dose Taken/Skip/Snooze, Taken late/Skip for missed doses, and a
-  day-grouped history that counts multi-day gaps,
 - a bounded snapshot: the last 30 days of terminal doses plus every pending or
   snoozed dose; older history stays in the database but is not loaded,
 - a home-screen widget: the next two unresolved/upcoming doses, with a Taken
@@ -87,7 +84,7 @@ it and uploads the unsigned artifact.
 | `data/` | SQLite schema and repository; transactions, state machine, snapshot, versioned backup JSON |
 | `backup/` | SAF document I/O and the app-scoped export/import confirmation flow |
 | `alarm/` | AlarmManager, boot receiver, ring service, notifications, runtime |
-| `ui/` | Compose theme, permission card, pill/editor/settings/history/backup/ring screens and the home-screen widget |
+| `ui/` | Compose theme, permission card, pill/editor/settings/backup/ring screens and the home-screen widget |
 | `docs/` | alarm contract and roadmap, persistence decisions, testing standard, device matrix |
 
 ## Documentation
@@ -114,8 +111,8 @@ it and uploads the unsigned artifact.
   older than the 30-day snapshot, and are capped at 16 MiB. Unreadable or
   unrepresentable rows are skipped on export and the screen reports the count.
   Custom ring sounds are not backed up; restored pills use the system alarm sound.
-- History older than 30 days is not loaded into the snapshot, so it is not
-  shown; the rows remain in the database and are included in an exported backup.
+- Terminal doses older than 30 days are not loaded into the snapshot; the rows
+  remain in the database and are included in an exported backup.
 
 ## License
 

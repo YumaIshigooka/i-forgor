@@ -76,7 +76,6 @@ fun PillsScreen(
     onAdd: () -> Unit,
     onEdit: (Long) -> Unit,
     onSettings: () -> Unit,
-    onHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snapshot by repository.snapshot.collectAsState()
@@ -135,9 +134,6 @@ fun PillsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                TextButton(onClick = onHistory) {
-                    Text(stringResource(R.string.action_history))
                 }
                 TextButton(onClick = onSettings) {
                     Text(stringResource(R.string.action_settings))

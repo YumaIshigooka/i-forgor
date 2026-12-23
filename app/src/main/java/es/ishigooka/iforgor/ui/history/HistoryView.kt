@@ -62,6 +62,9 @@ data class HistoryView(
  * Pure: it asks [AlarmPolicy] which actions apply (P13, R4) and counts the
  * empty days between sections, so the screen only formats and forwards clicks.
  * The window is [historyDays] past days plus today.
+ *
+ * Day rows include terminal doses for deleted pills with a null `pillName`
+ * (P8). Callers that should show only current pills must filter them out.
  */
 fun historyView(
     doses: List<Dose>,

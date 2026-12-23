@@ -110,7 +110,6 @@
     <string name="pill_delete_label">Delete %1$s</string>
 
     <string name="action_settings">Settings</string>
-    <string name="action_history">History</string>
     <string name="action_save">Save</string>
     <string name="action_saving">Saving…</string>
     <string name="action_cancel">Cancel</string>
@@ -187,12 +186,6 @@
     <string name="backup_confirm_body">Importing replaces all pills, reminders, history and settings on this phone with the backup. This cannot be undone.</string>
     <string name="backup_confirm_action">Replace data</string>
 
-    <string name="history_title">Today &amp; history</string>
-    <string name="history_today">Today</string>
-    <string name="history_past">History</string>
-    <string name="history_nothing_today">Nothing scheduled for today.</string>
-    <string name="history_empty_title">No doses yet</string>
-    <string name="history_empty_body">Scheduled pills and their dose history appear here.</string>
     <string name="history_status_upcoming">Upcoming</string>
     <string name="history_status_pending">Pending</string>
     <string name="history_status_taken">Taken</string>
@@ -201,13 +194,6 @@
     <string name="history_status_snoozed">Snoozed</string>
     <string name="history_action_failed">Could not update the dose. Try again.</string>
     <string name="history_action_rejected">That dose can no longer be changed.</string>
-    <string name="history_action_content">%1$s: %2$s at %3$s</string>
-    <string name="history_load_failed">Could not load your doses.</string>
-    <string name="history_unknown_pill">Unknown pill</string>
-    <plurals name="history_gap_days">
-        <item quantity="one">No doses recorded for %1$d day.</item>
-        <item quantity="other">No doses recorded for %1$d days.</item>
-    </plurals>
 
     <string name="widget_name">I Forgor doses</string>
     <string name="widget_description">Today\'s upcoming, snoozed and missed doses.</string>
