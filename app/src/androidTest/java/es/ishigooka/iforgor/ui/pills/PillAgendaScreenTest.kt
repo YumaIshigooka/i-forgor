@@ -3,7 +3,6 @@ package es.ishigooka.iforgor.ui.pills
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -19,7 +18,6 @@ import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.seedDose
 import es.ishigooka.iforgor.instrumented.seedPill
 import es.ishigooka.iforgor.instrumented.targetApp
-import es.ishigooka.iforgor.ui.history.HistoryScreen
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.runBlocking
@@ -51,7 +49,6 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
                         onAdd = {},
                         onEdit = onEdit,
                         onSettings = {},
-                        onHistory = {},
                     )
                 }
             }
@@ -121,56 +118,5 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
 
         composeRule.onNodeWithText("Edit pill").performClick()
         composeRule.runOnIdle { assertEquals(seeded.pillId, edited) }
-    }
-
-    @Test
-    fun aSnoozedRowReadsTheSameOnAgendaAndHistory() {
-        val seeded =
-            runBlocking {
-                seedDose(name = "Snooze pill", scheduledAt = Instant.now().truncatedTo(ChronoUnit.MINUTES))
-            }
-        runBlocking {
-            targetApp.container.repository.snooze(
-                doseId = seeded.dose.id,
-                until = Instant.now().plus(10, ChronoUnit.MINUTES),
-                auto = false,
-            )
-        }
-        val showHistory = mutableStateOf(false)
-        composeRule.setContent {
-            IForgorTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    if (showHistory.value) {
-                        HistoryScreen(
-                            repository = targetApp.container.repository,
-                            actions = targetApp.container.doseActions,
-                            onClose = {},
-                        )
-                    } else {
-                        PillsScreen(
-                            repository = targetApp.container.repository,
-                            actions = targetApp.container.doseActions,
-                            permissions = Permissions(),
-                            onRequestNotifications = {},
-                            onRequestExactAlarms = {},
-                            onRequestFullScreen = {},
-                            onAdd = {},
-                            onEdit = {},
-                            onSettings = {},
-                            onHistory = {},
-                        )
-                    }
-                }
-            }
-        }
-
-        composeRule.onNodeWithText("Snooze pill").assertIsDisplayed()
-        composeRule.onNodeWithText(targetApp.getString(R.string.history_status_snoozed)).assertIsDisplayed()
-
-        composeRule.runOnIdle { showHistory.value = true }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Snooze pill").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText(targetApp.getString(R.string.history_status_snoozed)).assertIsDisplayed()
     }
 }

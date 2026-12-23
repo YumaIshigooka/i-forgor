@@ -23,7 +23,7 @@ fun todayStateOf(
         else -> error("unknown dose status $status")
     }
 
-/** The shared label for both the agenda and the History Today section. */
+/** The label for a Today row. */
 @Composable
 fun todayStateLabel(state: TodayState): String =
     when (state) {
