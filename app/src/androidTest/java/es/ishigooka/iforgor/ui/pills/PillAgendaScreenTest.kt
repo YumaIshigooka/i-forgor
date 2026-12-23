@@ -4,7 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -226,12 +226,14 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
             ).assertIsDisplayed()
         composeRule.onNodeWithText(targetApp.getString(R.string.action_cancel)).performClick()
 
-        runBlocking { targetApp.container.repository.refresh() }
-        assertEquals(
-            DoseStatus.MISSED,
-            targetApp.container.repository
-                .dose(seeded.dose.id)
-                ?.status,
-        )
+        runBlocking {
+            targetApp.container.repository.refresh()
+            assertEquals(
+                DoseStatus.MISSED,
+                targetApp.container.repository
+                    .dose(seeded.dose.id)
+                    ?.status,
+            )
+        }
     }
 }
