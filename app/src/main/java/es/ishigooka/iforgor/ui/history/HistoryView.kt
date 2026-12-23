@@ -24,14 +24,14 @@ data class DoseRow(
 )
 
 /**
- * One row in the Today list: either a materialized dose or an occurrence
- * projected from an active rule, available for an early Taken/Skip in the app.
+ * One row in a day list: either a materialized dose or an occurrence projected
+ * from an active rule, available for an early Taken/Skip in the app.
  */
-data class TodayRow(
+data class DayRow(
     val pillId: Long,
     val pillLabel: PillLabel,
     val dueAt: Instant,
-    val state: TodayState,
+    val state: DayState,
     val late: Boolean,
     val actions: List<DoseAction>,
     val target: DoseTarget,
@@ -52,12 +52,74 @@ data class HistoryDay(
 )
 
 data class HistoryView(
-    val today: List<TodayRow>,
+    val today: List<DayRow>,
     val days: List<HistoryDay>,
 )
 
 /**
- * The today/history read model.
+ * One day's rows.
+ *
+ * Materialized doses are always shown. Dates after [today] also project
+ * occurrences for active rules; [today] projects only occurrences still in the
+ * future, and past dates never project a row that was not stored (O3).
+ */
+fun dayRows(
+    date: LocalDate,
+    doses: List<Dose>,
+    pills: Map<Long, Pill>,
+    today: LocalDate,
+    now: Instant,
+    rules: List<AlarmRule> = emptyList(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): List<DayRow> {
+    val allowActions = !date.isAfter(today)
+    val existing =
+        doses
+            .filter { it.localDate == date }
+            .map { dayRow(it, pills, if (allowActions) actionsFor(it, now) else emptyList()) }
+    val projected =
+        if (date.isBefore(today)) {
+            emptyList()
+        } else {
+            val resolver = OccurrenceResolver(doses, zone)
+            rules
+                .asSequence()
+                .filter { rule -> rule.enabled && pills[rule.pillId]?.active == true }
+                .mapNotNull { rule ->
+                    val resolved = resolver.on(rule, date) ?: return@mapNotNull null
+                    if (resolved.dose != null) return@mapNotNull null
+                    val occurrence = resolved.occurrence
+                    if (date == today && !occurrence.scheduledAt.isAfter(now)) {
+                        return@mapNotNull null
+                    }
+                    DayRow(
+                        pillId = occurrence.rule.pillId,
+                        pillLabel = PillLabel.Named(pills.getValue(occurrence.rule.pillId).name),
+                        dueAt = occurrence.scheduledAt,
+                        state = DayState.UPCOMING,
+                        late = false,
+                        actions =
+                            if (allowActions) {
+                                listOf(DoseAction.TAKE, DoseAction.SKIP)
+                            } else {
+                                emptyList()
+                            },
+                        target = DoseTarget.Scheduled(occurrence.rule.id, occurrence.scheduledAt),
+                    )
+                }.toList()
+        }
+    return (existing + projected)
+        .sortedWith(
+            compareBy(
+                { it.dueAt },
+                { (it.target as? DoseTarget.Existing)?.doseId ?: Long.MAX_VALUE },
+                { (it.target as? DoseTarget.Scheduled)?.ruleId ?: Long.MAX_VALUE },
+            ),
+        )
+}
+
+/**
+ * The day/history read model.
  *
  * Pure: it asks [AlarmPolicy] which actions apply (P13, R4) and counts the
  * empty days between sections, so the screen only formats and forwards clicks.
@@ -77,7 +139,7 @@ fun historyView(
     historyDays: Int = DEFAULT_HISTORY_DAYS,
 ): HistoryView {
     val from = today.minusDays(historyDays.toLong())
-    val todayRows = buildTodayRows(doses, pills, rules, today, now, zone)
+    val todayRows = dayRows(today, doses, pills, today, now, rules, zone)
 
     val byDate =
         doses
@@ -100,57 +162,18 @@ fun historyView(
     return HistoryView(today = todayRows, days = days)
 }
 
-private fun buildTodayRows(
-    doses: List<Dose>,
-    pills: Map<Long, Pill>,
-    rules: List<AlarmRule>,
-    today: LocalDate,
-    now: Instant,
-    zone: ZoneId,
-): List<TodayRow> {
-    val existing = doses.filter { it.localDate == today }
-    val resolver = OccurrenceResolver(doses, zone)
-    val projected =
-        rules
-            .asSequence()
-            .filter { rule -> rule.enabled && pills[rule.pillId]?.active == true }
-            .mapNotNull { rule ->
-                val resolved = resolver.on(rule, today) ?: return@mapNotNull null
-                if (resolved.dose != null) return@mapNotNull null
-                val occurrence = resolved.occurrence
-                if (!occurrence.scheduledAt.isAfter(now)) return@mapNotNull null
-                TodayRow(
-                    pillId = occurrence.rule.pillId,
-                    pillLabel = PillLabel.Named(pills.getValue(occurrence.rule.pillId).name),
-                    dueAt = occurrence.scheduledAt,
-                    state = TodayState.UPCOMING,
-                    late = false,
-                    actions = listOf(DoseAction.TAKE, DoseAction.SKIP),
-                    target = DoseTarget.Scheduled(occurrence.rule.id, occurrence.scheduledAt),
-                )
-            }.toList()
-    return (existing.map { todayRow(it, pills, now) } + projected)
-        .sortedWith(
-            compareBy(
-                { it.dueAt },
-                { (it.target as? DoseTarget.Existing)?.doseId ?: Long.MAX_VALUE },
-                { (it.target as? DoseTarget.Scheduled)?.ruleId ?: Long.MAX_VALUE },
-            ),
-        )
-}
-
-private fun todayRow(
+private fun dayRow(
     dose: Dose,
     pills: Map<Long, Pill>,
-    now: Instant,
-): TodayRow =
-    TodayRow(
+    actions: List<DoseAction>,
+): DayRow =
+    DayRow(
         pillId = dose.pillId,
         pillLabel = pillLabel(dose, pills),
         dueAt = dose.dueAt,
-        state = todayStateOf(dose.status, dose.snoozedUntil),
+        state = dayStateOf(dose.status, dose.snoozedUntil),
         late = dose.status == DoseStatus.MISSED,
-        actions = actionsFor(dose, now),
+        actions = actions,
         target = DoseTarget.Existing(dose.id),
     )
 

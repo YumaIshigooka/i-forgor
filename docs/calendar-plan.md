@@ -23,8 +23,8 @@ place for today and for looking up any date.
   Selecting an action on a non-today dose shows a dialog naming the date and
   the change.
 - The calendar can browse **all stored history**. The visible month is loaded
-  on demand through `PillsRepository.dosesBetween`; the bounded 30-day snapshot
-  stays in place for the main screen and widget.
+  on demand through the `DoseHistory` seam; the bounded 30-day snapshot stays
+  in place for the main screen and widget.
 
 ## Deleted pills
 
@@ -49,9 +49,11 @@ on past calendar days.
 - Keep the calendar logic pure: a month model and a selected-day model take
   doses, pills, rules, the date, now and the zone, and return the grid plus
   status summaries. Compose only renders and forwards actions.
-- The visible month is one `dosesBetween(gridStart, gridEnd)` read. Past dates
-  use those rows directly; future dates use `OccurrenceResolver` over the
-  current rules; today uses the live snapshot so actions update immediately.
+- The visible month is one `DoseHistory.dosesBetween(gridStart, gridEnd)` read
+  through the history module (`HistoryRows`); `PillsRepository` implements that
+  seam under its lock. Past dates use those rows directly; future dates use
+  `OccurrenceResolver` over the current rules; today uses the live snapshot so
+  actions update immediately.
 - Reload the visible month after an action. Aged doses outside the snapshot do
   not necessarily change the snapshot; the month must not go stale.
 - Reuse the existing Today read model and `AlarmPolicy` decisions. Generalize

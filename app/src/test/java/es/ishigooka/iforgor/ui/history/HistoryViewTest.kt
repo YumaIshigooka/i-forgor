@@ -39,7 +39,7 @@ class HistoryViewTest {
 
     private fun pills() = mapOf(1L to Pill(id = 1L, name = "Aspirin"))
 
-    private fun TodayRow.existingDoseId(): Long? = (target as? DoseTarget.Existing)?.doseId
+    private fun DayRow.existingDoseId(): Long? = (target as? DoseTarget.Existing)?.doseId
 
     private fun rule(time: LocalTime) = AlarmRule(id = 1L, pillId = 1L, defaultTime = time)
 
@@ -56,7 +56,7 @@ class HistoryViewTest {
             byId.getValue(1L).actions,
         )
         assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), byId.getValue(2L).actions)
-        assertEquals(TodayState.PENDING, byId.getValue(1L).state)
+        assertEquals(DayState.PENDING, byId.getValue(1L).state)
     }
 
     @Test
@@ -143,7 +143,7 @@ class HistoryViewTest {
         val view = historyView(listOf(later, snoozed), pills(), today, now)
 
         assertEquals(listOf(1L, 2L), view.today.map { it.existingDoseId() })
-        assertEquals(TodayState.SNOOZED, view.today.first().state)
+        assertEquals(DayState.SNOOZED, view.today.first().state)
     }
 
     @Test
@@ -162,7 +162,7 @@ class HistoryViewTest {
 
         val row = view.today.single()
         assertTrue(row.target is DoseTarget.Scheduled)
-        assertEquals(TodayState.UPCOMING, row.state)
+        assertEquals(DayState.UPCOMING, row.state)
         assertEquals(Instant.parse("2026-12-13T12:00:00Z"), row.dueAt)
         assertEquals(listOf(DoseAction.TAKE, DoseAction.SKIP), row.actions)
     }

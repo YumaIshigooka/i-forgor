@@ -424,6 +424,34 @@ class PillsRepositoryTest {
         }
 
     @Test
+    fun `P14 a range read sees terminal history outside the snapshot and its archived name`() =
+        runBlocking {
+            val (pillId, rule) = savePillWithRule()
+            val oldDate = at.atZone(zone).toLocalDate().minusDays(60)
+            val oldDose =
+                requireNotNull(
+                    repo.ensureDose(
+                        rule,
+                        oldDate.atTime(8, 0).atZone(zone).toInstant(),
+                        zone,
+                    ),
+                )
+            repo.markTaken(oldDose.id, at)
+            repo.deletePill(pillId)
+            repo.refresh()
+            assertTrue(
+                repo.snapshot.value.doses
+                    .none { it.id == oldDose.id },
+            )
+
+            val history: DoseHistory = repo
+            val read = history.dosesBetween(oldDate, oldDate).single()
+
+            assertEquals(oldDose.id, read.id)
+            assertEquals("Aspirin", read.archivedPillName)
+        }
+
+    @Test
     fun `the snapshot reports loaded only after a successful read`() =
         runBlocking {
             assertFalse(repo.loaded.value)
