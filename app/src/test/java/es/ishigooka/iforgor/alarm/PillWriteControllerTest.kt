@@ -13,14 +13,19 @@ class PillWriteControllerTest {
     ) : ScheduleWriter {
         var saves = 0
         var deletes = 0
+        var deleteHistory: Boolean? = null
 
         override suspend fun savePill(edit: PillEdit): WriteOutcome {
             saves++
             return saveOutcome
         }
 
-        override suspend fun deletePill(pillId: Long): WriteOutcome {
+        override suspend fun deletePill(
+            pillId: Long,
+            deleteHistory: Boolean,
+        ): WriteOutcome {
             deletes++
+            this.deleteHistory = deleteHistory
             return deleteOutcome
         }
     }
@@ -57,6 +62,18 @@ class PillWriteControllerTest {
         controller.save(PillEdit(name = "Aspirin"))
 
         assertEquals(WriteState.SavedNotArmed(WriteKind.SAVE, 7L), controller.state.value)
+    }
+
+    @Test
+    fun `a delete forwards the history choice`() {
+        val writer = FakeWriter(WriteOutcome.Saved(0L), deleteOutcome = WriteOutcome.Saved(7L))
+        val controller = controller(writer)
+
+        controller.delete(7L, deleteHistory = true)
+
+        assertEquals(1, writer.deletes)
+        assertEquals(true, writer.deleteHistory)
+        assertEquals(WriteState.Saved(WriteKind.DELETE, 7L), controller.state.value)
     }
 
     @Test

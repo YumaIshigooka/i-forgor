@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -185,6 +188,7 @@ private fun EditorForm(
     var daysIndex by rememberSaveable { mutableIntStateOf(-1) }
     var datesIndex by rememberSaveable { mutableIntStateOf(-1) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
+    var deleteHistory by rememberSaveable { mutableStateOf(false) }
     val errors = if (attempted) draft.errors() else emptySet()
     val isNew = draft.id == 0L
     val initialRuleIds =
@@ -361,7 +365,10 @@ private fun EditorForm(
         if (!isNew) {
             val deleteLabel = stringResource(R.string.pill_delete_label, draft.name)
             OutlinedButton(
-                onClick = { showDelete = true },
+                onClick = {
+                    deleteHistory = false
+                    showDelete = true
+                },
                 modifier =
                     Modifier.fillMaxWidth().semantics {
                         contentDescription = deleteLabel
@@ -378,12 +385,45 @@ private fun EditorForm(
         AlertDialog(
             onDismissRequest = { if (!busy) showDelete = false },
             title = { Text(stringResource(R.string.pill_delete_title, draft.name)) },
-            text = { Text(stringResource(R.string.pill_delete_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.pill_delete_body))
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = deleteHistory,
+                                    enabled = !busy,
+                                    role = Role.Checkbox,
+                                    onValueChange = { deleteHistory = it },
+                                ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = deleteHistory,
+                            onCheckedChange = null,
+                            enabled = !busy,
+                        )
+                        Text(
+                            text = stringResource(R.string.pill_delete_history),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                    if (deleteHistory) {
+                        Text(
+                            text = stringResource(R.string.pill_delete_history_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showDelete = false
-                        pillWrites.delete(draft.id)
+                        pillWrites.delete(draft.id, deleteHistory)
                     },
                     enabled = !busy,
                 ) {

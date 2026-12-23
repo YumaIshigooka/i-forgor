@@ -264,15 +264,35 @@ class PillsRepositoryTest {
             val taken = requireNotNull(repo.ensureDose(rule, at.plusSeconds(86_400), zone))
             repo.markTaken(taken.id, at.plusSeconds(90_000))
 
-            repo.deletePill(pillId)
+            val removed = repo.deletePill(pillId)
             repo.refresh()
 
             val snapshot = repo.snapshot.value
+            assertTrue(removed.isEmpty())
             assertTrue(snapshot.pills.isEmpty())
             assertTrue(snapshot.rules.isEmpty())
             assertEquals(1, snapshot.doses.size)
             assertEquals(taken.id, snapshot.doses.single().id)
+            assertEquals("Aspirin", snapshot.doses.single().archivedPillName)
             assertTrue(snapshot.doses.none { it.id == pending.id })
+        }
+
+    @Test
+    fun `P8 deleting a pill with history removes every dose`() =
+        runBlocking {
+            val (pillId, rule) = savePillWithRule()
+            val pending = requireNotNull(repo.ensureDose(rule, at, zone))
+            val taken = requireNotNull(repo.ensureDose(rule, at.plusSeconds(86_400), zone))
+            repo.markTaken(taken.id, at.plusSeconds(90_000))
+
+            val removed = repo.deletePill(pillId, deleteHistory = true)
+            repo.refresh()
+
+            val snapshot = repo.snapshot.value
+            assertEquals(setOf(pending.id, taken.id), removed.toSet())
+            assertTrue(snapshot.pills.isEmpty())
+            assertTrue(snapshot.rules.isEmpty())
+            assertTrue(snapshot.doses.isEmpty())
         }
 
     @Test

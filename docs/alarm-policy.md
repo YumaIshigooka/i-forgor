@@ -488,9 +488,9 @@ split and stacked, not merged wide.
 | P3 | `snoozedUntil` / `autoSnoozeCount` round-trip |
 | P4 | deleting a rule keeps dose history |
 | P5 | `savePill` is transactional (pill + rules + overrides) |
-| P6 | schema version 2 is reported by the helper |
+| P6 | schema version 3 is reported by the helper |
 | P7 | rule time edit drops `PENDING` doses, keeps terminal history |
-| P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history |
+| P8 | deleting a pill drops `PENDING` doses, cascades rules, keeps terminal history with the archived pill name; the explicit delete-history choice removes every dose |
 | P9 | settings round-trip and survive a new instance |
 | P10 | schema upgrade fails loudly instead of dropping data |
 | P11 | SQL metacharacters in user text are stored as data |
@@ -509,7 +509,7 @@ split and stacked, not merged wide.
 | P24 | duplicate rule ids are rejected |
 | P25 | settings bounds are shared and corrupted values clamp |
 | P26 | rule times must be minute precision |
-| P27 | schema v1 to v2 adds the scheduled index |
+| P27 | schema v1 to v3 adds the scheduled index and archived pill name |
 | P28 | corrupt rows are skipped and counted |
 | P29 | `ensureDoses` materializes a batch in one pass |
 | P30 | pill and dose invariants |
@@ -579,7 +579,7 @@ split and stacked, not merged wide.
 | O7 | Snooze-until target that crosses a later dose | **Resolved:** the picker allows it and warns inline; the later dose supersedes (R2) |
 | O8 | Widget toolkit (Glance vs RemoteViews) | **Resolved:** RemoteViews. No new dependency or Compose runtime in the launcher; minSdk 26; the existing snapshot, action broadcast and strings are reused |
 | O9 | Export format and import semantics | **Resolved:** versioned JSON of pills/rules/doses/settings; custom sounds are device-local and omitted; import replaces all local data after confirmation; no merge in v1 |
-| O10 | Import atomicity across settings and SQLite | **Open follow-up:** settings still live in `SharedPreferences`. A confirmed import is non-cancellable and restores settings when the database transaction fails, but a process death between the settings write and the commit is not journaled. Preferred fix: move the five settings into SQLite (schema v3) and replace all of `BackupData` in one transaction. |
+| O10 | Import atomicity across settings and SQLite | **Open follow-up:** settings still live in `SharedPreferences`. A confirmed import is non-cancellable and restores settings when the database transaction fails, but a process death between the settings write and the commit is not journaled. Preferred fix: move the five settings into SQLite (schema v4) and replace all of `BackupData` in one transaction. |
 
 ## 11. References
 

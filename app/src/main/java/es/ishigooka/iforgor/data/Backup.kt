@@ -169,6 +169,7 @@ internal fun Dose.isRestorable(ruleOwners: Map<Long, Long>): Boolean {
         scheduledAt.isBackupInstant() &&
         actedAt?.isBackupInstant() != false &&
         snoozedUntil?.isBackupInstant() != false &&
+        (archivedPillName?.length ?: 0) <= BackupLimits.MAX_NAME_LENGTH &&
         (status != DoseStatus.PENDING || owner != null) &&
         (owner == null || owner == pillId)
 }

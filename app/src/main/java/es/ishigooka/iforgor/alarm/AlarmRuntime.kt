@@ -62,9 +62,14 @@ class AlarmRuntime(
      * UI, so a due ring may start a service; this never runs the boot
      * materialization loop.
      */
-    override suspend fun onScheduleChanged() =
+    override suspend fun onScheduleChanged() = reconcileDoses()
+
+    override suspend fun onDoseHistoryDeleted(doseIds: LongArray) = reconcileDoses(doseIds)
+
+    private suspend fun reconcileDoses(removedDoseIds: LongArray = longArrayOf()) =
         entryMutex.withLock {
             repository.refresh()
+            if (removedDoseIds.isNotEmpty()) notifications.cancelMissed(removedDoseIds)
             evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
         }
 

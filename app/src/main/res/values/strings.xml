@@ -56,7 +56,9 @@
         <item quantity="other">%1$d per dose</item>
     </plurals>
     <string name="pill_delete_title">Delete %1$s?</string>
-    <string name="pill_delete_body">Pending reminders are removed. Dose history is kept.</string>
+    <string name="pill_delete_body">Pending reminders are removed. Past doses are kept unless you also delete history.</string>
+    <string name="pill_delete_history">Also delete dose history</string>
+    <string name="pill_delete_history_warning">This permanently removes all past doses for this pill.</string>
 
     <string name="editor_new_title">New pill</string>
     <string name="editor_edit_title">Edit pill</string>

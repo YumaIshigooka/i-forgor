@@ -28,14 +28,16 @@ pills(id, name, strength, notes, color_argb, stock_count, units_per_dose,
 alarm_rules(id, pill_id → pills ON DELETE CASCADE, default_minutes,
             enabled, start_date, end_date)
 day_overrides(rule_id → alarm_rules ON DELETE CASCADE, day_of_week, minutes)
-doses(id, rule_id, pill_id, local_date, scheduled_at, status, acted_at,
-      snoozed_until, auto_snooze_count, snooze_count)
+doses(id, rule_id, pill_id, archived_pill_name, local_date, scheduled_at,
+      status, acted_at, snoozed_until, auto_snooze_count, snooze_count)
 ```
 
 Key decisions:
 
 - **`doses` has no foreign key to rules or pills.** History must survive
-  deleting a pill; terminal doses keep their `scheduled_at` and `pill_id`.
+  deleting a pill; terminal doses keep their `scheduled_at`, `pill_id` and, on
+  deletion, the pill's name in `archived_pill_name`. Choosing to delete history
+  removes the dose rows instead.
 - **`UNIQUE(rule_id, local_date)`** makes `ensureDose` idempotent: a late alarm
   and a boot catch-up cannot create two rows for one occurrence.
 - **`status` is TEXT with a CHECK**, because readable rows matter more than a
@@ -121,11 +123,13 @@ window is treated like any other out-of-window row and is not counted.
 
 ## Migrations
 
-v2 adds `idx_doses_scheduled`; the v1 → v2 upgrade only creates that index, and
-`P27` opens a v1-versioned database file and upgrades it. The fixture is minimal (the index only needs `doses`), so it proves the migration path, not full-schema equality. Unknown upgrade paths still
-fail loudly (P10) instead of dropping tables: a destructive fallback would
-silently erase dose history. Future table/column changes need explicit steps and
-the same real-v1 test pattern; do not replace this with a "drop and recreate".
+v2 adds `idx_doses_scheduled`; v3 adds `doses.archived_pill_name`. Both upgrades
+are additive. `P27` opens real v1- and v2-versioned database files and upgrades
+them; the fixtures are minimal, so they prove the migration path, not
+full-schema equality. Unknown upgrade paths still fail loudly (P10) instead of
+dropping tables: a destructive fallback would silently erase dose history.
+Future table/column changes need explicit steps and the same real-version test
+pattern; do not replace this with a "drop and recreate".
 
 ## Backups
 
@@ -201,7 +205,7 @@ in the backup. A read failure writes no content, and a transaction failure leave
 the old rows intact (P38). Settings and the database are still two stores (O10):
 a process death between the settings write and the database commit can leave
 imported settings with the old rows. The preferred follow-up is to move the five
-settings into SQLite (schema v3) and replace `BackupData` atomically.
+settings into SQLite (schema v4) and replace `BackupData` atomically.
 
 ## Settings
 

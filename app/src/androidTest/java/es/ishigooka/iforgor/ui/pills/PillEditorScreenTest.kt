@@ -32,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -125,6 +126,38 @@ class PillEditorScreenTest : InstrumentedAppTest() {
 
         assertTrue(current.pills.isEmpty())
         assertTrue(current.rules.isEmpty())
+    }
+
+    @Test
+    fun editScreenDeletesDoseHistoryWhenChosen() {
+        val zone = ZoneId.systemDefault()
+        val now = Instant.now().truncatedTo(ChronoUnit.MINUTES)
+        val seeded = runBlocking { seedPill(name = "Delete history", ruleTime = now.atZone(zone).toLocalTime()) }
+        runBlocking {
+            val repository = targetApp.container.repository
+            repository.refresh()
+            val rule = repository.current().rules.single { it.pillId == seeded.pillId }
+            val dose = requireNotNull(repository.ensureDose(rule, now, zone))
+            repository.markTaken(dose.id, now)
+        }
+        val closed = AtomicBoolean(false)
+        editor(pillId = seeded.pillId, onClose = { closed.set(true) })
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_delete)).performScrollTo().performClick()
+        composeRule
+            .onNodeWithText(targetApp.getString(R.string.pill_delete_history))
+            .performClick()
+        composeRule.onAllNodesWithText(targetApp.getString(R.string.action_delete)).onLast().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { closed.get() }
+        runBlocking { targetApp.container.repository.refresh() }
+        val current = targetApp.container.repository.current()
+
+        assertTrue(current.pills.isEmpty())
+        assertTrue(current.doses.isEmpty())
     }
 
     @Test

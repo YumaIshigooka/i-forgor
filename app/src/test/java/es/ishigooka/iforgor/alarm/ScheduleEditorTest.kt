@@ -15,7 +15,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
@@ -27,9 +29,16 @@ class ScheduleEditorTest {
         private val throwOnReconcile: Boolean = false,
     ) : ScheduleReconciler {
         var calls = 0
+        var removedDoseIds: List<Long>? = null
 
         override suspend fun onScheduleChanged() {
             calls++
+            if (throwOnReconcile) error("reconcile failed")
+        }
+
+        override suspend fun onDoseHistoryDeleted(doseIds: LongArray) {
+            calls++
+            removedDoseIds = doseIds.toList()
             if (throwOnReconcile) error("reconcile failed")
         }
     }
@@ -85,6 +94,28 @@ class ScheduleEditorTest {
             assertEquals(WriteOutcome.Saved(id), outcome)
             assertEquals(1, reconciler.calls)
             assertTrue(repository.current().pills.isEmpty())
+        }
+
+    @Test
+    fun `R8 deleting a pill with history removes terminal doses and reports them`() =
+        runBlocking {
+            val id =
+                (ScheduleEditor(repository, FakeReconciler()).savePill(edit()) as WriteOutcome.Saved)
+                    .pillId
+            repository.refresh()
+            val rule = repository.current().rules.single()
+            val at = Instant.parse("2026-12-07T07:00:00Z")
+            val dose = requireNotNull(repository.ensureDose(rule, at, ZoneId.systemDefault()))
+            repository.markTaken(dose.id, at)
+            val reconciler = FakeReconciler()
+
+            val outcome =
+                ScheduleEditor(repository, reconciler).deletePill(id, deleteHistory = true)
+
+            assertEquals(WriteOutcome.Saved(id), outcome)
+            assertEquals(1, reconciler.calls)
+            assertEquals(listOf(dose.id), reconciler.removedDoseIds)
+            assertTrue(repository.current().doses.isEmpty())
         }
 
     @Test

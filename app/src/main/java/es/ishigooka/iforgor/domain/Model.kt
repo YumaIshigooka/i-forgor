@@ -73,6 +73,11 @@ data class Dose(
     val id: Long = 0L,
     val ruleId: Long,
     val pillId: Long,
+    /**
+     * The pill's name captured when the pill was deleted, so terminal history
+     * can still be labelled. Null while the pill exists (or for older rows).
+     */
+    val archivedPillName: String? = null,
     val localDate: LocalDate,
     val scheduledAt: Instant,
     val status: DoseStatus = DoseStatus.PENDING,
@@ -86,6 +91,9 @@ data class Dose(
         get() = snoozedUntil ?: scheduledAt
 
     init {
+        require(archivedPillName == null || archivedPillName.isNotBlank()) {
+            "archived pill name must not be blank"
+        }
         require(autoSnoozeCount >= 0) { "autoSnoozeCount must be >= 0" }
         require(snoozeCount >= 0) { "snoozeCount must be >= 0" }
         require(actedAt == null || status != DoseStatus.PENDING) {

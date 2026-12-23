@@ -156,6 +156,29 @@ class BackupRepositoryTest {
         }
 
     @Test
+    fun `P35 export keeps a deleted pill's archived name on terminal history`() =
+        runBlocking {
+            repository.savePill(
+                Pill(name = "Aspirin"),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+            )
+            repository.refresh()
+            val rule = repository.current().rules.single()
+            val dose = requireNotNull(repository.ensureDose(rule, now, zone))
+            repository.markTaken(dose.id, now.plusSeconds(30))
+
+            repository.deletePill(rule.pillId)
+
+            val read = repository.readBackup()
+            val archived = read.database.doses.single()
+            assertEquals(0, read.skippedRows)
+            assertTrue(read.database.pills.isEmpty())
+            assertTrue(read.database.rules.isEmpty())
+            assertEquals("Aspirin", archived.archivedPillName)
+            assertEquals(DoseStatus.TAKEN, archived.status)
+        }
+
+    @Test
     fun `P36 a database backup round-trips into a fresh database and survives reopen`() =
         runBlocking {
             val source = backup()

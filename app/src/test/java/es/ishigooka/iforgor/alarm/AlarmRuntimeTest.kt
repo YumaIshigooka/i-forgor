@@ -406,6 +406,27 @@ class AlarmRuntimeTest {
         }
 
     @Test
+    fun `deleting a pill's history clears its missed notification`() =
+        runBlocking {
+            val (pill, _, doseId) = saveNamedDose("Aspirin")
+            db.writableDatabase.execSQL(
+                "UPDATE doses SET status = ?, acted_at = ? WHERE id = ?",
+                arrayOf<Any>(DoseStatus.MISSED.name, now.toEpochMilli(), doseId),
+            )
+            repository.refresh()
+            val dose = requireNotNull(repository.current().doses.firstOrNull { it.id == doseId })
+            notifications.showMissed(dose, pill)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            assertEquals(2, shadowOf(manager).allNotifications.size)
+
+            val removed = repository.deletePill(pill.id, deleteHistory = true)
+            runtime.onDoseHistoryDeleted(removed.toLongArray())
+
+            assertEquals(listOf(doseId), removed)
+            assertTrue(shadowOf(manager).allNotifications.isEmpty())
+        }
+
+    @Test
     fun `H6 a rejected ring service still posts the notification fallback`() =
         runBlocking {
             val (_, doseId) = saveDose()

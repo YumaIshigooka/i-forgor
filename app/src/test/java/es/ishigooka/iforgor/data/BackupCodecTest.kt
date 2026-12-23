@@ -85,6 +85,7 @@ class BackupCodecTest {
                     id = 101,
                     ruleId = 3,
                     pillId = 7,
+                    archivedPillName = "Archived aspirin",
                     localDate = LocalDate.of(2026, 12, 6),
                     scheduledAt = Instant.parse("2026-12-06T07:00:00Z"),
                     status = DoseStatus.TAKEN,
@@ -155,6 +156,23 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `a v1 backup without archivedPillName decodes as null`() {
+        val root = JSONObject(BackupCodec.encode(sampleBackup()))
+        val doses = root.getJSONArray("doses")
+        for (index in 0 until doses.length()) {
+            doses.getJSONObject(index).remove("archivedPillName")
+        }
+
+        val decoded = BackupCodec.decode(root.toString())
+
+        assertNull(
+            decoded.database.doses
+                .first()
+                .archivedPillName,
+        )
+    }
+
+    @Test
     fun `P33 unsupported older and newer versions are rejected`() {
         assertEquals(BackupError.OLDER_VERSION, errorOf(encodedWith { it.put("version", 0) }))
         assertEquals(BackupError.NEWER_VERSION, errorOf(encodedWith { it.put("version", 2) }))
@@ -216,6 +234,12 @@ class BackupCodecTest {
                 },
                 encodedWith {
                     it.getJSONArray("doses").getJSONObject(0).put("localDate", LocalDate.MAX.toString())
+                },
+                encodedWith {
+                    it.getJSONArray("doses").getJSONObject(1).put(
+                        "archivedPillName",
+                        "x".repeat(BackupLimits.MAX_NAME_LENGTH + 1),
+                    )
                 },
             )
 
