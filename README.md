@@ -97,10 +97,11 @@ it and uploads the unsigned artifact.
 - [Alarm and snooze policy](docs/alarm-policy.md) — R1–R10, state machine, A–H
   cases, and the [remaining PR roadmap](docs/alarm-policy.md#8-pr-plan).
 - [Persistence](docs/persistence.md) — schema, migrations, backups, retention debt.
-- [Calendar plan](docs/calendar-plan.md) — the approved replacement for the
+- [Calendar plan](docs/calendar-plan.md) — the implemented replacement for the
   removed History screen.
 - [Testing standard](docs/testing.md) — what a PR is expected to cover.
-- [Runtime verification](docs/runtime-verification.md) — the H1–H8 device matrix.
+- [Runtime verification](docs/runtime-verification.md) — the H1–H8 device matrix
+  plus calendar, widget and backup checks.
 
 ## Known limitations
 

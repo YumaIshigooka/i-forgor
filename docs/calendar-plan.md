@@ -1,6 +1,6 @@
 # Calendar plan
 
-**Status:** approved 2026-12-23
+**Status:** implemented 2026-12-24; merged in #61
 
 The separate History screen was removed in #58. This plan replaces it with a
 full-month calendar above the daily agenda, so the main screen stays the one
@@ -62,7 +62,8 @@ on past calendar days.
   advance that generation. Aged doses outside the snapshot do not necessarily
   change the snapshot; the month must not go stale.
 - Reuse the day read model (`DayIndex`/`DayRow`) and `AlarmPolicy` decisions.
-  The month and the selected day share one index and one occurrence resolver.
+  For a non-today selected day, the month and the selected day share one index
+  and one occurrence resolver. Today's agenda remains snapshot-backed.
 - Group by the stored `localDate`. `scheduledAt` remains the display/action
   instant, so a timezone move does not rewrite history.
 
@@ -80,6 +81,18 @@ on past calendar days.
 - Loading and failure states belong to the month query, with a retry; an empty
   day says so without suggesting that history was lost.
 
+## Privacy and trust notes
+
+- The calendar exposes up to all stored dose history to anyone who can unlock
+  the phone. It adds no second lock; the device lock is the access control.
+- The non-today confirmation dialog is an accident guard, not authorization. It
+  names the pill, date and effect, but it does not authenticate the user.
+- Future days are read-only because the day read model offers no actions for
+  them. The runtime still validates the mutation target; viewing a date never
+  materializes a projected occurrence.
+- Calendar data remains local. The feature adds no network, export, or storage
+  permission.
+
 ## Suggested PR stack
 
 1. Deleted-pill history policy: delete-time choice, archived pill name, schema
@@ -89,6 +102,10 @@ on past calendar days.
    guardrails.
 4. Instrumented coverage, runtime verification notes, and documentation
    updates.
+
+All four items are merged. Automated calendar unit coverage runs in CI; the
+manual API 35 runtime pass is recorded as blocked in
+[runtime-verification.md](runtime-verification.md#calendar-checks).
 
 ## Non-goals
 
