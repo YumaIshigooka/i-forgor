@@ -9,6 +9,7 @@ import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,7 +38,7 @@ class NotificationLifetimeTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null)
-        repository = PillsRepository(db, Clock.fixed(now, zone))
+        repository = PillsRepository(db, AppTime.fixed(Clock.fixed(now, zone)))
         notifications = NotificationCenter(context)
         notifications.createChannels()
     }

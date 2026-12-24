@@ -14,13 +14,11 @@ fun dayStateOf(
     status: DoseStatus,
     snoozedUntil: Instant?,
 ): DayState =
-    when {
-        status == DoseStatus.PENDING && snoozedUntil != null -> DayState.SNOOZED
-        status == DoseStatus.PENDING -> DayState.PENDING
-        status == DoseStatus.MISSED -> DayState.MISSED
-        status == DoseStatus.TAKEN -> DayState.TAKEN
-        status == DoseStatus.SKIPPED -> DayState.SKIPPED
-        else -> error("unknown dose status $status")
+    when (status) {
+        DoseStatus.PENDING -> if (snoozedUntil != null) DayState.SNOOZED else DayState.PENDING
+        DoseStatus.MISSED -> DayState.MISSED
+        DoseStatus.TAKEN -> DayState.TAKEN
+        DoseStatus.SKIPPED -> DayState.SKIPPED
     }
 
 /** The label for a day row. */

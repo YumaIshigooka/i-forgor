@@ -5,7 +5,7 @@ import androidx.core.database.sqlite.transaction
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
-import java.time.Clock
+import es.ishigooka.iforgor.time.AppTime
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -34,7 +34,7 @@ internal const val DOSE_WINDOW_SQL: String =
  */
 internal fun readSnapshot(
     db: SQLiteDatabase,
-    clock: Clock,
+    time: AppTime,
     retentionDays: Int,
 ): Snapshot =
     db.transaction(exclusive = false) {
@@ -42,7 +42,7 @@ internal fun readSnapshot(
         val overrides = readOverrides(db) { corruption.rule(it) }
         val pills = readPills(db, corruption)
         val rules = readRules(db, overrides, corruption)
-        val cutoff = LocalDate.now(clock).minusDays(retentionDays.toLong()).toString()
+        val cutoff = time.today().minusDays(retentionDays.toLong()).toString()
         val doses =
             db
                 .rawQuery(

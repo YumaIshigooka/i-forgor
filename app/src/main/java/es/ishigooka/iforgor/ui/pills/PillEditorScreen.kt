@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.ui.pills
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.WriteKind
+import es.ishigooka.iforgor.alarm.WriteOutcome
+import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.courseWindow
@@ -52,9 +55,7 @@ import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatDay
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
 import kotlinx.coroutines.CancellationException
-import java.time.Instant
 import java.time.LocalTime
-import java.time.ZoneId
 
 /**
  * Create or edit one pill.
@@ -74,13 +75,13 @@ fun PillEditorScreen(
 ) {
     val snapshot by repository.snapshot.collectAsState()
     val writeState by pillWrites.state.collectAsState()
-    val outcome = editorWriteOutcome(writeState)
+    val kind = writeState.kind
     var loaded by remember(pillId) { mutableStateOf(false) }
     var loadFailed by remember(pillId) { mutableStateOf(false) }
     val pill = pillId?.let { id -> snapshot.pills.firstOrNull { it.id == id } }
 
-    LaunchedEffect(outcome) {
-        if (outcome is EditorWriteOutcome.Close) {
+    LaunchedEffect(writeState.outcome) {
+        if (writeState.closesEditor()) {
             pillWrites.consume()
             onClose()
         }
@@ -99,14 +100,15 @@ fun PillEditorScreen(
         loaded = true
     }
 
-    val busy = outcome is EditorWriteOutcome.Running
-    val formError = (outcome as? EditorWriteOutcome.FormError)?.let { stringResource(it.message) }
-    val adoptId = (outcome as? EditorWriteOutcome.FormError)?.adoptId
+    val busy = writeState.running
+    val formError = writeState.formErrorMessage()?.let { stringResource(it) }
+    val adoptId = writeState.adoptPillId()
+    val deleteUnarmed = writeState.isDeleteUnarmed()
 
     when {
-        outcome is EditorWriteOutcome.DeleteUnarmed -> {
+        deleteUnarmed -> {
             EditorMessage(
-                message = stringResource(outcome.message),
+                message = stringResource(R.string.error_delete_not_armed),
                 onClose = {
                     pillWrites.consume()
                     onClose()
@@ -136,8 +138,8 @@ fun PillEditorScreen(
 
         pill == null &&
             (
-                outcome is EditorWriteOutcome.Close ||
-                    (outcome is EditorWriteOutcome.Running && outcome.kind == WriteKind.DELETE)
+                writeState.closesEditor() ||
+                    (writeState.running && kind == WriteKind.DELETE)
             ) -> {
             Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
@@ -170,6 +172,25 @@ fun PillEditorScreen(
         }
     }
 }
+
+@StringRes
+internal fun WriteState.formErrorMessage(): Int? =
+    when (val outcome = outcome) {
+        is WriteOutcome.SavedNotArmed ->
+            if (kind == WriteKind.SAVE) R.string.error_save_not_armed else null
+
+        is WriteOutcome.Failed ->
+            if (kind == WriteKind.SAVE) R.string.error_save else R.string.error_delete
+
+        null, is WriteOutcome.Saved -> null
+    }
+
+internal fun WriteState.adoptPillId(): Long? =
+    (outcome as? WriteOutcome.SavedNotArmed)?.takeIf { kind == WriteKind.SAVE }?.pillId
+
+internal fun WriteState.isDeleteUnarmed(): Boolean = outcome is WriteOutcome.SavedNotArmed && kind == WriteKind.DELETE
+
+internal fun WriteState.closesEditor(): Boolean = outcome is WriteOutcome.Saved
 
 @Composable
 private fun EditorForm(
@@ -358,13 +379,7 @@ private fun EditorForm(
                 attempted = true
                 if (draft.errors().isNotEmpty()) return@Button
                 val removed = initialRuleIds - draft.rules.map { it.id }.toSet()
-                pillWrites.save(
-                    draft.toEdit(
-                        removedRuleIds = removed,
-                        now = Instant.now(),
-                        zone = ZoneId.systemDefault(),
-                    ),
-                )
+                pillWrites.save(draft.toEdit(removedRuleIds = removed))
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy,

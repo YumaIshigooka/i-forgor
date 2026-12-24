@@ -27,10 +27,11 @@ import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.LocalDatePickerDialog
 import es.ishigooka.iforgor.ui.common.formatDate
+import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -60,10 +61,12 @@ fun SnoozeUntilDialog(
     onTargetChanged: () -> Unit,
     onConfirm: (Instant) -> Unit,
     onDismiss: () -> Unit,
+    appTime: AppTime = AppTime.Default,
 ) {
-    val zone = remember { ZoneId.systemDefault() }
-    val initial = remember(initialTarget) { initialTarget.atZone(zone) }
-    var now by remember { mutableStateOf(Instant.now()) }
+    val tick = rememberClockTick(appTime)
+    val zone = tick.zone
+    val now = tick.now
+    val initial = remember(initialTarget, zone) { initialTarget.atZone(zone) }
     var dateEpochDay by rememberSaveable { mutableLongStateOf(initial.toLocalDate().toEpochDay()) }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
@@ -79,12 +82,6 @@ fun SnoozeUntilDialog(
     val crossing = AlarmPolicy.supersedingDose(pendingDoses, now, target)
     val timeFormat = rememberTimeFormat()
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(NOW_TICK_MILLIS)
-            now = Instant.now()
-        }
-    }
     LaunchedEffect(timeState.hour, timeState.minute, dateEpochDay) {
         onTargetChanged()
     }
@@ -150,5 +147,3 @@ fun SnoozeUntilDialog(
         )
     }
 }
-
-private const val NOW_TICK_MILLIS = 15_000L

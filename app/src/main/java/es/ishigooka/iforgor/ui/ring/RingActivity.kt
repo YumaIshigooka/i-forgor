@@ -38,7 +38,6 @@ import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.time.Instant
 
 /** Full-screen ring surface for FULL_SCREEN pills; notification taps also land here. */
 class RingActivity : ComponentActivity() {
@@ -236,7 +235,10 @@ internal fun RingRoute(
 
     if (showSnoozeUntil) {
         SnoozeUntilDialog(
-            initialTarget = Instant.now().plusSeconds(settings.defaultSnoozeMinutes * 60L),
+            initialTarget =
+                app.container.time
+                    .now()
+                    .plusSeconds(settings.defaultSnoozeMinutes * 60L),
             pendingDoses = view.pendingDoses,
             rejected = snoozeRejected,
             busy = busy,
@@ -257,6 +259,7 @@ internal fun RingRoute(
                     snoozeRejected = false
                 }
             },
+            appTime = app.container.time,
         )
     }
 }

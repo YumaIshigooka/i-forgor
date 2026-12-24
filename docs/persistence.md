@@ -77,6 +77,10 @@ Key decisions:
   untouched — including unreadable rows — so an edit cannot delete evidence the
   `suspectRuleIds()` fail-safe is protecting (P28). Removing a reminder is an
   explicit rule-id list, never "whatever the form did not send".
+- New rules with no explicit start are bounded at their first upcoming
+  occurrence inside the rule-writing seam. The boundary belongs to the write
+  policy, not the form, and stored rules that already have an id keep a null
+  start so legacy rows are not rewritten.
 - Every repository operation is serialized by a `Mutex`, and `readAll` runs in
   a non-exclusive transaction, so the published snapshot is never torn or
   overwritten by an older read.

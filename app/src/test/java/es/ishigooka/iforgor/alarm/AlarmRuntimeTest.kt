@@ -12,6 +12,7 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.UserAction
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,12 +44,13 @@ class AlarmRuntimeTest {
     private lateinit var runtime: AlarmRuntime
     private val zone: ZoneId = ZoneId.of("Europe/Madrid")
     private val now: Instant = Instant.parse("2026-12-07T07:00:00Z") // 08:00 Madrid
+    private val time: AppTime = AppTime.fixed(Clock.fixed(now, zone))
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null)
-        repository = PillsRepository(db, Clock.fixed(now, zone))
+        repository = PillsRepository(db, time)
         notifications = NotificationCenter(context)
         notifications.createChannels()
         ringSession = RingSession()
@@ -58,11 +60,10 @@ class AlarmRuntimeTest {
                 context = context,
                 repository = repository,
                 settings = settingsStore,
-                scheduler = AlarmScheduler(context),
+                scheduler = AlarmScheduler(context, time),
                 notifications = notifications,
                 ringSession = ringSession,
-                clock = Clock.fixed(now, zone),
-                zoneProvider = { zone },
+                time = time,
             )
     }
 
@@ -88,7 +89,16 @@ class AlarmRuntimeTest {
     private fun saveNamedDose(name: String): Triple<Pill, AlarmRule, Long> =
         runBlocking {
             val pill = Pill(name = name)
-            val pillId = repository.savePill(pill, listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
+            val pillId =
+                repository.savePill(
+                    pill,
+                    listOf(
+                        AlarmRule(
+                            defaultTime = LocalTime.of(8, 0),
+                            startDate = LocalDate.of(2026, 12, 7),
+                        ),
+                    ),
+                )
             repository.refresh()
             val snapshot = repository.current()
             val savedPill = snapshot.pills.single { it.id == pillId }
@@ -201,7 +211,12 @@ class AlarmRuntimeTest {
             val pillId =
                 repository.savePill(
                     Pill(name = "Aspirin"),
-                    listOf(AlarmRule(defaultTime = LocalTime.of(6, 0))),
+                    listOf(
+                        AlarmRule(
+                            defaultTime = LocalTime.of(6, 0),
+                            startDate = LocalDate.of(2026, 12, 7),
+                        ),
+                    ),
                 )
             repository.refresh()
             val rule = repository.current().rules.single { it.pillId == pillId }
@@ -222,7 +237,12 @@ class AlarmRuntimeTest {
             val pillId =
                 repository.savePill(
                     Pill(name = "Aspirin"),
-                    listOf(AlarmRule(defaultTime = LocalTime.of(6, 0))),
+                    listOf(
+                        AlarmRule(
+                            defaultTime = LocalTime.of(6, 0),
+                            startDate = LocalDate.of(2026, 12, 7),
+                        ),
+                    ),
                 )
             repository.refresh()
             val rule = repository.current().rules.single { it.pillId == pillId }
@@ -571,23 +591,28 @@ class AlarmRuntimeTest {
     ): ZoneChangeFixture =
         runBlocking {
             val localDb = Db(context, name = null)
-            val localRepository = PillsRepository(localDb, Clock.fixed(now, madrid))
             var currentZone = madrid
+            val localTime = AppTime(nowProvider = { now }, zoneProvider = { currentZone })
+            val localRepository = PillsRepository(localDb, localTime)
             val localRuntime =
                 AlarmRuntime(
                     context = context,
                     repository = localRepository,
                     settings = settingsStore,
-                    scheduler = AlarmScheduler(context),
+                    scheduler = AlarmScheduler(context, localTime),
                     notifications = notifications,
                     ringSession = ringSession,
-                    clock = Clock.fixed(now, madrid),
-                    zoneProvider = { currentZone },
+                    time = localTime,
                 )
             val pillId =
                 localRepository.savePill(
                     Pill(name = "Midnight"),
-                    listOf(AlarmRule(defaultTime = LocalTime.MIDNIGHT)),
+                    listOf(
+                        AlarmRule(
+                            defaultTime = LocalTime.MIDNIGHT,
+                            startDate = LocalDate.of(2026, 12, 18),
+                        ),
+                    ),
                 )
             localRepository.refresh()
             val rule = localRepository.current().rules.single { it.pillId == pillId }

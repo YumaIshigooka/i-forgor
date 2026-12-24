@@ -11,7 +11,10 @@ not open a public issue for a suspected vulnerability.
 - No accounts, cloud sync or analytics.
 - Database, preferences and files are excluded from cloud backup and
   device-to-device transfer.
-- Only the launcher activity is exported.
+- The app declares only the launcher activity as exported. The merged release
+  manifest also contains AndroidX's `ProfileInstallReceiver`, exported but
+  protected by the system-only `android.permission.DUMP`; it exposes no app
+  data.
 - All SQL values are bind arguments; there is no untrusted SQL input path.
 - Manual export is the only path for health data to leave the device. It writes
   plaintext JSON to a destination the user chooses through SAF; the app does not

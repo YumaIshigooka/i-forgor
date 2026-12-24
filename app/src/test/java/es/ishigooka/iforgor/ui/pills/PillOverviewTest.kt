@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.ui.pills
 import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -41,11 +42,13 @@ class PillOverviewTest {
         pillId: Long,
         scheduledAt: Instant,
         snoozedUntil: Instant? = null,
+        status: DoseStatus = DoseStatus.PENDING,
     ) = Dose(
         ruleId = ruleId,
         pillId = pillId,
         localDate = scheduledAt.atZone(zone).toLocalDate(),
         scheduledAt = scheduledAt,
+        status = status,
         snoozedUntil = snoozedUntil,
     )
 
@@ -91,6 +94,30 @@ class PillOverviewTest {
             )
 
         assertEquals(PillStatus.DueNow, overview.pills.single().status)
+    }
+
+    @Test
+    fun `a resolved future occurrence is not the next ring`() {
+        val rule = rule()
+        val takenToday =
+            dose(
+                ruleId = rule.id,
+                pillId = 1L,
+                scheduledAt = Instant.parse("2026-12-10T07:00:00Z"),
+                status = DoseStatus.TAKEN,
+            )
+
+        val overview =
+            pillsOverview(
+                Snapshot(pills = listOf(pill()), rules = listOf(rule), doses = listOf(takenToday)),
+                now,
+                zone,
+            )
+
+        assertEquals(
+            PillStatus.Next(Instant.parse("2026-12-11T07:00:00Z")),
+            overview.pills.single().status,
+        )
     }
 
     @Test

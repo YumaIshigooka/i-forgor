@@ -11,6 +11,7 @@ import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,7 +42,7 @@ class PillDraftSaveTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Db(context, name = null) // in-memory
-        repository = PillsRepository(db, clock)
+        repository = PillsRepository(db, AppTime.fixed(clock))
         editor = ScheduleEditor(repository) { }
     }
 
@@ -97,7 +98,7 @@ class PillDraftSaveTest {
                             ),
                     )
 
-            editor.savePill(draft.toEdit(now = clock.instant(), zone = zone))
+            editor.savePill(draft.toEdit())
 
             val rules = repository.current().rules
             assertEquals(LocalDate.of(2026, 12, 11), rules.single { it.defaultTime == LocalTime.of(8, 0) }.startDate)

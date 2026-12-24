@@ -71,7 +71,7 @@ fun upcomingDoses(
                                     dose.dueAt.atZone(zone).toLocalDate() in allowedDates
                             )
                     DoseStatus.MISSED -> dose.localDate in allowedDates
-                    else -> false
+                    DoseStatus.TAKEN, DoseStatus.SKIPPED -> false
                 }
             }.map { it.toUpcoming(pillsById[it.pillId]?.name) }
             .toList()

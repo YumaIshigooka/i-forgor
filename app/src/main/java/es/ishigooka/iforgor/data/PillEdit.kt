@@ -28,6 +28,6 @@ data class PillEdit(
 
 /** The presentation an edit wants: style is explicit, a null sound clears it. */
 data class PillPreferences(
-    val ringStyle: RingStyle = RingStyle.NOTIFICATION,
+    val ringStyle: RingStyle = RingStyle.DEFAULT,
     val soundPath: String? = null,
 )

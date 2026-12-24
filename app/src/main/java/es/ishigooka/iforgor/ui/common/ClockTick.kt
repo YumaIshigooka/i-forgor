@@ -6,7 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import es.ishigooka.iforgor.time.AppTime
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.time.Instant
 import java.time.ZoneId
 
@@ -14,26 +20,33 @@ import java.time.ZoneId
 data class ClockTick(
     val now: Instant,
     val zone: ZoneId,
-) {
-    companion object {
-        fun now(): ClockTick = ClockTick(Instant.now(), ZoneId.systemDefault())
-    }
-}
+)
 
 /**
- * Re-reads wall time and the zone periodically, so labels and day boundaries
- * follow midnight or a timezone change without a composable deciding policy.
+ * Re-reads wall time and the zone at each local minute boundary while the
+ * screen is at least started. The tick pauses with the lifecycle, so a
+ * backgrounded app is not polling the wall clock, and it resumes immediately
+ * on return so labels never stay stale for a whole interval.
  */
 @Composable
-fun rememberClockTick(): ClockTick {
-    var tick by remember { mutableStateOf(ClockTick.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(CLOCK_TICK_MILLIS)
-            tick = ClockTick.now()
+fun rememberClockTick(time: AppTime = AppTime.Default): ClockTick {
+    var tick by remember(time) { mutableStateOf(ClockTick(time.now(), time.zone())) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, time) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (currentCoroutineContext().isActive) {
+                val now = time.now()
+                tick = ClockTick(now, time.zone())
+                delay(millisUntilNextMinute(now))
+            }
         }
     }
     return tick
 }
 
-private const val CLOCK_TICK_MILLIS = 30_000L
+internal fun millisUntilNextMinute(now: Instant): Long {
+    val millis = now.toEpochMilli()
+    return MILLIS_PER_MINUTE - Math.floorMod(millis, MILLIS_PER_MINUTE)
+}
+
+private const val MILLIS_PER_MINUTE = 60_000L

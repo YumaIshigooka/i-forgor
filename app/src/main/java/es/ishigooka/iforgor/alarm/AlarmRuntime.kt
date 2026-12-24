@@ -22,12 +22,12 @@ import es.ishigooka.iforgor.domain.SnoozeDecision
 import es.ishigooka.iforgor.domain.TimeoutDecision
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
@@ -46,8 +46,7 @@ class AlarmRuntime(
     private val scheduler: AlarmScheduler,
     private val notifications: NotificationCenter,
     private val ringSession: RingSession,
-    private val clock: Clock = Clock.systemDefaultZone(),
-    private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
+    private val time: AppTime = AppTime.Default,
 ) : ScheduleReconciler,
     SettingsUpdater,
     BackupImporter,
@@ -66,7 +65,7 @@ class AlarmRuntime(
     override suspend fun onScheduleChanged() =
         entryMutex.withLock {
             repository.refresh()
-            evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+            evaluateAndApply(time.now(), allowService = true, zone = time.zone())
         }
 
     /**
@@ -87,7 +86,7 @@ class AlarmRuntime(
             }
             try {
                 repository.refresh()
-                evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+                evaluateAndApply(time.now(), allowService = true, zone = time.zone())
                 SettingsOutcome.Saved
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -136,7 +135,7 @@ class AlarmRuntime(
         }
         return try {
             clearPreviousRuntime(previous)
-            evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+            evaluateAndApply(time.now(), allowService = true, zone = time.zone())
             BackupImportOutcome.Imported
         } catch (error: Throwable) {
             Log.e("AlarmRuntime", "backup import could not re-arm alarms", error)
@@ -171,8 +170,8 @@ class AlarmRuntime(
 
     suspend fun onBoot(allowService: Boolean = true) =
         entryMutex.withLock {
-            val now = Instant.now(clock)
-            val zone = zoneProvider()
+            val now = time.now()
+            val zone = time.zone()
             repository.refresh()
             val snapshot = repository.current()
             val occurrences = OccurrenceResolver(snapshot.doses, zone)
@@ -204,8 +203,8 @@ class AlarmRuntime(
         scheduledAt: Instant,
     ) {
         entryMutex.withLock {
-            val now = Instant.now(clock)
-            val zone = zoneProvider()
+            val now = time.now()
+            val zone = time.zone()
             repository.refresh()
             val snapshot = repository.current()
             val rule = snapshot.rules.firstOrNull { it.id == ruleId }
@@ -238,7 +237,7 @@ class AlarmRuntime(
     suspend fun onSnoozeAlarm() =
         entryMutex.withLock {
             repository.refresh()
-            evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+            evaluateAndApply(time.now(), allowService = true, zone = time.zone())
         }
 
     /**
@@ -258,7 +257,7 @@ class AlarmRuntime(
         val doseId =
             entryMutex.withLock {
                 repository.refresh()
-                val zone = zoneProvider()
+                val zone = time.zone()
                 val snapshot = repository.current()
                 val rule = snapshot.rules.firstOrNull { it.id == ruleId } ?: return@withLock null
                 if (!rule.enabled || snapshot.pills.firstOrNull { it.id == rule.pillId }?.active != true) {
@@ -280,7 +279,7 @@ class AlarmRuntime(
     ): Int =
         entryMutex.withLock {
             repository.refresh()
-            val now = Instant.now(clock)
+            val now = time.now()
             val doses = repository.current().doses.associateBy { it.id }
             val applied = mutableListOf<Long>()
             when (action) {
@@ -319,7 +318,7 @@ class AlarmRuntime(
 
     override suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome =
         entryMutex.withLock {
-            val now = Instant.now(clock)
+            val now = time.now()
             val until = now.plusSeconds(settings.settings.value.defaultSnoozeMinutes * 60L)
             snoozeUntilLocked(doseIds, until, now)
         }
@@ -336,7 +335,7 @@ class AlarmRuntime(
         until: Instant,
     ): SnoozeOutcome =
         entryMutex.withLock {
-            snoozeUntilLocked(doseIds, until, Instant.now(clock))
+            snoozeUntilLocked(doseIds, until, time.now())
         }
 
     private suspend fun snoozeUntilLocked(
@@ -363,7 +362,7 @@ class AlarmRuntime(
 
     suspend fun onRingTimeout(doseIds: List<Long>) =
         entryMutex.withLock {
-            val now = Instant.now(clock)
+            val now = time.now()
             repository.refresh()
             val snapshot = repository.current()
             val currentSettings = settings.settings.value
@@ -395,7 +394,7 @@ class AlarmRuntime(
             }
             notifications.cancelRing()
             RingService.stop(context)
-            evaluateAndApply(now, allowService = true, zone = zoneProvider())
+            evaluateAndApply(now, allowService = true, zone = time.zone())
         }
 
     /**
@@ -408,7 +407,7 @@ class AlarmRuntime(
             repository.refresh()
             val snapshot = repository.current()
             val doses = snapshot.doses.filter { it.id in doseIds && it.status == DoseStatus.PENDING }
-            if (doses.isNotEmpty()) showFallback(doses, snapshot, Instant.now(clock))
+            if (doses.isNotEmpty()) showFallback(doses, snapshot, time.now())
         }
 
     /**
@@ -428,7 +427,7 @@ class AlarmRuntime(
         }
         repository.refresh()
         notifications.cancelMissed(doseIds)
-        evaluateAndApply(Instant.now(clock), allowService = true, zone = zoneProvider())
+        evaluateAndApply(time.now(), allowService = true, zone = time.zone())
     }
 
     private suspend fun evaluateAndApply(

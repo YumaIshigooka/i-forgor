@@ -30,7 +30,10 @@ class SettingsWriteControllerTest {
         controller.save(settings)
 
         assertEquals(settings, updater.written)
-        assertEquals(SettingsWriteState.Saved, controller.state.value)
+        assertEquals(
+            SettingsWriteState(outcome = SettingsOutcome.Saved),
+            controller.state.value,
+        )
     }
 
     @Test
@@ -40,7 +43,10 @@ class SettingsWriteControllerTest {
 
         controller.save(AlarmSettings())
 
-        assertEquals(SettingsWriteState.SavedNotArmed(cause), controller.state.value)
+        assertEquals(
+            SettingsWriteState(outcome = SettingsOutcome.SavedNotArmed(cause)),
+            controller.state.value,
+        )
     }
 
     @Test
@@ -50,7 +56,10 @@ class SettingsWriteControllerTest {
 
         controller.save(AlarmSettings())
 
-        assertEquals(SettingsWriteState.Failed(cause), controller.state.value)
+        assertEquals(
+            SettingsWriteState(outcome = SettingsOutcome.Failed(cause)),
+            controller.state.value,
+        )
     }
 
     @Test
@@ -60,6 +69,6 @@ class SettingsWriteControllerTest {
 
         controller.consume()
 
-        assertEquals(SettingsWriteState.Idle, controller.state.value)
+        assertEquals(SettingsWriteState(), controller.state.value)
     }
 }

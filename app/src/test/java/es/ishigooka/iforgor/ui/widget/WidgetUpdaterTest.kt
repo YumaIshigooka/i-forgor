@@ -13,6 +13,7 @@ import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,9 +75,8 @@ class WidgetUpdaterTest {
                 source = source,
                 scope = CoroutineScope(Dispatchers.Unconfined),
                 settings = settingsFlow,
-                zoneProvider = { zone },
+                time = AppTime(nowProvider = { now }, zoneProvider = { zone }),
                 timeFormatProvider = { timeFormat },
-                nowProvider = { now },
             )
     }
 

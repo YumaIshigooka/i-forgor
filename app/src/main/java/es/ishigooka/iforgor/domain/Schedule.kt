@@ -64,6 +64,22 @@ object Schedule {
     }
 
     /**
+     * The local date of [rule]'s first occurrence strictly after [now], or null
+     * if the rule has ended.
+     *
+     * A disabled rule is still bounded as if it were enabled: the start date is
+     * a creation-time guard, not a statement that the rule currently fires.
+     */
+    fun firstUpcomingDate(
+        rule: AlarmRule,
+        now: Instant,
+        zone: ZoneId,
+    ): LocalDate? {
+        val candidate = if (rule.enabled) rule else rule.copy(enabled = true)
+        return nextOccurrence(candidate, now, zone)?.atZone(zone)?.toLocalDate()
+    }
+
+    /**
      * Most recent occurrence strictly before [before], or null.
      *
      * Searches at most eight days back. This is a recent-occurrence

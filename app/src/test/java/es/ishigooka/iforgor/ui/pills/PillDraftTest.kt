@@ -9,10 +9,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 
 class PillDraftTest {
     @Test
@@ -128,23 +126,19 @@ class PillDraftTest {
     }
 
     @Test
-    fun `new rules start at their first upcoming occurrence`() {
-        val zone = ZoneId.of("Europe/Madrid")
-        val now = Instant.parse("2026-12-10T12:00:00Z") // 13:00 local
-        val passedToday = AlarmRule(defaultTime = LocalTime.of(8, 0))
-        val laterToday = AlarmRule(defaultTime = LocalTime.of(20, 0))
+    fun `the draft leaves the new-rule start boundary to the write seam`() {
+        val newRule = AlarmRule(defaultTime = LocalTime.of(8, 0))
         val existing = AlarmRule(id = 5L, defaultTime = LocalTime.of(9, 0))
         val explicit = AlarmRule(defaultTime = LocalTime.of(7, 0), startDate = LocalDate.of(2026, 12, 1))
         val draft =
             PillDraft.blank().copy(
                 name = "Aspirin",
-                rules = listOf(passedToday, laterToday, existing, explicit),
+                rules = listOf(newRule, existing, explicit),
             )
 
-        val rules = draft.toEdit(now = now, zone = zone).rules
+        val rules = draft.toEdit().rules
 
-        assertEquals(LocalDate.of(2026, 12, 11), rules.single { it.defaultTime == LocalTime.of(8, 0) }.startDate)
-        assertEquals(LocalDate.of(2026, 12, 10), rules.single { it.defaultTime == LocalTime.of(20, 0) }.startDate)
+        assertNull(rules.single { it.defaultTime == LocalTime.of(8, 0) }.startDate)
         assertNull(rules.single { it.id == 5L }.startDate)
         assertEquals(LocalDate.of(2026, 12, 1), rules.single { it.defaultTime == LocalTime.of(7, 0) }.startDate)
     }
