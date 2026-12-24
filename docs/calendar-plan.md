@@ -103,7 +103,8 @@ on past calendar days.
 4. Instrumented coverage, runtime verification notes, and documentation
    updates.
 
-All four items are merged. Calendar verification notes and results are in
+All four items are merged. Automated calendar unit coverage runs in CI; the
+manual API 35 runtime pass is recorded as blocked in
 [runtime-verification.md](runtime-verification.md#calendar-checks).
 
 ## Non-goals

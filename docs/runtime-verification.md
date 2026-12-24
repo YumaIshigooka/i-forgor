@@ -81,7 +81,9 @@ action reaching the source generation.
 It is not the H matrix. System permission dialogs, the real full-screen ring
 activity, audio/vibration, boot and force-start restrictions, widget/launcher
 behaviour, timezone changes and the calendar checks below remain manual. The
-optional emulator CI job is manual-only (`workflow_dispatch`).
+optional emulator CI job is manual-only (`workflow_dispatch`); the standard
+hosted runner cannot currently boot the API 35 AVD because it has no KVM and
+about 6 GB free against a required ~7.4 GB userdata allocation.
 
 ## Step 9 emulator pass (partial)
 
@@ -174,19 +176,20 @@ target surface; APIs 26/33/34/37 are deferred.
 
 ## Calendar checks
 
-The calendar is not part of the H matrix. Automated checks cover session
-navigation/rollover/invalidation, repository/runtime generation and the
-Compose/receiver calendar paths; the API 35 suite result is in the
-[case ledger](#case-ledger). The manual checks below remain open.
+The calendar is not part of the H matrix. Unit tests in CI cover session
+navigation/rollover/invalidation and repository/runtime generation. The
+Compose/receiver calendar tests compile, but the API 35 instrumented run is
+blocked by the standard hosted runner; see the [case ledger](#case-ledger).
+The manual checks below remain open.
 
-| ID | Check | Automated evidence | Manual status |
+| ID | Check | Automated coverage | Manual status |
 |---|---|---|---|
-| C1 | Month arrows, month-title date picker, Today, adjacent-month selection, fixed six-week grid | session navigation/selection tests; Compose selected-day/month-refresh tests | open |
-| C2 | Future days read-only; past materialized history; deleted-pill archived labels; a month older than the 30-day snapshot | day read-model and range-read tests | open |
-| C3 | Non-today action dialog names the date and effect; cancel writes nothing; confirm updates the row and month | selected-day cancel and confirm/month-refresh Compose tests | Skip/Snooze and full dialog copy open |
-| C4 | An aged MISSED row outside the snapshot is refreshed by a notification action | repository/runtime generation tests and aged notification instrumentation | manual observation open |
+| C1 | Month arrows, month-title date picker, Today, adjacent-month selection, fixed six-week grid | session navigation/selection tests (CI); Compose selection/month-refresh test (compiled) | open |
+| C2 | Future days read-only; past materialized history; deleted-pill archived labels; a month older than the 30-day snapshot | day read-model and range-read tests (CI) | open |
+| C3 | Non-today action dialog names the date and effect; cancel writes nothing; confirm updates the row and month | selected-day cancel and confirm/month-refresh Compose tests (compiled) | Skip/Snooze and full dialog copy open |
+| C4 | An aged MISSED row outside the snapshot is refreshed by a notification action | repository/runtime generation tests (CI) and aged notification instrumentation (compiled) | manual observation open |
 | C5 | Month failure/retry and the fixed-height loading/failure placeholder | fixed-height state review only | open |
-| C6 | TalkBack reads date/today/selected/status; rotation and process death preserve the selection | selected-prefix accessibility in Compose tests | open |
+| C6 | TalkBack reads date/today/selected/status; rotation and process death preserve the selection | selected-prefix accessibility assertion in Compose tests (compiled) | open |
 
 ## Backup checks (step 7)
 
@@ -204,6 +207,7 @@ JVM suite. These rows stay unverified until recorded here.
 
 | Date | Case | Device / API | Result | Evidence | Limits / follow-up |
 |---|---|---|---|---|---|
+| 2026-12-24 | Instrumented suite | GitHub-hosted `ubuntu-24.04` / API 35 emulator | blocked | AVD did not boot: no KVM; required userdata allocation (~7.4 GB) exceeded the runner's ~6 GB free | 29-case suite including the calendar tests not executed; run on a KVM/larger runner or a local AVD. |
 | 2026-12-18 | Instrumented suite | AVD `iforgor-33` (Google APIs, Android 13) / 33 | pass | 20/20; harness `66f74d8` | Pre-review harness; the API 26/35 reruns on `01cda2f` covered the harness changes. |
 | 2026-12-18 | Instrumented suite | AVD `iforgor-34` (Google APIs, Android 14) / 34 | pass | 20/20; harness `66f74d8` | Pre-review harness. |
 | 2026-12-19 | Instrumented suite | AVD `iforgor-26` (`sdk_gphone_x86_64`, Android 8.0) / 26 | pass | 20/20; harness `01cda2f` | All 20 cases now run; the five notification cases are no longer filtered. |

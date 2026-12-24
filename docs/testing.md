@@ -67,10 +67,11 @@ covers:
 
 The calendar state machine and source/runtime generation rules also have unit
 coverage in `CalendarSessionTest`, repository retention tests and
-`AlarmRuntimeTest`. The current instrumented suite has 29 cases; the API 35
-calendar run is recorded in the
-[runtime-verification case ledger](runtime-verification.md#case-ledger).
-Earlier 20-case passes on API 26–37 predate the calendar tests.
+`AlarmRuntimeTest`. The current instrumented suite has 29 cases. The manual API
+35 run is currently blocked on the standard GitHub-hosted runner; the
+[runtime-verification case ledger](runtime-verification.md#case-ledger)
+records the constraint. Earlier 20-case passes on API 26–37 predate the
+calendar tests.
 
 The `POST_NOTIFICATIONS` grant rule is a no-op below API 33. Keep instrumented
 test method names space-free (camelCase): Kotlin backtick names can leak into
