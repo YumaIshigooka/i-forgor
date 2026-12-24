@@ -74,11 +74,14 @@ the editor, settings and permission card through Compose semantics; the ring
 screen's unlocked/locked presentation and Taken/Snooze/Skip; the notification
 permission gate; ring and missed notification actions; the full-screen-intent
 permission mapping; AlarmManager registration; and an `AlarmReceiver` delivery.
+The calendar cases cover selected-day history, non-today confirmation, a
+successful past-day action with month refresh, and an aged missed-notification
+action reaching the source generation.
 
 It is not the H matrix. System permission dialogs, the real full-screen ring
 activity, audio/vibration, boot and force-start restrictions, widget/launcher
-behaviour and timezone changes remain manual. The optional emulator CI job is
-manual-only (`workflow_dispatch`).
+behaviour, timezone changes and the calendar checks below remain manual. The
+optional emulator CI job is manual-only (`workflow_dispatch`).
 
 ## Step 9 emulator pass (partial)
 
@@ -168,6 +171,22 @@ target surface; APIs 26/33/34/37 are deferred.
   missed set must roll over at exactly midnight, use exact alarms when the
   permission is available.
 
+
+## Calendar checks
+
+The calendar is not part of the H matrix. Automated checks cover session
+navigation/rollover/invalidation, repository/runtime generation and the
+Compose/receiver calendar paths; the API 35 suite result is in the
+[case ledger](#case-ledger). The manual checks below remain open.
+
+| ID | Check | Automated evidence | Manual status |
+|---|---|---|---|
+| C1 | Month arrows, month-title date picker, Today, adjacent-month selection, fixed six-week grid | session navigation/selection tests; Compose selected-day/month-refresh tests | open |
+| C2 | Future days read-only; past materialized history; deleted-pill archived labels; a month older than the 30-day snapshot | day read-model and range-read tests | open |
+| C3 | Non-today action dialog names the date and effect; cancel writes nothing; confirm updates the row and month | selected-day cancel and confirm/month-refresh Compose tests | Skip/Snooze and full dialog copy open |
+| C4 | An aged MISSED row outside the snapshot is refreshed by a notification action | repository/runtime generation tests and aged notification instrumentation | manual observation open |
+| C5 | Month failure/retry and the fixed-height loading/failure placeholder | fixed-height state review only | open |
+| C6 | TalkBack reads date/today/selected/status; rotation and process death preserve the selection | selected-prefix accessibility in Compose tests | open |
 
 ## Backup checks (step 7)
 

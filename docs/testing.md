@@ -1,7 +1,7 @@
 # Testing standard
 
 **Status:** Accepted · applies to every PR that changes code or behaviour
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-24
 
 Applies to every PR that changes code or behaviour. Documentation- and
 tooling-only PRs may use `n/a` for the contract-case checklist.
@@ -55,6 +55,9 @@ queued app-scoped work or notifications behind for the next one. The suite
 covers:
 
 - Compose semantics for the pill editor, settings and permission card;
+- the calendar: selected-day history, non-today confirmation, a successful
+  past-day action with month refresh, and an aged missed-notification action
+  reaching the repository generation;
 - the ring screen, including the locked presentation and Taken/Snooze/Skip;
 - notification permission, ring/missed notification actions and per-dose
   grouping;
@@ -62,14 +65,23 @@ covers:
 - AlarmManager registration (via `dumpsys alarm`) and an `AlarmReceiver`
   delivery.
 
-The `POST_NOTIFICATIONS` grant rule is a no-op below API 33; all 20 cases run
-on API 26–37. Keep instrumented test method names space-free (camelCase): Kotlin
-backtick names can leak into generated local-class names that D8 rejects below
-DEX version 040. The API/device results are in the
+The calendar state machine and source/runtime generation rules also have unit
+coverage in `CalendarSessionTest`, repository retention tests and
+`AlarmRuntimeTest`. The current instrumented suite has 29 cases; the API 35
+calendar run is recorded in the
 [runtime-verification case ledger](runtime-verification.md#case-ledger).
+Earlier 20-case passes on API 26–37 predate the calendar tests.
+
+The `POST_NOTIFICATIONS` grant rule is a no-op below API 33. Keep instrumented
+test method names space-free (camelCase): Kotlin backtick names can leak into
+generated local-class names that D8 rejects below DEX version 040.
+
 This is not the H1–H8 matrix: system permission dialogs, the full-screen ring
 activity, audio/vibration, boot/force-start restrictions and timezone changes
-remain manual device work.
+remain manual device work. Calendar date-picker/Today/month-arrow navigation,
+future read-only presentation, loading/failure/retry, TalkBack and rotation
+remain manual checks tracked under
+[calendar checks](runtime-verification.md#calendar-checks).
 
 ## Determinism rules
 
