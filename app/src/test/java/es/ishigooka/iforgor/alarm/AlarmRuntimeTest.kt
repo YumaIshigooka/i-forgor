@@ -134,6 +134,47 @@ class AlarmRuntimeTest {
         }
 
     @Test
+    fun `a runtime action on an aged missed dose advances generation while the snapshot stays equal`() =
+        runBlocking {
+            val pillId =
+                repository.savePill(
+                    Pill(name = "Aspirin"),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                )
+            repository.refresh()
+            val rule = repository.current().rules.single { it.pillId == pillId }
+            val oldDate = now.atZone(zone).toLocalDate().minusDays(60)
+            val oldDose =
+                requireNotNull(
+                    repository.ensureDose(
+                        rule,
+                        oldDate.atTime(8, 0).atZone(zone).toInstant(),
+                        zone,
+                    ),
+                )
+            repository.markMissed(oldDose.id, now)
+            repository.refresh()
+            assertTrue(repository.current().doses.none { it.id == oldDose.id })
+
+            val beforeSnapshot = repository.current()
+            val beforeGeneration = repository.generation.value
+
+            val applied = runtime.onAction(UserAction.TAKEN, longArrayOf(oldDose.id))
+
+            assertEquals(1, applied)
+            assertEquals(beforeSnapshot, repository.current())
+            assertTrue(repository.generation.value > beforeGeneration)
+            assertEquals(
+                DoseStatus.TAKEN,
+                repository
+                    .dayRange(oldDate, oldDate)
+                    .doses
+                    .single()
+                    .status,
+            )
+        }
+
+    @Test
     fun `an early action does not rearm the occurrence it resolved`() =
         runBlocking {
             val pillId =

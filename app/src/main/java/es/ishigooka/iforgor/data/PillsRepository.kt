@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -97,6 +98,9 @@ data class DosePlanOutcome(
  * All database access is serialized by [mutex], and the snapshot is refreshed
  * after every write while that lock is held, so readers never see a torn
  * snapshot or an older one published after a newer one.
+ * [generation] advances with every successful write while that same lock is
+ * held, giving derived reads an invalidation signal that does not depend on a
+ * structurally different snapshot.
  *
  * Multi-step writes use explicit transactions. Single-row writes use
  * conditional SQL so a stale caller cannot rewrite terminal history.
@@ -106,6 +110,7 @@ class PillsRepository(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
 ) : SnapshotSource,
+    CalendarSource,
     BackupStore {
     private val mutex = Mutex()
 
@@ -115,6 +120,9 @@ class PillsRepository(
     private val _loaded = MutableStateFlow(false)
     override val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
+    private val _generation = MutableStateFlow(0L)
+    override val generation: StateFlow<Long> = _generation.asStateFlow()
+
     override fun current(): Snapshot = _snapshot.value
 
     private val userActionFrom: Set<DoseStatus> =
@@ -122,13 +130,14 @@ class PillsRepository(
 
     private val missedFrom: Set<DoseStatus> = setOf(DoseStatus.PENDING)
 
-    override suspend fun refresh() = locked { reloadLocked() }
+    override suspend fun refresh() = locked { reloadLocked(publish = false) }
 
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
-    private fun reloadLocked() {
+    private fun reloadLocked(publish: Boolean = true) {
         _snapshot.value = readSnapshot(helper.writableDatabase, clock, retentionDays)
         _loaded.value = true
+        if (publish) _generation.update { it + 1 }
     }
 
     // ---------------------------------------------------------------- pills
@@ -276,6 +285,7 @@ class PillsRepository(
         locked {
             if (requests.isEmpty()) return@locked emptyList()
             val db = helper.writableDatabase
+            var changed = false
             val doses =
                 db.transaction {
                     requests.map { request ->
@@ -284,12 +294,17 @@ class PillsRepository(
                         if (!ruleExists(db, rule.id)) {
                             null
                         } else {
-                            queryDose(db, rule.id, date)
-                                ?: insertDose(db, rule, request.scheduledAt, date)
+                            val existing = queryDose(db, rule.id, date)
+                            if (existing != null) {
+                                existing
+                            } else {
+                                changed = true
+                                insertDose(db, rule, request.scheduledAt, date)
+                            }
                         }
                     }
                 }
-            reloadLocked()
+            reloadLocked(publish = changed)
             doses
         }
 
@@ -524,17 +539,18 @@ class PillsRepository(
                 ).use { cursor -> cursor.readDoses() }
         }
 
-    /** Doses with a local date in [[from], [to]], inclusive. */
-    suspend fun dosesBetween(
+    /**
+     * The complete day-index input for [[from], [to]], inclusive.
+     *
+     * Doses, pills and rules are read under the mutation lock and in one read
+     * transaction, so callers never combine rows from different generations.
+     */
+    override suspend fun dayRange(
         from: LocalDate,
         to: LocalDate,
-    ): List<Dose> =
+    ): DayRange =
         locked {
-            helper.readableDatabase
-                .rawQuery(
-                    "SELECT * FROM doses WHERE local_date BETWEEN ? AND ? ORDER BY scheduled_at",
-                    arrayOf(from.toString(), to.toString()),
-                ).use { cursor -> cursor.readDoses() }
+            readDayRange(helper.readableDatabase, from, to)
         }
 
     // ---------------------------------------------------------- backup/restore

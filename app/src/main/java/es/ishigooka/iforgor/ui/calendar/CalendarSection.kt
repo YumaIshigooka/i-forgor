@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.ui.common.LocalDatePickerDialog
@@ -89,24 +90,23 @@ fun CalendarSection(
                 onNextMonth = onNextMonth,
                 onPickMonth = { showDatePicker = true },
             )
-            when {
-                failed -> CalendarLoadFailure(onRetry = onRetry)
-                month == null -> CalendarLoading()
-                else -> {
-                    WeekdayHeader(grid)
-                    MonthGrid(
-                        month = month,
-                        selectedDate = selectedDate,
-                        today = today,
-                        stateLabels = stateLabels,
-                        colors = colors,
-                        onSelectDate = onSelectDate,
-                    )
-                    if (month.weeks.any { week -> week.any { it.hasDoses } }) {
-                        CalendarLegend(colors)
-                    }
+            WeekdayHeader(grid)
+            Box(modifier = Modifier.fillMaxWidth().height(CALENDAR_GRID_BODY_HEIGHT)) {
+                when {
+                    failed -> CalendarLoadFailure(onRetry = onRetry)
+                    month == null -> CalendarLoading()
+                    else ->
+                        MonthGrid(
+                            month = month,
+                            selectedDate = selectedDate,
+                            today = today,
+                            stateLabels = stateLabels,
+                            colors = colors,
+                            onSelectDate = onSelectDate,
+                        )
                 }
             }
+            CalendarLegend(colors)
         }
     }
 
@@ -145,6 +145,8 @@ private fun CalendarHeader(
             Text(
                 text = formatMonth(month),
                 style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         val nextLabel = stringResource(R.string.calendar_next_month)
@@ -162,7 +164,7 @@ private fun CalendarHeader(
 private fun CalendarLoading() {
     val label = stringResource(R.string.calendar_loading)
     Box(
-        modifier = Modifier.fillMaxWidth().height(160.dp),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(
@@ -173,15 +175,15 @@ private fun CalendarLoading() {
 
 @Composable
 private fun CalendarLoadFailure(onRetry: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = stringResource(R.string.calendar_load_failed),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onRetry) {
             Text(stringResource(R.string.action_retry))
@@ -198,6 +200,7 @@ private fun WeekdayHeader(grid: CalendarGrid) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
                 modifier = Modifier.weight(1f).padding(vertical = 4.dp),
             )
         }
@@ -221,7 +224,13 @@ private fun MonthGrid(
                         day = day,
                         selected = day.date == selectedDate,
                         today = day.date == today,
-                        description = dayDescription(day, stateLabels),
+                        description =
+                            dayDescription(
+                                day = day,
+                                stateLabels = stateLabels,
+                                selected = day.date == selectedDate,
+                                today = day.date == today,
+                            ),
                         colors = colors,
                         onSelect = { onSelectDate(day.date) },
                         modifier = Modifier.weight(1f),
@@ -236,13 +245,23 @@ private fun MonthGrid(
 private fun dayDescription(
     day: CalendarDay,
     stateLabels: Map<DayState, String>,
+    selected: Boolean,
+    today: Boolean,
 ): String {
     val date = formatDate(day.date)
-    if (day.states.isEmpty()) {
-        return stringResource(R.string.calendar_day_no_doses, date)
-    }
-    val states = day.states.joinToString(", ") { stateLabels.getValue(it) }
-    return stringResource(R.string.calendar_day_description, date, states)
+    val base =
+        if (day.states.isEmpty()) {
+            stringResource(R.string.calendar_day_no_doses, date)
+        } else {
+            val states = day.states.joinToString(", ") { stateLabels.getValue(it) }
+            stringResource(R.string.calendar_day_description, date, states)
+        }
+    val prefix =
+        listOfNotNull(
+            stringResource(R.string.action_today).takeIf { today },
+            stringResource(R.string.calendar_selected_day).takeIf { selected },
+        ).joinToString(". ")
+    return if (prefix.isEmpty()) base else "$prefix. $base"
 }
 
 @Composable
@@ -273,7 +292,7 @@ private fun CalendarDayCell(
     Box(
         modifier =
             modifier
-                .height(44.dp)
+                .height(CALENDAR_DAY_HEIGHT)
                 .padding(2.dp)
                 .clip(shape)
                 .background(container)
@@ -363,6 +382,7 @@ private fun LegendItem(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
         )
     }
 }
@@ -383,3 +403,7 @@ private data class CalendarColors(
 }
 
 private const val MAX_DAY_DOTS = 3
+
+// Six rows of day cells; loading and failure reserve the same body height.
+private val CALENDAR_DAY_HEIGHT = 44.dp
+private val CALENDAR_GRID_BODY_HEIGHT = 264.dp

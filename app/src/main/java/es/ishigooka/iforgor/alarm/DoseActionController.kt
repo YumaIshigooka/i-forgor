@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 
@@ -50,17 +49,6 @@ class DoseActionController(
 ) {
     private val _state = MutableStateFlow<DoseActionState>(DoseActionState.Idle)
     val state: StateFlow<DoseActionState> = _state.asStateFlow()
-
-    private val _revision = MutableStateFlow(0)
-
-    /**
-     * Increments after every action attempt settles.
-     *
-     * Screens that derive reads outside the published snapshot (for example a
-     * loaded history month) can use this to refresh without observing the
-     * short-lived [DoseActionState.Running] state.
-     */
-    val revision: StateFlow<Int> = _revision.asStateFlow()
 
     fun take(doseId: Long) =
         execute {
@@ -127,7 +115,6 @@ class DoseActionController(
                 } catch (error: Throwable) {
                     DoseActionState.Failed(error)
                 }
-            _revision.update { it + 1 }
         }
     }
 }

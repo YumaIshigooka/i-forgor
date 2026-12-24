@@ -54,6 +54,7 @@
     <string name="calendar_nothing_on_day">Nothing scheduled for this day.</string>
     <string name="calendar_day_no_doses">%1$s: no doses</string>
     <string name="calendar_day_description">%1$s: %2$s</string>
+    <string name="calendar_selected_day">Selected</string>
     <string name="calendar_legend_scheduled">Scheduled</string>
     <string name="calendar_confirm_title">Update this day?</string>
     <string name="calendar_confirm_take">Mark %1$s as taken on %2$s? This updates history.</string>

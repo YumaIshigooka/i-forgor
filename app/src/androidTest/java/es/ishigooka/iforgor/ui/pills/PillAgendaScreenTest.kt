@@ -11,6 +11,8 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -235,5 +237,78 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
                     ?.status,
             )
         }
+    }
+
+    @Test
+    fun confirmingPastDayUpdatesHistoryAndReloadsMonth() {
+        val yesterday = LocalDate.now().minusDays(1)
+        val seeded =
+            runBlocking {
+                val seeded =
+                    seedDose(
+                        name = "Missed pill",
+                        scheduledAt =
+                            yesterday
+                                .atTime(12, 0)
+                                .atZone(ZoneId.systemDefault())
+                                .toInstant(),
+                    )
+                targetApp.container.repository.markMissed(seeded.dose.id, Instant.now())
+                targetApp.container.repository.refresh()
+                seeded
+            }
+        agenda()
+
+        scrollTo(hasText(formatMonth(YearMonth.now())))
+        val dateText = formatDate(yesterday)
+        val missedDescription =
+            targetApp.getString(
+                R.string.calendar_day_description,
+                dateText,
+                targetApp.getString(R.string.history_status_missed),
+            )
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule
+                .onAllNodesWithContentDescription(missedDescription)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        scrollTo(hasContentDescription(missedDescription))
+        composeRule.onNodeWithContentDescription(missedDescription).performClick()
+
+        scrollTo(hasText("Missed pill"))
+        scrollTo(hasText(targetApp.getString(R.string.notification_taken_late)))
+        composeRule
+            .onNodeWithText(targetApp.getString(R.string.notification_taken_late))
+            .performClick()
+        composeRule.onNodeWithText(targetApp.getString(R.string.calendar_confirm_title)).assertIsDisplayed()
+        composeRule
+            .onAllNodesWithText(targetApp.getString(R.string.notification_taken_late))
+            .onLast()
+            .performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { targetApp.container.repository.refresh() }
+            targetApp.container.repository
+                .dose(seeded.dose.id)
+                ?.status == DoseStatus.TAKEN
+        }
+
+        scrollTo(hasText(formatMonth(YearMonth.from(yesterday))))
+        val takenDescription =
+            targetApp.getString(R.string.calendar_selected_day) +
+                ". " +
+                targetApp.getString(
+                    R.string.calendar_day_description,
+                    dateText,
+                    targetApp.getString(R.string.history_status_taken),
+                )
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule
+                .onAllNodesWithContentDescription(takenDescription)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription(takenDescription).assertIsDisplayed()
     }
 }
