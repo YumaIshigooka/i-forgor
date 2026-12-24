@@ -48,12 +48,19 @@ on past calendar days.
 
 - Keep the calendar logic pure: build one day index from the loaded doses,
   pills, rules and zone, then derive the month grid and selected-day rows from
-  it. Compose only renders and forwards actions.
-- The visible month is one `dosesBetween(gridStart, gridEnd)` read. Past dates
-  use those rows directly; future dates use `OccurrenceResolver` over the
-  current rules; today uses the live snapshot so actions update immediately.
-- Reload the visible month after an action. Aged doses outside the snapshot do
-  not necessarily change the snapshot; the month must not go stale.
+  it. A calendar session module owns selection, navigation, month loading,
+  midnight/Today rollover, refresh and non-today confirmation. `PillsScreen`
+  and `CalendarSection` only render and forward actions.
+- The visible month is one `dayRange(gridStart, gridEnd)` read. It returns the
+  range doses plus the pills and rules from the same repository lock and read
+  transaction, so a pill deletion cannot tear the cohort. Past dates use those
+  rows directly; future dates use `OccurrenceResolver` over the same rules.
+  Today's agenda stays snapshot-backed so its actions update immediately; range
+  rows are never spliced with snapshot pills or rules.
+- Reload the visible month when the repository's write generation changes, not
+  only when the snapshot changes. Notification, widget and reconcile writes all
+  advance that generation. Aged doses outside the snapshot do not necessarily
+  change the snapshot; the month must not go stale.
 - Reuse the day read model (`DayIndex`/`DayRow`) and `AlarmPolicy` decisions.
   The month and the selected day share one index and one occurrence resolver.
 - Group by the stored `localDate`. `scheduledAt` remains the display/action

@@ -23,6 +23,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class NotificationInstrumentationTest : InstrumentedAppTest() {
@@ -188,6 +190,55 @@ class NotificationInstrumentationTest : InstrumentedAppTest() {
                 doses[first.dose.id]?.status == DoseStatus.TAKEN &&
                     doses[second.dose.id]?.status == DoseStatus.MISSED
             }
+        }
+    }
+
+    @Test
+    fun notificationTakenLateActionOnAnAgedMissedDoseReachesTheSourceGeneration() {
+        val oldDate = LocalDate.now().minusDays(60)
+        val seeded =
+            runBlocking {
+                val seeded =
+                    seedDose(
+                        name = "Aspirin",
+                        scheduledAt =
+                            oldDate
+                                .atTime(12, 0)
+                                .atZone(ZoneId.systemDefault())
+                                .toInstant(),
+                    )
+                targetApp.container.repository.markMissed(seeded.dose.id, Instant.now())
+                targetApp.container.repository.refresh()
+                seeded
+            }
+        val repository = targetApp.container.repository
+        val pill = runBlocking { repository.current().pills.single { it.id == seeded.pillId } }
+        val oldDose = runBlocking { requireNotNull(repository.dose(seeded.dose.id)) }
+        assertTrue(repository.current().doses.none { it.id == seeded.dose.id })
+
+        targetApp.container.notifications.showMissed(oldDose, pill)
+        val notification =
+            runBlocking {
+                awaitNotification("aged missed notification") {
+                    it.text() == targetApp.getString(R.string.notification_missed_text, "Aspirin")
+                }
+            }.notification
+        val beforeGeneration = repository.generation.value
+
+        notification.sendAction(targetApp.getString(R.string.notification_taken_late))
+
+        runBlocking {
+            awaitCondition("the aged missed action to reach the source") {
+                repository.generation.value > beforeGeneration
+            }
+            assertEquals(
+                DoseStatus.TAKEN,
+                repository
+                    .dayRange(oldDate, oldDate)
+                    .doses
+                    .single()
+                    .status,
+            )
         }
     }
 }

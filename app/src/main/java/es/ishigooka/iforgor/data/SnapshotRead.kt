@@ -2,9 +2,13 @@ package es.ishigooka.iforgor.data
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.sqlite.transaction
+import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.domain.Pill
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * The dose window query.
@@ -26,7 +30,7 @@ internal const val DOSE_WINDOW_SQL: String =
 /**
  * Loads the published snapshot: pills, rules and the bounded dose window.
  *
- * The repository owns writes and publication; this is the one read seam.
+ * The repository owns writes and publication; this is the snapshot read seam.
  */
 internal fun readSnapshot(
     db: SQLiteDatabase,
@@ -34,74 +38,109 @@ internal fun readSnapshot(
     retentionDays: Int,
 ): Snapshot =
     db.transaction(exclusive = false) {
-        var corrupt = 0
-        var unattributed = false
-        val corruptRuleIds = mutableSetOf<Long>()
-        val corruptPillIds = mutableSetOf<Long>()
-        val overrides =
-            readOverrides(db) { ruleId ->
-                corrupt++
-                if (ruleId == null) unattributed = true else corruptRuleIds += ruleId
-            }
-        val pills =
-            db
-                .rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
-                .use { cursor ->
-                    buildList {
-                        while (cursor.moveToNext()) {
-                            val id =
-                                runCatching {
-                                    cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                                }.getOrNull()
-                            runCatching { cursor.toPill() }
-                                .onSuccess { add(it) }
-                                .onFailure {
-                                    corrupt++
-                                    if (id == null) unattributed = true else corruptPillIds += id
-                                }
-                        }
-                    }
-                }
-        val rules =
-            db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) {
-                        val id =
-                            runCatching {
-                                cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                            }.getOrNull()
-                        runCatching {
-                            add(
-                                cursor.toAlarmRule(
-                                    if (id == null) emptyMap() else overrides[id].orEmpty(),
-                                ),
-                            )
-                        }.onFailure {
-                            corrupt++
-                            if (id == null) unattributed = true else corruptRuleIds += id
-                        }
-                    }
-                }
-            }
+        val corruption = Corruption()
+        val overrides = readOverrides(db) { corruption.rule(it) }
+        val pills = readPills(db, corruption)
+        val rules = readRules(db, overrides, corruption)
         val cutoff = LocalDate.now(clock).minusDays(retentionDays.toLong()).toString()
         val doses =
             db
                 .rawQuery(
                     DOSE_WINDOW_SQL,
                     arrayOf(DoseStatus.PENDING.name, cutoff, DoseStatus.PENDING.name),
-                ).use { cursor ->
-                    cursor.readDoses { ruleId ->
-                        corrupt++
-                        if (ruleId == null) unattributed = true else corruptRuleIds += ruleId
-                    }
-                }
+                ).use { cursor -> cursor.readDoses { corruption.rule(it) } }
         Snapshot(
             pills = pills,
             rules = rules,
             doses = doses,
-            corruptRows = corrupt,
-            corruptRuleIds = corruptRuleIds,
-            corruptPillIds = corruptPillIds,
-            corruptUnattributed = unattributed,
+            corruptRows = corruption.rows,
+            corruptRuleIds = corruption.ruleIds,
+            corruptPillIds = corruption.pillIds,
+            corruptUnattributed = corruption.unattributed,
         )
     }
+
+/**
+ * Loads a single coherent day cohort for a date range.
+ *
+ * The range doses and the pills/rules they refer to come from one read
+ * transaction, so a caller never stitches rows from different writes.
+ */
+internal fun readDayRange(
+    db: SQLiteDatabase,
+    from: LocalDate,
+    to: LocalDate,
+): DayRange =
+    db.transaction(exclusive = false) {
+        val corruption = Corruption()
+        val overrides = readOverrides(db) { corruption.rule(it) }
+        val pills = readPills(db, corruption)
+        val rules = readRules(db, overrides, corruption)
+        val doses =
+            db
+                .rawQuery(
+                    "SELECT * FROM doses WHERE local_date BETWEEN ? AND ? ORDER BY scheduled_at",
+                    arrayOf(from.toString(), to.toString()),
+                ).use { cursor -> cursor.readDoses { corruption.rule(it) } }
+        DayRange(doses = doses, pills = pills, rules = rules)
+    }
+
+private fun readPills(
+    db: SQLiteDatabase,
+    corruption: Corruption,
+): List<Pill> =
+    db
+        .rawQuery("SELECT * FROM pills ORDER BY created_at, id", null)
+        .use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val id =
+                        runCatching {
+                            cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                        }.getOrNull()
+                    runCatching { cursor.toPill() }
+                        .onSuccess { add(it) }
+                        .onFailure { corruption.pill(id) }
+                }
+            }
+        }
+
+private fun readRules(
+    db: SQLiteDatabase,
+    overrides: Map<Long, Map<DayOfWeek, LocalTime>>,
+    corruption: Corruption,
+): List<AlarmRule> =
+    db.rawQuery("SELECT * FROM alarm_rules ORDER BY id", null).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                val id =
+                    runCatching {
+                        cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                    }.getOrNull()
+                runCatching {
+                    add(
+                        cursor.toAlarmRule(
+                            if (id == null) emptyMap() else overrides[id].orEmpty(),
+                        ),
+                    )
+                }.onFailure { corruption.rule(id) }
+            }
+        }
+    }
+
+private class Corruption {
+    var rows = 0
+    var unattributed = false
+    val ruleIds = mutableSetOf<Long>()
+    val pillIds = mutableSetOf<Long>()
+
+    fun rule(ruleId: Long?) {
+        rows++
+        if (ruleId == null) unattributed = true else ruleIds += ruleId
+    }
+
+    fun pill(pillId: Long?) {
+        rows++
+        if (pillId == null) unattributed = true else pillIds += pillId
+    }
+}

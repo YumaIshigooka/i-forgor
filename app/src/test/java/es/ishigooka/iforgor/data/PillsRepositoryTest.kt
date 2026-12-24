@@ -401,7 +401,7 @@ class PillsRepositoryTest {
         }
 
     @Test
-    fun `P14 clearSnooze, pendingDoses and dosesBetween respect their contracts`() =
+    fun `P14 clearSnooze, pendingDoses and dayRange respect their contracts`() =
         runBlocking {
             val (_, rule) = savePillWithRule()
             val dose = requireNotNull(repo.ensureDose(rule, at, zone))
@@ -417,9 +417,9 @@ class PillsRepositoryTest {
             )
 
             assertEquals(1, repo.pendingDoses().size)
-            assertEquals(1, repo.dosesBetween(dose.localDate, dose.localDate).size)
+            assertEquals(1, repo.dayRange(dose.localDate, dose.localDate).doses.size)
             assertTrue(
-                repo.dosesBetween(dose.localDate.plusDays(1), dose.localDate.plusDays(2)).isEmpty(),
+                repo.dayRange(dose.localDate.plusDays(1), dose.localDate.plusDays(2)).doses.isEmpty(),
             )
         }
 
@@ -444,10 +444,12 @@ class PillsRepositoryTest {
                     .none { it.id == oldDose.id },
             )
 
-            val read = repo.dosesBetween(oldDate, oldDate).single()
+            val range = repo.dayRange(oldDate, oldDate)
+            val read = range.doses.single()
 
             assertEquals(oldDose.id, read.id)
             assertEquals("Aspirin", read.archivedPillName)
+            assertTrue(range.pills.none { it.id == pillId })
         }
 
     @Test

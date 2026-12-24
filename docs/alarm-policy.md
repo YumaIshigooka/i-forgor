@@ -512,7 +512,7 @@ split and stacked, not merged wide.
 | P11 | SQL metacharacters in user text are stored as data |
 | P12 | disabling a rule drops `PENDING` doses, keeps terminal history |
 | P13 | terminal transitions are rejected; late actions from `MISSED` are allowed |
-| P14 | `clearSnooze`, `pendingDoses`, `dosesBetween` contracts |
+| P14 | `clearSnooze`, `pendingDoses`, `dayRange` contracts |
 | P15 | `ensureDose` returns null for a deleted rule and refreshes existing rows |
 | P16 | data survives closing and reopening the database |
 | P17 | null optional fields round-trip; updates keep the id |

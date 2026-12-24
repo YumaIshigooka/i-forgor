@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -28,6 +29,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.DoseAction
@@ -44,6 +48,12 @@ import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.ui.calendar.CalendarSection
+import es.ishigooka.iforgor.ui.calendar.CalendarSession
+import es.ishigooka.iforgor.ui.calendar.CalendarTime
+import es.ishigooka.iforgor.ui.calendar.PendingCalendarAction
+import es.ishigooka.iforgor.ui.calendar.SelectedDayState
+import es.ishigooka.iforgor.ui.calendar.calendarSessionSaver
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
@@ -55,16 +65,21 @@ import es.ishigooka.iforgor.ui.history.dayStateLabel
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 /**
- * The home screen: permissions, today's daily agenda, and the pills that are
- * not scheduled today.
+ * The home screen: permissions, the month calendar, the selected day's agenda
+ * and, for today, the pills that are not scheduled today.
  *
  * The list is occurrence-based, not pill-based: a pill with several reminders
- * today contributes several rows, each with its own Take state. Tapping a row
- * edits the pill; editing any one of its rows opens the same editor.
+ * on a day contributes several rows, each with its own state. Today's rows keep
+ * the take flow and edit on row tap; other days are read from the selected-day
+ * action policy and confirm an edit before it touches history. Month loading,
+ * selection and confirmation state live in [CalendarSession]; this screen is
+ * the adapter that renders its state beside the snapshot-backed today agenda.
  */
 @Composable
 fun PillsScreen(
@@ -82,6 +97,7 @@ fun PillsScreen(
     val snapshot by repository.snapshot.collectAsState()
     val clock = rememberClockTick()
     val timeFormat = rememberTimeFormat()
+    val locale = remember { Locale.getDefault() }
     val agenda = remember(snapshot, clock.now, clock.zone) { pillAgenda(snapshot, clock.now, clock.zone) }
     val pillsById = remember(snapshot.pills) { snapshot.pills.associateBy { it.id } }
     val actionState by actions.state.collectAsState()
@@ -94,12 +110,38 @@ fun PillsScreen(
         }
     var loadState by remember { mutableStateOf(LoadState.Loading) }
     var retry by remember { mutableIntStateOf(0) }
+    val calendarScope = rememberCoroutineScope()
+    val sessionSaver =
+        remember(repository, calendarScope, locale, actions) {
+            calendarSessionSaver(
+                source = repository,
+                scope = calendarScope,
+                locale = locale,
+                performAction = actions::perform,
+            )
+        }
+    val calendarSession =
+        rememberSaveable(saver = sessionSaver) {
+            CalendarSession(
+                source = repository,
+                scope = calendarScope,
+                locale = locale,
+                initialTime = CalendarTime(clock.now, clock.zone),
+                performAction = actions::perform,
+            )
+        }
+    val calendarState by calendarSession.state.collectAsState()
+
+    LaunchedEffect(calendarSession, clock.now, clock.zone) {
+        calendarSession.onTime(CalendarTime(clock.now, clock.zone))
+    }
 
     LaunchedEffect(retry) {
         loadState = LoadState.Loading
         loadState =
             try {
                 repository.refresh()
+                ensureActive()
                 LoadState.Loaded
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -110,9 +152,6 @@ fun PillsScreen(
 
     val showLoading =
         loadState == LoadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
-    val take: (DayRow) -> Unit = { row ->
-        if (!busy) actions.perform(DoseAction.TAKE, row.target)
-    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -196,19 +235,47 @@ fun PillsScreen(
             }
         }
         item {
+            CalendarSection(
+                grid = calendarState.grid,
+                month = calendarState.month,
+                failed = calendarState.monthFailed,
+                selectedDate = calendarState.selectedDate,
+                today = calendarState.today,
+                onSelectDate = calendarSession::selectDate,
+                onPreviousMonth = calendarSession::previousMonth,
+                onNextMonth = calendarSession::nextMonth,
+                onRetry = calendarSession::retry,
+            )
+        }
+        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = stringResource(R.string.pills_title),
+                    text =
+                        if (calendarState.selectedIsToday) {
+                            stringResource(R.string.pills_title)
+                        } else {
+                            formatDate(calendarState.selectedDate)
+                        },
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).semantics { heading() },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (!calendarState.selectedIsToday) {
+                    TextButton(
+                        onClick = calendarSession::goToToday,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.action_today))
+                    }
+                }
                 Button(onClick = onAdd) {
                     Text(stringResource(R.string.pill_add))
                 }
             }
         }
         when {
-            showLoading -> {
+            calendarState.selectedIsToday && showLoading -> {
                 item {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -219,54 +286,110 @@ fun PillsScreen(
                 }
             }
 
-            snapshot.pills.isEmpty() -> {
+            calendarState.selectedIsToday && snapshot.pills.isEmpty() -> {
                 item {
                     EmptyPills(onAdd = onAdd)
                 }
             }
 
-            else -> {
-                if (agenda.today.isEmpty()) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.pills_nothing_due_today),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            else ->
+                when (val selectedDay = calendarState.selectedDay) {
+                    SelectedDayState.Today -> {
+                        if (agenda.today.isEmpty()) {
+                            item {
+                                Text(
+                                    text = stringResource(R.string.pills_nothing_due_today),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        items(agenda.today, key = { it.key }) { row ->
+                            AgendaRow(
+                                row = row,
+                                pill = pillsById[row.pillId],
+                                timeFormat = timeFormat,
+                                zone = clock.zone,
+                                busy = busy,
+                                onEdit = { onEdit(row.pillId) },
+                                onTake = {
+                                    calendarSession.requestAction(row, DoseAction.TAKE)
+                                },
+                            )
+                        }
+                        if (agenda.notDue.isNotEmpty()) {
+                            item {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                Text(
+                                    text = stringResource(R.string.pills_not_due_today),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                            }
+                            items(agenda.notDue, key = { "not-due-${it.pill.id}" }) { overview ->
+                                NotDuePillRow(
+                                    overview = overview,
+                                    now = clock.now,
+                                    zone = clock.zone,
+                                    onEdit = { onEdit(overview.pill.id) },
+                                )
+                            }
+                        }
+                    }
+
+                    SelectedDayState.Loading -> Unit
+
+                    SelectedDayState.Failed -> {
+                        item {
+                            Text(
+                                text = stringResource(R.string.calendar_day_load_failed),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+
+                    is SelectedDayState.Loaded -> {
+                        if (selectedDay.rows.isEmpty()) {
+                            item {
+                                Text(
+                                    text = stringResource(R.string.calendar_nothing_on_day),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            items(
+                                selectedDay.rows,
+                                key = { "selected-${it.row.key}" },
+                            ) { dayRow ->
+                                SelectedDayDoseRow(
+                                    row = dayRow.row,
+                                    pill = dayRow.pill,
+                                    timeFormat = timeFormat,
+                                    zone = clock.zone,
+                                    busy = busy,
+                                    onAction = { action ->
+                                        calendarSession.requestAction(dayRow.row, action)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
-                items(agenda.today, key = { it.key }) { row ->
-                    AgendaRow(
-                        row = row,
-                        pill = pillsById[row.pillId],
-                        timeFormat = timeFormat,
-                        zone = clock.zone,
-                        busy = busy,
-                        onEdit = { onEdit(row.pillId) },
-                        onTake = { take(row) },
-                    )
-                }
-                if (agenda.notDue.isNotEmpty()) {
-                    item {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        Text(
-                            text = stringResource(R.string.pills_not_due_today),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                    }
-                    items(agenda.notDue, key = { "not-due-${it.pill.id}" }) { overview ->
-                        NotDuePillRow(
-                            overview = overview,
-                            now = clock.now,
-                            zone = clock.zone,
-                            onEdit = { onEdit(overview.pill.id) },
-                        )
-                    }
-                }
-            }
         }
+    }
+
+    calendarState.pendingAction?.let { pending ->
+        PendingCalendarActionDialog(
+            pending = pending,
+            busy = busy,
+            onConfirm = calendarSession::confirmAction,
+            onDismiss = {
+                if (!busy) calendarSession.dismissAction()
+            },
+        )
     }
 }
 
@@ -282,11 +405,7 @@ private fun AgendaRow(
 ) {
     val taken = row.state == DayState.TAKEN
     val time = timeFormat.format(row.dueAt.atZone(zone).toLocalTime())
-    val pillName =
-        when (val label = row.pillLabel) {
-            is PillLabel.Named -> label.name
-            PillLabel.Deleted -> stringResource(R.string.pill_deleted)
-        }
+    val pillName = pillLabelText(row.pillLabel)
     val pillDetails = if (pill != null) details(pill) else ""
     val stateLabel = dayStateLabel(row.state)
     val editLabel = stringResource(R.string.pill_edit, pillName)
@@ -366,6 +485,129 @@ private fun AgendaRow(
             }
         }
     }
+}
+
+@Composable
+private fun SelectedDayDoseRow(
+    row: DayRow,
+    pill: Pill?,
+    timeFormat: TimeFormat,
+    zone: ZoneId,
+    busy: Boolean,
+    onAction: (DoseAction) -> Unit,
+) {
+    val time = timeFormat.format(row.dueAt.atZone(zone).toLocalTime())
+    val pillName = pillLabelText(row.pillLabel)
+    val pillDetails = if (pill != null) details(pill) else ""
+    val stateLabel = dayStateLabel(row.state)
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = time,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.widthIn(min = 64.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = pillName,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (pillDetails.isNotEmpty()) {
+                        Text(
+                            text = pillDetails,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = stateLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (row.actions.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.actions.forEach { action ->
+                        val label = dayActionLabel(action, row.late)
+                        val description =
+                            stringResource(R.string.calendar_action_content, label, pillName, time)
+                        TextButton(
+                            onClick = { onAction(action) },
+                            enabled = !busy,
+                            modifier = Modifier.semantics { contentDescription = description },
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun pillLabelText(label: PillLabel): String =
+    when (label) {
+        is PillLabel.Named -> label.name
+        PillLabel.Deleted -> stringResource(R.string.pill_deleted)
+    }
+
+@Composable
+private fun dayActionLabel(
+    action: DoseAction,
+    late: Boolean,
+): String =
+    when (action) {
+        DoseAction.TAKE ->
+            stringResource(
+                if (late) R.string.notification_taken_late else R.string.notification_taken,
+            )
+
+        DoseAction.SKIP -> stringResource(R.string.notification_skip)
+        DoseAction.SNOOZE -> stringResource(R.string.action_snooze)
+    }
+
+@Composable
+private fun PendingCalendarActionDialog(
+    pending: PendingCalendarAction,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val pillName = pillLabelText(pending.row.pillLabel)
+    val date = formatDate(pending.date)
+    val message =
+        when (pending.action) {
+            DoseAction.TAKE -> stringResource(R.string.calendar_confirm_take, pillName, date)
+            DoseAction.SKIP -> stringResource(R.string.calendar_confirm_skip, pillName, date)
+            DoseAction.SNOOZE -> stringResource(R.string.calendar_confirm_snooze, pillName, date)
+        }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.calendar_confirm_title)) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !busy) {
+                Text(dayActionLabel(pending.action, pending.row.late))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 @Composable

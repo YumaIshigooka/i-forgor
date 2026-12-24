@@ -253,4 +253,55 @@ class PillsRepositoryRetentionTest {
             assertEquals(1, repo.current().corruptRows)
             assertEquals(setOf(rule.id), repo.current().corruptRuleIds)
         }
+
+    @Test
+    fun `generation advances on writes but not on reads or an idempotent ensure`() =
+        runBlocking {
+            val initial = repo.generation.value
+            val (_, rule) = pillWithRule()
+            val afterPill = repo.generation.value
+            assertTrue(afterPill > initial)
+
+            repo.refresh()
+            assertEquals(afterPill, repo.generation.value)
+            repo.dayRange(today.minusDays(1), today.plusDays(1))
+            assertEquals(afterPill, repo.generation.value)
+
+            val dose = ensureDose(rule, today)
+            val afterDose = repo.generation.value
+            assertTrue(afterDose > afterPill)
+
+            assertEquals(dose, ensureDose(rule, today))
+            assertEquals(afterDose, repo.generation.value)
+
+            assertTrue(repo.markTaken(dose, clock.instant()))
+            assertTrue(repo.generation.value > afterDose)
+        }
+
+    @Test
+    fun `an aged terminal write advances generation while the snapshot stays equal`() =
+        runBlocking {
+            val (_, rule) = pillWithRule()
+            val oldDate = today.minusDays(60)
+            val oldDose = ensureDose(rule, oldDate)
+            terminal(oldDose, DoseStatus.MISSED)
+            repo.refresh()
+            assertTrue(repo.current().doses.none { it.id == oldDose })
+
+            val beforeSnapshot = repo.current()
+            val beforeGeneration = repo.generation.value
+
+            assertTrue(repo.markTaken(oldDose, clock.instant()))
+
+            assertEquals(beforeSnapshot, repo.current())
+            assertTrue(repo.generation.value > beforeGeneration)
+            assertEquals(
+                DoseStatus.TAKEN,
+                repo
+                    .dayRange(oldDate, oldDate)
+                    .doses
+                    .single()
+                    .status,
+            )
+        }
 }
