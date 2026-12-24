@@ -288,10 +288,12 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
             .performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            runBlocking { targetApp.container.repository.refresh() }
-            targetApp.container.repository
-                .dose(seeded.dose.id)
-                ?.status == DoseStatus.TAKEN
+            runBlocking {
+                targetApp.container.repository.refresh()
+                targetApp.container.repository
+                    .dose(seeded.dose.id)
+                    ?.status == DoseStatus.TAKEN
+            }
         }
 
         scrollTo(hasText(formatMonth(YearMonth.from(yesterday))))
