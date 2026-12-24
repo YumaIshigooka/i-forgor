@@ -73,7 +73,7 @@ internal fun Cursor.toPill(): Pill =
             getStringOrNull("ring_style")?.let { raw ->
                 RingStyle.entries.firstOrNull { it.name == raw }
                     ?: error("Unknown ring style: $raw")
-            } ?: RingStyle.NOTIFICATION,
+            } ?: RingStyle.DEFAULT,
         active = getInt(getColumnIndexOrThrow("active")) != 0,
     )
 

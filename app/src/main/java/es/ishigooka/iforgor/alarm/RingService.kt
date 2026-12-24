@@ -125,7 +125,7 @@ class RingService : Service() {
                 val begin =
                     app.container.ringSession.begin(
                         requestDoses.map { it.id },
-                        Instant.now().plusSeconds(
+                        app.container.time.now().plusSeconds(
                             app.container.settings.settings.value.ringTimeoutSeconds
                                 .toLong(),
                         ),
@@ -302,7 +302,8 @@ class RingService : Service() {
         val app = application as IForgorApp
         timeout =
             serviceScope.launch {
-                val remaining = Duration.between(Instant.now(), deadline).toMillis().coerceAtLeast(0)
+                val remaining =
+                    Duration.between(app.container.time.now(), deadline).toMillis().coerceAtLeast(0)
                 delay(remaining)
                 // Read the ids at fire time so a merged ring times out every
                 // dose it covers.

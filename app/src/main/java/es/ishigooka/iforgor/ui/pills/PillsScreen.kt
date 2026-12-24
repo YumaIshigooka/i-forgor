@@ -48,6 +48,7 @@ import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.calendar.CalendarSection
 import es.ishigooka.iforgor.ui.calendar.CalendarSession
 import es.ishigooka.iforgor.ui.calendar.CalendarTime
@@ -93,9 +94,10 @@ fun PillsScreen(
     onEdit: (Long) -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    time: AppTime = AppTime.Default,
 ) {
     val snapshot by repository.snapshot.collectAsState()
-    val clock = rememberClockTick()
+    val clock = rememberClockTick(time)
     val timeFormat = rememberTimeFormat()
     val locale = remember { Locale.getDefault() }
     val agenda = remember(snapshot, clock.now, clock.zone) { pillAgenda(snapshot, clock.now, clock.zone) }
@@ -104,19 +106,23 @@ fun PillsScreen(
     val busy = actionState is DoseActionState.Running
     val actionError =
         when (actionState) {
-            is DoseActionState.Rejected -> stringResource(R.string.history_action_rejected)
+            DoseActionState.Idle,
+            DoseActionState.Running,
+            -> null
+
+            DoseActionState.Rejected -> stringResource(R.string.history_action_rejected)
             is DoseActionState.Failed -> stringResource(R.string.history_action_failed)
-            else -> null
         }
     var loadState by remember { mutableStateOf(LoadState.Loading) }
     var retry by remember { mutableIntStateOf(0) }
     val calendarScope = rememberCoroutineScope()
     val sessionSaver =
-        remember(repository, calendarScope, locale, actions) {
+        remember(repository, calendarScope, locale, actions, time) {
             calendarSessionSaver(
                 source = repository,
                 scope = calendarScope,
                 locale = locale,
+                initialTime = { CalendarTime(time.now(), time.zone()) },
                 performAction = actions::perform,
             )
         }

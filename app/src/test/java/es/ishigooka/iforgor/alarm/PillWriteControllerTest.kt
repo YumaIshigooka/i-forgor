@@ -1,6 +1,8 @@
 package es.ishigooka.iforgor.alarm
 
 import es.ishigooka.iforgor.data.PillEdit
+import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.RingStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -40,7 +42,10 @@ class PillWriteControllerTest {
 
         controller.save(PillEdit(name = "Aspirin"))
 
-        assertEquals(WriteState.Saved(WriteKind.SAVE, 7L), controller.state.value)
+        assertEquals(
+            WriteState(kind = WriteKind.SAVE, outcome = WriteOutcome.Saved(7L)),
+            controller.state.value,
+        )
         assertEquals(1, writer.saves)
     }
 
@@ -51,7 +56,10 @@ class PillWriteControllerTest {
 
         controller.save(PillEdit(name = "Aspirin"))
 
-        assertEquals(WriteState.Failed(WriteKind.SAVE, failure), controller.state.value)
+        assertEquals(
+            WriteState(kind = WriteKind.SAVE, outcome = WriteOutcome.Failed(failure)),
+            controller.state.value,
+        )
     }
 
     @Test
@@ -61,7 +69,10 @@ class PillWriteControllerTest {
 
         controller.save(PillEdit(name = "Aspirin"))
 
-        assertEquals(WriteState.SavedNotArmed(WriteKind.SAVE, 7L), controller.state.value)
+        assertEquals(
+            WriteState(kind = WriteKind.SAVE, outcome = WriteOutcome.SavedNotArmed(7L, failure)),
+            controller.state.value,
+        )
     }
 
     @Test
@@ -73,7 +84,10 @@ class PillWriteControllerTest {
 
         assertEquals(1, writer.deletes)
         assertEquals(true, writer.deleteHistory)
-        assertEquals(WriteState.Saved(WriteKind.DELETE, 7L), controller.state.value)
+        assertEquals(
+            WriteState(kind = WriteKind.DELETE, outcome = WriteOutcome.Saved(7L)),
+            controller.state.value,
+        )
     }
 
     @Test
@@ -83,6 +97,12 @@ class PillWriteControllerTest {
 
         controller.consume()
 
-        assertEquals(WriteState.Idle, controller.state.value)
+        assertEquals(WriteState(), controller.state.value)
+    }
+
+    @Test
+    fun `presentation defaults stay aligned across the edit and stored pill`() {
+        assertEquals(RingStyle.DEFAULT, PillEdit(name = "Aspirin").preferences.ringStyle)
+        assertEquals(RingStyle.DEFAULT, Pill(name = "Aspirin").ringStyle)
     }
 }

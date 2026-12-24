@@ -14,6 +14,7 @@ import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,7 @@ class BackupFlowTest {
     private val zone: ZoneId = ZoneId.of("Europe/Madrid")
     private val now: Instant = Instant.parse("2026-12-07T07:00:00Z")
     private val clock: Clock = Clock.fixed(now, zone)
+    private val time: AppTime = AppTime.fixed(clock, zone)
     private val uri: Uri = Uri.parse("content://test/backup")
 
     @Before
@@ -67,7 +69,7 @@ class BackupFlowTest {
         context = ApplicationProvider.getApplicationContext()
         context.deleteSharedPreferences("alarm_settings")
         db = Db(context, name = null)
-        repository = PillsRepository(db, clock)
+        repository = PillsRepository(db, time)
         settings = SettingsStore(context)
         files = FakeFiles()
         runtime =
@@ -75,11 +77,10 @@ class BackupFlowTest {
                 context = context,
                 repository = repository,
                 settings = settings,
-                scheduler = AlarmScheduler(context),
+                scheduler = AlarmScheduler(context, time),
                 notifications = NotificationCenter(context),
                 ringSession = RingSession(),
-                clock = clock,
-                zoneProvider = { zone },
+                time = time,
             )
         controller =
             BackupController(

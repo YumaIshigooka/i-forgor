@@ -8,7 +8,7 @@ import android.content.Intent
 import android.os.Build
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Occurrence
-import java.time.Clock
+import es.ishigooka.iforgor.time.AppTime
 import java.time.Instant
 
 /**
@@ -17,7 +17,7 @@ import java.time.Instant
  */
 class AlarmScheduler(
     private val context: Context,
-    private val clock: Clock = Clock.systemDefaultZone(),
+    private val time: AppTime = AppTime.Default,
 ) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
@@ -47,7 +47,7 @@ class AlarmScheduler(
 
     fun scheduleSnooze(dose: Dose) {
         val until = dose.snoozedUntil ?: return
-        if (!until.isAfter(Instant.now(clock))) return
+        if (!until.isAfter(time.now())) return
         cancelSnooze(dose.id)
         arm(until, snoozeIntent(dose.id))
     }

@@ -8,6 +8,8 @@ import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.Schedule
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +18,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -107,7 +108,7 @@ data class DosePlanOutcome(
  */
 class PillsRepository(
     private val helper: Db,
-    private val clock: Clock = Clock.systemDefaultZone(),
+    private val time: AppTime = AppTime.Default,
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
 ) : SnapshotSource,
     CalendarSource,
@@ -135,7 +136,7 @@ class PillsRepository(
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
     private fun reloadLocked(publish: Boolean = true) {
-        _snapshot.value = readSnapshot(helper.writableDatabase, clock, retentionDays)
+        _snapshot.value = readSnapshot(helper.writableDatabase, time, retentionDays)
         _loaded.value = true
         if (publish) _generation.update { it + 1 }
     }
@@ -148,7 +149,8 @@ class PillsRepository(
      * Removed rules and rules whose schedule changed lose their `PENDING`
      * doses (O1/O2); terminal history is never touched. Prefer [applyPillEdit]
      * from UI code — this method trusts the caller for every pill column and
-     * for the complete rule set.
+     * for the complete rule set. A new rule with no explicit start is bounded
+     * at its first upcoming occurrence by the write seam.
      */
     suspend fun savePill(
         pill: Pill,
@@ -314,7 +316,7 @@ class PillsRepository(
      */
     suspend fun markTaken(
         doseId: Long,
-        at: Instant = Instant.now(),
+        at: Instant = time.now(),
     ): Boolean = setStatus(doseId, DoseStatus.TAKEN, at, userActionFrom)
 
     /**
@@ -323,7 +325,7 @@ class PillsRepository(
      */
     suspend fun markSkipped(
         doseId: Long,
-        at: Instant = Instant.now(),
+        at: Instant = time.now(),
     ): Boolean = setStatus(doseId, DoseStatus.SKIPPED, at, userActionFrom)
 
     /**
@@ -331,7 +333,7 @@ class PillsRepository(
      */
     suspend fun markMissed(
         doseId: Long,
-        at: Instant = Instant.now(),
+        at: Instant = time.now(),
     ): Boolean = setStatus(doseId, DoseStatus.MISSED, at, missedFrom)
 
     private suspend fun setStatus(
@@ -378,15 +380,15 @@ class PillsRepository(
         until: Instant,
         auto: Boolean,
         expectedAutoSnoozeCount: Int? = null,
-        now: Instant = Instant.now(),
+        now: Instant = time.now(),
     ): Boolean =
         locked {
             require(until.isAfter(now)) { "snooze target must be in the future" }
-            val observedCount =
+            val casCount =
                 if (auto) {
                     requireNotNull(expectedAutoSnoozeCount) {
                         "auto snooze requires the observed autoSnoozeCount"
-                    }
+                    }.toLong()
                 } else {
                     null
                 }
@@ -410,9 +412,7 @@ class PillsRepository(
                     statement.bindLong(3, if (auto) 1L else 0L)
                     statement.bindLong(4, doseId)
                     statement.bindString(5, DoseStatus.PENDING.name)
-                    if (auto) {
-                        statement.bindLong(6, observedCount!!.toLong())
-                    }
+                    casCount?.let { statement.bindLong(6, it) }
                     statement.executeUpdateDelete()
                 }
             if (updated > 0) reloadLocked()
@@ -673,7 +673,7 @@ class PillsRepository(
         val values =
             pillValues(
                 pill = pill,
-                createdAt = if (pill.id == 0L) System.currentTimeMillis() else null,
+                createdAt = if (pill.id == 0L) time.now().toEpochMilli() else null,
             )
         return if (pill.id == 0L) {
             db.insertOrThrow("pills", null, values)
@@ -721,6 +721,11 @@ class PillsRepository(
      * Writes the edited rules, deletes only [removedRuleIds], and drops the
      * `PENDING` doses of a rule whose schedule changed.
      *
+     * A new rule with no explicit course start is bounded at its first
+     * upcoming occurrence here, at the rule-writing seam, so every write path
+     * gets the R7 guard. Rules that already have an id keep a null start for
+     * legacy compatibility.
+     *
      * [existing] is the lenient view of the stored rules: a corrupt row is
      * absent there and therefore never deleted by omission.
      */
@@ -731,9 +736,20 @@ class PillsRepository(
         removedRuleIds: Set<Long>,
         existing: Map<Long, AlarmRule>,
     ) {
-        val editedIds = rules.map { it.id }.toSet()
+        val now = time.now()
+        val zone = time.zone()
+        val boundRules =
+            rules.map { rule ->
+                if (rule.id == 0L && rule.startDate == null) {
+                    val start = Schedule.firstUpcomingDate(rule, now, zone)
+                    if (start != null) rule.copy(startDate = start) else rule
+                } else {
+                    rule
+                }
+            }
+        val editedIds = boundRules.map { it.id }.toSet()
         val duplicateIds =
-            rules
+            boundRules
                 .map { it.id }
                 .filter { it != 0L }
                 .groupingBy { it }
@@ -745,7 +761,7 @@ class PillsRepository(
             "a rule cannot be edited and removed at once: ${removedRuleIds.intersect(editedIds)}"
         }
 
-        for (rule in rules) {
+        for (rule in boundRules) {
             require(rule.pillId == 0L || rule.pillId == pillId) {
                 "rule ${rule.id} is labelled for pill ${rule.pillId}, not $pillId"
             }
@@ -770,7 +786,7 @@ class PillsRepository(
             db.delete("alarm_rules", "id = ?", arrayOf(ruleId.toString()))
         }
 
-        for (rule in rules) {
+        for (rule in boundRules) {
             val old = existing[rule.id]
             if (old != null && scheduleChanged(old, rule)) {
                 deletePendingDoses(db, "rule_id = ?", arrayOf(rule.id.toString()))

@@ -5,8 +5,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Resolves rule occurrences against the dose rows once for Today, the widget
- * and the alarm planner.
+ * Resolves rule occurrences against the dose rows once for Today, the calendar,
+ * the widget, the pill overview and the alarm planner.
  *
  * A rule occurrence is identified by its rule and local date; that is the
  * database's uniqueness rule too. A row with the same identity is [PENDING]

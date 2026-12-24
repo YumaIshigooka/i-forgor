@@ -16,6 +16,7 @@ import es.ishigooka.iforgor.backup.ContentResolverBackupFiles
 import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
+import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -27,14 +28,15 @@ class AppContainer(
     context: Context,
     val appScope: CoroutineScope,
 ) {
+    val time = AppTime()
     val db = Db(context)
-    val repository = PillsRepository(db)
+    val repository = PillsRepository(db, time)
     val settings = SettingsStore(context)
-    val widgets = WidgetUpdater(context, repository, appScope, settings.settings)
-    val scheduler = AlarmScheduler(context)
+    val widgets = WidgetUpdater(context, repository, appScope, settings.settings, time)
+    val scheduler = AlarmScheduler(context, time)
     val notifications = NotificationCenter(context)
     val ringSession = RingSession()
-    val runtime = AlarmRuntime(context, repository, settings, scheduler, notifications, ringSession)
+    val runtime = AlarmRuntime(context, repository, settings, scheduler, notifications, ringSession, time)
     val scheduleEditor = ScheduleEditor(repository, runtime)
     val pillWrites = PillWriteController(scheduleEditor, appScope)
     val settingsWrites = SettingsWriteController(runtime, appScope)

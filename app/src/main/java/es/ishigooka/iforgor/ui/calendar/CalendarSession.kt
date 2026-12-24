@@ -36,10 +36,6 @@ data class CalendarTime(
 ) {
     val today: LocalDate
         get() = now.atZone(zone).toLocalDate()
-
-    companion object {
-        fun now(): CalendarTime = CalendarTime(Instant.now(), ZoneId.systemDefault())
-    }
 }
 
 /** The navigation state saved across recreation; the loaded month is not saved. */
@@ -346,6 +342,7 @@ fun calendarSessionSaver(
     source: CalendarSource,
     scope: CoroutineScope,
     locale: Locale,
+    initialTime: () -> CalendarTime,
     performAction: (DoseAction, DoseTarget) -> Unit,
 ): Saver<CalendarSession, Any> =
     listSaver(
@@ -363,7 +360,7 @@ fun calendarSessionSaver(
                 source = source,
                 scope = scope,
                 locale = locale,
-                initialTime = CalendarTime.now(),
+                initialTime = initialTime(),
                 initialSelection =
                     CalendarSelection(
                         selectedDate = LocalDate.ofEpochDay(saved[0] as Long),

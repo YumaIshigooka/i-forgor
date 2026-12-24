@@ -10,6 +10,7 @@ import android.util.Log
 import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.WIDGET_MISSED_GRACE_HOURS
+import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.timeFormat
 import kotlinx.coroutines.CancellationException
@@ -21,8 +22,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.Instant
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -41,9 +40,8 @@ class WidgetUpdater(
     private val source: SnapshotSource,
     private val scope: CoroutineScope,
     private val settings: StateFlow<AlarmSettings> = MutableStateFlow(AlarmSettings()),
-    private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
+    private val time: AppTime = AppTime.Default,
     private val timeFormatProvider: () -> TimeFormat = { timeFormat(context) },
-    private val nowProvider: () -> Instant = { Instant.now() },
 ) {
     private val appContext = context.applicationContext
     private val renderMutex = Mutex()
@@ -101,8 +99,8 @@ class WidgetUpdater(
                     WidgetDisplay.Loaded(
                         widgetState(
                             source.current(),
-                            now = nowProvider(),
-                            zone = zoneProvider(),
+                            now = time.now(),
+                            zone = time.zone(),
                             limit = settings.value.widgetMaxItems,
                         ),
                     )
@@ -122,7 +120,7 @@ class WidgetUpdater(
                 appContext,
                 display,
                 timeFormatProvider(),
-                zoneProvider(),
+                time.zone(),
             )
         ids.forEach { id -> manager.updateAppWidget(id, views) }
         scheduleDailyRefresh()
@@ -134,8 +132,8 @@ class WidgetUpdater(
     }
 
     private fun scheduleDailyRefresh() {
-        val now = nowProvider()
-        val zone = zoneProvider()
+        val now = time.now()
+        val zone = time.zone()
         val today = now.atZone(zone).toLocalDate()
         val graceEnd =
             today

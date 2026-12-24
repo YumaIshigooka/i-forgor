@@ -16,6 +16,7 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -47,12 +48,13 @@ class BackupImportRuntimeTest {
     private lateinit var notificationManager: NotificationManager
     private val zone: ZoneId = ZoneId.of("Europe/Madrid")
     private val now: Instant = Instant.parse("2026-12-07T07:00:00Z")
+    private val time: AppTime = AppTime.fixed(Clock.fixed(now, zone))
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null)
-        repository = PillsRepository(db, Clock.fixed(now, zone))
+        repository = PillsRepository(db, time)
         settingsStore = SettingsStore(context)
         notifications = NotificationCenter(context)
         notifications.createChannels()
@@ -63,11 +65,10 @@ class BackupImportRuntimeTest {
                 context = context,
                 repository = repository,
                 settings = settingsStore,
-                scheduler = AlarmScheduler(context),
+                scheduler = AlarmScheduler(context, time),
                 notifications = notifications,
                 ringSession = RingSession(),
-                clock = Clock.fixed(now, zone),
-                zoneProvider = { zone },
+                time = time,
             )
     }
 

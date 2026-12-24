@@ -4,8 +4,8 @@ import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.domain.OccurrenceResolver
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.Schedule
 import java.time.Instant
 import java.time.ZoneId
 
@@ -47,10 +47,8 @@ fun pillsOverview(
     zone: ZoneId,
 ): PillsOverview {
     val rulesByPill = snapshot.rules.groupBy { it.pillId }
-    val pendingByPill =
-        snapshot.doses
-            .filter { it.status == DoseStatus.PENDING }
-            .groupBy { it.pillId }
+    val dosesByPill = snapshot.doses.groupBy { it.pillId }
+    val resolver = OccurrenceResolver(snapshot.doses, zone)
     val pills =
         snapshot.pills
             .sortedBy { it.name.lowercase() }
@@ -61,9 +59,9 @@ fun pillsOverview(
                         statusOf(
                             pill = pill,
                             rules = rulesByPill[pill.id].orEmpty(),
-                            pending = pendingByPill[pill.id].orEmpty(),
+                            doses = dosesByPill[pill.id].orEmpty(),
                             now = now,
-                            zone = zone,
+                            resolver = resolver,
                         ),
                 )
             }
@@ -73,21 +71,23 @@ fun pillsOverview(
 private fun statusOf(
     pill: Pill,
     rules: List<AlarmRule>,
-    pending: List<Dose>,
+    doses: List<Dose>,
     now: Instant,
-    zone: ZoneId,
+    resolver: OccurrenceResolver,
 ): PillStatus {
     val enabled = rules.filter { it.enabled }
     if (!pill.active || (rules.isNotEmpty() && enabled.isEmpty())) return PillStatus.Paused
 
     var due = false
     val candidates = mutableListOf<Instant>()
-    for (dose in pending) {
+    for (dose in doses) {
+        if (dose.status != DoseStatus.PENDING) continue
         val at = dose.snoozedUntil ?: dose.scheduledAt
         if (at.isAfter(now)) candidates += at else due = true
     }
     for (rule in enabled) {
-        Schedule.nextOccurrence(rule, now, zone)?.let { candidates += it }
+        val resolved = resolver.next(rule, now) ?: continue
+        if (resolved.dose == null) candidates += resolved.occurrence.scheduledAt
     }
     return when {
         due -> PillStatus.DueNow

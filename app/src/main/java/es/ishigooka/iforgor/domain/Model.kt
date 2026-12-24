@@ -6,7 +6,15 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** How an alarm presents itself when it fires. */
-enum class RingStyle { FULL_SCREEN, NOTIFICATION }
+enum class RingStyle {
+    FULL_SCREEN,
+    NOTIFICATION,
+    ;
+
+    companion object {
+        val DEFAULT = FULL_SCREEN
+    }
+}
 
 enum class DoseStatus { PENDING, TAKEN, SKIPPED, MISSED }
 
@@ -23,7 +31,7 @@ data class Pill(
     val stockCount: Int? = null,
     val unitsPerDose: Int = 1,
     val soundPath: String? = null,
-    val ringStyle: RingStyle = RingStyle.FULL_SCREEN,
+    val ringStyle: RingStyle = RingStyle.DEFAULT,
     val active: Boolean = true,
 ) {
     init {

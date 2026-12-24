@@ -31,8 +31,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.SettingsOutcome
 import es.ishigooka.iforgor.alarm.SettingsWriteController
-import es.ishigooka.iforgor.alarm.SettingsWriteState
 import es.ishigooka.iforgor.domain.AlarmSettings
 import kotlin.math.roundToInt
 
@@ -60,17 +60,18 @@ fun SettingsScreen(
     var autoBase by rememberSaveable { mutableIntStateOf(draft.autoSnoozeBaseMinutes) }
     var autoMax by rememberSaveable { mutableIntStateOf(draft.autoSnoozeMax) }
     var widgetMax by rememberSaveable { mutableIntStateOf(draft.widgetMaxItems) }
-    val state by writes.state.collectAsState()
-    val busy = state is SettingsWriteState.Running
+    val writeState by writes.state.collectAsState()
+    val outcome = writeState.outcome
+    val busy = writeState.running
     val error =
-        when (state) {
-            is SettingsWriteState.Failed -> stringResource(R.string.error_save)
-            is SettingsWriteState.SavedNotArmed -> stringResource(R.string.error_save_not_armed)
-            else -> null
+        when (outcome) {
+            null, SettingsOutcome.Saved -> null
+            is SettingsOutcome.Failed -> stringResource(R.string.error_save)
+            is SettingsOutcome.SavedNotArmed -> stringResource(R.string.error_save_not_armed)
         }
 
-    LaunchedEffect(state) {
-        if (state is SettingsWriteState.Saved) {
+    LaunchedEffect(outcome) {
+        if (outcome is SettingsOutcome.Saved) {
             writes.consume()
             onClose()
         }

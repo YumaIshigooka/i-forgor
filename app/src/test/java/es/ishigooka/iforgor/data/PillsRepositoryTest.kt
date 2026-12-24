@@ -12,6 +12,7 @@ import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
 import es.ishigooka.iforgor.domain.TimeoutDecision
+import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,6 +31,7 @@ import org.robolectric.annotation.Config
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -47,7 +49,7 @@ class PillsRepositoryTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null) // in-memory
-        repo = PillsRepository(db, clock)
+        repo = PillsRepository(db, AppTime.fixed(clock))
     }
 
     @After
@@ -98,6 +100,35 @@ class PillsRepositoryTest {
             val savedRule = snapshot.rules.single()
             assertEquals(LocalTime.of(8, 0), savedRule.defaultTime)
             assertEquals(LocalTime.of(10, 0), savedRule.overrides[DayOfWeek.SATURDAY])
+        }
+
+    @Test
+    fun `R7 new rules are bounded at the write seam while legacy rules stay null`() =
+        runBlocking {
+            val pillId =
+                repo.savePill(
+                    pill(),
+                    listOf(
+                        AlarmRule(defaultTime = LocalTime.of(8, 0)),
+                        AlarmRule(defaultTime = LocalTime.of(20, 0)),
+                    ),
+                )
+            repo.refresh()
+            val saved = repo.snapshot.value.rules
+            assertEquals(LocalDate.of(2026, 12, 8), saved.single { it.defaultTime == LocalTime.of(8, 0) }.startDate)
+            assertEquals(LocalDate.of(2026, 12, 7), saved.single { it.defaultTime == LocalTime.of(20, 0) }.startDate)
+
+            repo.savePill(
+                pill().copy(id = pillId),
+                listOf(saved.single { it.defaultTime == LocalTime.of(8, 0) }.copy(startDate = null)),
+            )
+            repo.refresh()
+
+            assertNull(
+                repo.snapshot.value.rules
+                    .single()
+                    .startDate,
+            )
         }
 
     @Test
@@ -468,7 +499,7 @@ class PillsRepositoryTest {
             val (pillId, rule) = savePillWithRule()
             val dose = requireNotNull(repo.ensureDose(rule, at, zone))
 
-            val fresh = PillsRepository(db, clock)
+            val fresh = PillsRepository(db, AppTime.fixed(clock))
             val existing = requireNotNull(fresh.ensureDose(rule, at, zone))
             assertEquals(dose.id, existing.id)
             assertEquals(1, fresh.snapshot.value.doses.size)
@@ -483,7 +514,7 @@ class PillsRepositoryTest {
             val name = "reopen-${System.nanoTime()}.db"
             val fileDb = Db(context, name)
             try {
-                val fileRepo = PillsRepository(fileDb, clock)
+                val fileRepo = PillsRepository(fileDb, AppTime.fixed(clock))
                 fileRepo.savePill(pill("Aspirin"), listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
                 fileRepo.refresh()
                 assertEquals(1, fileRepo.snapshot.value.pills.size)
@@ -493,7 +524,7 @@ class PillsRepositoryTest {
 
             val reopened = Db(context, name)
             try {
-                val reopenedRepo = PillsRepository(reopened, clock)
+                val reopenedRepo = PillsRepository(reopened, AppTime.fixed(clock))
                 reopenedRepo.refresh()
                 assertEquals(1, reopenedRepo.snapshot.value.pills.size)
                 assertEquals(

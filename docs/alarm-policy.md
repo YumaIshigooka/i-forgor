@@ -173,8 +173,10 @@ On boot, app update, time set, or timezone change:
    `OccurrenceResolver`, the same module that resolves Today, the widget and the
    next alarm. A newly saved rule with no explicit course start begins at its
    first upcoming occurrence, so boot catch-up cannot invent history for a day
-   before the rule existed. If the row exists but the occurrence moved in
-   the current zone, reschedule it preserving `snoozedUntil` and
+   before the rule existed. The repository's rule-writing seam applies that
+   boundary to every new rule; the editor form is not the owner of the policy.
+   If the row exists but the occurrence moved in the current zone, reschedule
+   it preserving `snoozedUntil` and
    `autoSnoozeCount`; a future snooze is never dropped. A normal (unsnoozed)
    dose that is already due keeps its due instant when the move would put its
    occurrence in the future, so a live ring still times out against it.

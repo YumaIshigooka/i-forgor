@@ -66,7 +66,16 @@ fun BackupScreen(
             when (state) {
                 is BackupState.Checking -> R.string.backup_checking
                 is BackupState.Importing -> R.string.backup_importing
-                else -> R.string.backup_import_action
+
+                BackupState.Idle,
+                is BackupState.Exporting,
+                is BackupState.Exported,
+                is BackupState.ExportFailed,
+                is BackupState.NeedsConfirmation,
+                BackupState.Imported,
+                BackupState.ImportedNotArmed,
+                is BackupState.ImportFailed,
+                -> R.string.backup_import_action
             },
         )
     val status = backupStatusText(state)
@@ -212,7 +221,15 @@ private fun backupStatusText(state: BackupState): String? =
                 when (state.problem) {
                     BackupError.TOO_LARGE -> R.string.backup_export_too_large
                     BackupError.INVALID_DATA -> R.string.backup_export_invalid
-                    else -> R.string.backup_export_failed
+
+                    null,
+                    BackupError.READ_FAILED,
+                    BackupError.WRITE_FAILED,
+                    BackupError.INVALID_FORMAT,
+                    BackupError.INVALID_VERSION,
+                    BackupError.OLDER_VERSION,
+                    BackupError.NEWER_VERSION,
+                    -> R.string.backup_export_failed
                 },
             )
 

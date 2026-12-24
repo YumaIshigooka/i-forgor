@@ -9,8 +9,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import es.ishigooka.iforgor.AppContainer
-import es.ishigooka.iforgor.alarm.SettingsWriteState
-import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.ui.backup.BackupScreen
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.settings.SettingsScreen
@@ -39,8 +37,8 @@ fun PillApp(
     val settingsWriteState by container.settingsWrites.state.collectAsState()
     val backupState by container.backup.state.collectAsState()
     val settings by container.settings.settings.collectAsState()
-    val pillBusy = pillWriteState is WriteState.Running
-    val settingsBusy = settingsWriteState is SettingsWriteState.Running
+    val pillBusy = pillWriteState.running
+    val settingsBusy = settingsWriteState.running
     val backupBusy = backupState.busy
 
     BackHandler(enabled = route !is HomeRoute.List) {
@@ -57,7 +55,10 @@ fun PillApp(
                     route = HomeRoute.Settings
                 }
 
-            else ->
+            HomeRoute.List,
+            HomeRoute.NewPill,
+            is HomeRoute.EditPill,
+            ->
                 if (!pillBusy) {
                     container.pillWrites.consume()
                     route = HomeRoute.List
@@ -128,6 +129,7 @@ fun PillApp(
                     container.settingsWrites.consume()
                     route = HomeRoute.Settings
                 },
+                time = container.time,
                 modifier = modifier,
             )
         }
