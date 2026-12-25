@@ -3,7 +3,6 @@ package es.ishigooka.iforgor.ui.pills
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +16,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +43,8 @@ import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
-import es.ishigooka.iforgor.data.PillsRepository
+import es.ishigooka.iforgor.data.CalendarSource
+import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.calendar.CalendarSection
@@ -59,14 +57,13 @@ import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
+import es.ishigooka.iforgor.ui.common.snapshotReadGate
 import es.ishigooka.iforgor.ui.history.DayRow
 import es.ishigooka.iforgor.ui.history.DayState
 import es.ishigooka.iforgor.ui.history.PillLabel
 import es.ishigooka.iforgor.ui.history.dayStateLabel
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ensureActive
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -81,10 +78,13 @@ import java.util.Locale
  * action policy and confirm an edit before it touches history. Month loading,
  * selection and confirmation state live in [CalendarSession]; this screen is
  * the adapter that renders its state beside the snapshot-backed today agenda.
+ * The shared read gate owns loading and failure presentation; the retry starts
+ * the source's shared display read.
  */
 @Composable
 fun PillsScreen(
-    repository: PillsRepository,
+    snapshotSource: SnapshotSource,
+    calendarSource: CalendarSource,
     actions: DoseActionController,
     permissions: Permissions,
     onRequestNotifications: () -> Unit,
@@ -96,7 +96,9 @@ fun PillsScreen(
     modifier: Modifier = Modifier,
     time: AppTime = AppTime.Default,
 ) {
-    val snapshot by repository.snapshot.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snapshot by snapshotSource.snapshot.collectAsState()
+    val readState by snapshotSource.readState.collectAsState()
     val clock = rememberClockTick(time)
     val timeFormat = rememberTimeFormat()
     val locale = remember { Locale.getDefault() }
@@ -113,14 +115,11 @@ fun PillsScreen(
             DoseActionState.Rejected -> stringResource(R.string.history_action_rejected)
             is DoseActionState.Failed -> stringResource(R.string.history_action_failed)
         }
-    var loadState by remember { mutableStateOf(LoadState.Loading) }
-    var retry by remember { mutableIntStateOf(0) }
-    val calendarScope = rememberCoroutineScope()
     val sessionSaver =
-        remember(repository, calendarScope, locale, actions, time) {
+        remember(calendarSource, scope, locale, actions, time) {
             calendarSessionSaver(
-                source = repository,
-                scope = calendarScope,
+                source = calendarSource,
+                scope = scope,
                 locale = locale,
                 initialTime = { CalendarTime(time.now(), time.zone()) },
                 performAction = actions::perform,
@@ -129,8 +128,8 @@ fun PillsScreen(
     val calendarSession =
         rememberSaveable(saver = sessionSaver) {
             CalendarSession(
-                source = repository,
-                scope = calendarScope,
+                source = calendarSource,
+                scope = scope,
                 locale = locale,
                 initialTime = CalendarTime(clock.now, clock.zone),
                 performAction = actions::perform,
@@ -142,22 +141,16 @@ fun PillsScreen(
         calendarSession.onTime(CalendarTime(clock.now, clock.zone))
     }
 
-    LaunchedEffect(retry) {
-        loadState = LoadState.Loading
-        loadState =
-            try {
-                repository.refresh()
-                ensureActive()
-                LoadState.Loaded
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                LoadState.Failed
-            }
+    if (
+        snapshotReadGate(
+            readState = readState,
+            errorMessage = stringResource(R.string.pills_load_failed),
+            onRetry = { snapshotSource.refreshDisplay() },
+            modifier = modifier,
+        )
+    ) {
+        return
     }
-
-    val showLoading =
-        loadState == LoadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -207,21 +200,6 @@ fun PillsScreen(
                     )
                     TextButton(onClick = { actions.consume() }) {
                         Text(stringResource(R.string.action_dismiss))
-                    }
-                }
-            }
-        }
-        if (loadState == LoadState.Failed) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.pills_load_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { retry++ }) {
-                        Text(stringResource(R.string.action_retry))
                     }
                 }
             }
@@ -281,17 +259,6 @@ fun PillsScreen(
             }
         }
         when {
-            calendarState.selectedIsToday && showLoading -> {
-                item {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-            }
-
             calendarState.selectedIsToday && snapshot.pills.isEmpty() -> {
                 item {
                     EmptyPills(onAdd = onAdd)
@@ -714,5 +681,3 @@ private fun EmptyPills(onAdd: () -> Unit) {
         }
     }
 }
-
-private enum class LoadState { Loading, Loaded, Failed }

@@ -6,19 +6,17 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import es.ishigooka.iforgor.data.SnapshotReadState
 import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.WIDGET_MISSED_GRACE_HOURS
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.timeFormat
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,57 +43,39 @@ class WidgetUpdater(
 ) {
     private val appContext = context.applicationContext
     private val renderMutex = Mutex()
-    private var loadFailed = false
     private var started = false
 
     fun start() {
         if (started) return
         started = true
         scope.launch {
-            // Wait for a successful read, then follow the published snapshot.
-            // Before that the widget keeps the initial "Loading" layout rather
-            // than painting the placeholder snapshot as an empty schedule.
-            source.loaded.first { it }
-            source.snapshot.collect { render(clearError = true) }
+            source.snapshot.collect { render() }
+        }
+        scope.launch {
+            source.readState.collect { render() }
         }
         scope.launch {
             // The widget item limit lives in settings; a change must redraw
             // the widget without waiting for the next database emission. Skip
             // the initial value: the snapshot path already renders it.
-            settings.drop(1).collect { render(clearError = false) }
+            settings.drop(1).collect { render() }
         }
     }
 
     /** Reloads the source and redraws every widget instance for this provider. */
     suspend fun refresh() {
-        val failed =
-            try {
-                source.refresh()
-                false
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                Log.w(TAG, "widget snapshot refresh failed", error)
-                true
-            }
-        renderMutex.withLock {
-            loadFailed = failed
-            renderLocked()
-        }
+        source.refreshDisplay().join()
+        render()
     }
 
-    private suspend fun render(clearError: Boolean) {
-        renderMutex.withLock {
-            if (clearError) loadFailed = false
-            renderLocked()
-        }
-    }
+    private suspend fun render() = renderMutex.withLock { renderLocked() }
 
     private fun renderLocked() {
         val display =
-            when {
-                loadFailed -> WidgetDisplay.Failed
-                source.loaded.value ->
+            when (source.readState.value) {
+                SnapshotReadState.Loading -> WidgetDisplay.Loading
+                SnapshotReadState.Failed -> WidgetDisplay.Failed
+                SnapshotReadState.Loaded ->
                     WidgetDisplay.Loaded(
                         widgetState(
                             source.current(),
@@ -104,7 +84,6 @@ class WidgetUpdater(
                             limit = settings.value.widgetMaxItems,
                         ),
                     )
-                else -> WidgetDisplay.Loading
             }
         val manager = AppWidgetManager.getInstance(appContext)
         val ids =
@@ -165,7 +144,6 @@ class WidgetUpdater(
         )
 
     private companion object {
-        const val TAG = "WidgetUpdater"
         const val DAILY_REFRESH_REQUEST = 390_001
     }
 }

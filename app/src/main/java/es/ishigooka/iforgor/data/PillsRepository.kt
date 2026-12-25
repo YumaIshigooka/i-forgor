@@ -10,11 +10,15 @@ import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.Schedule
 import es.ishigooka.iforgor.time.AppTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -103,6 +107,11 @@ data class DosePlanOutcome(
  * held, giving derived reads an invalidation signal that does not depend on a
  * structurally different snapshot.
  *
+ * The source owns the display read state. [refreshDisplay] runs one joinable
+ * read in [readScope] for every reader; [refresh] remains the separate barrier
+ * read for the alarm pipeline. Any failed read is recorded in [readState] and
+ * keeps the last published snapshot.
+ *
  * Multi-step writes use explicit transactions. Single-row writes use
  * conditional SQL so a stale caller cannot rewrite terminal history.
  */
@@ -110,6 +119,7 @@ class PillsRepository(
     private val helper: Db,
     private val time: AppTime = AppTime.Default,
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
+    private val readScope: CoroutineScope,
 ) : SnapshotSource,
     CalendarSource,
     BackupStore {
@@ -118,8 +128,8 @@ class PillsRepository(
     private val _snapshot = MutableStateFlow(Snapshot())
     override val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
 
-    private val _loaded = MutableStateFlow(false)
-    override val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    private val _readState = MutableStateFlow(SnapshotReadState.Loading)
+    override val readState: StateFlow<SnapshotReadState> = _readState.asStateFlow()
 
     private val _generation = MutableStateFlow(0L)
     override val generation: StateFlow<Long> = _generation.asStateFlow()
@@ -133,12 +143,42 @@ class PillsRepository(
 
     override suspend fun refresh() = locked { reloadLocked(publish = false) }
 
+    private val displayReadLock = Any()
+    private var displayRead: Job? = null
+
+    override fun refreshDisplay(): Job =
+        synchronized(displayReadLock) {
+            val current = displayRead
+            if (current != null && current.isActive) {
+                current
+            } else {
+                readScope
+                    .launch {
+                        if (_readState.value != SnapshotReadState.Loaded) {
+                            _readState.value = SnapshotReadState.Loading
+                        }
+                        try {
+                            locked { reloadLocked(publish = false) }
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Throwable) {
+                            // reloadLocked recorded the failure for every reader.
+                        }
+                    }.also { displayRead = it }
+            }
+        }
+
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
     private fun reloadLocked(publish: Boolean = true) {
-        _snapshot.value = readSnapshot(helper.writableDatabase, time, retentionDays)
-        _loaded.value = true
-        if (publish) _generation.update { it + 1 }
+        try {
+            _snapshot.value = readSnapshot(helper.writableDatabase, time, retentionDays)
+            _readState.value = SnapshotReadState.Loaded
+            if (publish) _generation.update { it + 1 }
+        } catch (error: Throwable) {
+            _readState.value = SnapshotReadState.Failed
+            throw error
+        }
     }
 
     // ---------------------------------------------------------------- pills

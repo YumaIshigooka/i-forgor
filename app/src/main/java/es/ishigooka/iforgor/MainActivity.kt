@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
+import es.ishigooka.iforgor.data.SnapshotReadState
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.pills.PillApp
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
@@ -47,6 +48,11 @@ class MainActivity : ComponentActivity() {
         val app = application as IForgorApp
         if (savedInstanceState == null) {
             app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
+        } else if (app.container.repository.readState.value != SnapshotReadState.Loaded) {
+            // A process-death restore starts with a fresh container and no
+            // snapshot; a rotation keeps the published snapshot and does not
+            // read again.
+            app.container.repository.refreshDisplay()
         }
         setContent {
             IForgorTheme {

@@ -12,6 +12,7 @@ import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
 import es.ishigooka.iforgor.domain.TimeoutDecision
+import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -49,7 +50,7 @@ class PillsRepositoryTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null) // in-memory
-        repo = PillsRepository(db, AppTime.fixed(clock))
+        repo = PillsRepository(db, AppTime.fixed(clock), readScope = testReadScope())
     }
 
     @After
@@ -484,13 +485,13 @@ class PillsRepositoryTest {
         }
 
     @Test
-    fun `the snapshot reports loaded only after a successful read`() =
+    fun `the snapshot reports loading until a successful read`() =
         runBlocking {
-            assertFalse(repo.loaded.value)
+            assertEquals(SnapshotReadState.Loading, repo.readState.value)
 
             repo.refresh()
 
-            assertTrue(repo.loaded.value)
+            assertEquals(SnapshotReadState.Loaded, repo.readState.value)
         }
 
     @Test
@@ -499,7 +500,7 @@ class PillsRepositoryTest {
             val (pillId, rule) = savePillWithRule()
             val dose = requireNotNull(repo.ensureDose(rule, at, zone))
 
-            val fresh = PillsRepository(db, AppTime.fixed(clock))
+            val fresh = PillsRepository(db, AppTime.fixed(clock), readScope = testReadScope())
             val existing = requireNotNull(fresh.ensureDose(rule, at, zone))
             assertEquals(dose.id, existing.id)
             assertEquals(1, fresh.snapshot.value.doses.size)
@@ -514,7 +515,8 @@ class PillsRepositoryTest {
             val name = "reopen-${System.nanoTime()}.db"
             val fileDb = Db(context, name)
             try {
-                val fileRepo = PillsRepository(fileDb, AppTime.fixed(clock))
+                val fileRepo =
+                    PillsRepository(fileDb, AppTime.fixed(clock), readScope = testReadScope())
                 fileRepo.savePill(pill("Aspirin"), listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))))
                 fileRepo.refresh()
                 assertEquals(1, fileRepo.snapshot.value.pills.size)
@@ -524,7 +526,8 @@ class PillsRepositoryTest {
 
             val reopened = Db(context, name)
             try {
-                val reopenedRepo = PillsRepository(reopened, AppTime.fixed(clock))
+                val reopenedRepo =
+                    PillsRepository(reopened, AppTime.fixed(clock), readScope = testReadScope())
                 reopenedRepo.refresh()
                 assertEquals(1, reopenedRepo.snapshot.value.pills.size)
                 assertEquals(

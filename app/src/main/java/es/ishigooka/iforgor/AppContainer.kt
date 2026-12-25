@@ -30,7 +30,7 @@ class AppContainer(
 ) {
     val time = AppTime()
     val db = Db(context)
-    val repository = PillsRepository(db, time)
+    val repository = PillsRepository(db, time, readScope = appScope)
     val settings = SettingsStore(context)
     val widgets = WidgetUpdater(context, repository, appScope, settings.settings, time)
     val scheduler = AlarmScheduler(context, time)

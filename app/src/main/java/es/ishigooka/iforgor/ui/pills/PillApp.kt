@@ -97,7 +97,7 @@ fun PillApp(
         HomeRoute.NewPill, is HomeRoute.EditPill -> {
             PillEditorScreen(
                 pillId = (current as? HomeRoute.EditPill)?.pillId,
-                repository = container.repository,
+                snapshotSource = container.repository,
                 pillWrites = container.pillWrites,
                 onClose = {
                     container.pillWrites.consume()
@@ -109,7 +109,8 @@ fun PillApp(
 
         HomeRoute.List -> {
             PillsScreen(
-                repository = container.repository,
+                snapshotSource = container.repository,
+                calendarSource = container.repository,
                 actions = container.doseActions,
                 permissions = permissions,
                 onRequestNotifications = onRequestNotifications,

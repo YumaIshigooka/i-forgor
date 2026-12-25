@@ -23,7 +23,7 @@ sealed interface DoseActionState {
     ) : DoseActionState
 }
 
-/** The runtime surface the list actions use; implemented by [AlarmRuntime]. */
+/** The runtime surface dose actions use; implemented by [AlarmRuntime]. */
 interface DoseActionRuntime {
     suspend fun onAction(
         action: UserAction,

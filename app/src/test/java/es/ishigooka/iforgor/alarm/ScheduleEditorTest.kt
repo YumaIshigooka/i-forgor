@@ -6,6 +6,7 @@ import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.testReadScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -40,7 +41,7 @@ class ScheduleEditorTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Db(context, name = null)
-        repository = PillsRepository(db)
+        repository = PillsRepository(db, readScope = testReadScope())
     }
 
     @After

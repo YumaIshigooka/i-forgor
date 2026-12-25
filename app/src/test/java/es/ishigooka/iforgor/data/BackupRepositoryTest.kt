@@ -8,6 +8,7 @@ import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
+import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -41,7 +42,7 @@ class BackupRepositoryTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null)
-        repository = PillsRepository(db, AppTime.fixed(clock))
+        repository = PillsRepository(db, AppTime.fixed(clock), readScope = testReadScope())
     }
 
     @After
@@ -197,7 +198,7 @@ class BackupRepositoryTest {
             try {
                 val first = Db(context, name)
                 try {
-                    val firstRepository = PillsRepository(first, AppTime.fixed(clock))
+                    val firstRepository = PillsRepository(first, AppTime.fixed(clock), readScope = testReadScope())
                     firstRepository.replaceBackup(source)
                     val imported = firstRepository.readBackup()
                     assertEquals(source, imported.database)
@@ -208,7 +209,9 @@ class BackupRepositoryTest {
 
                 val reopened = Db(context, name)
                 try {
-                    val imported = PillsRepository(reopened, AppTime.fixed(clock)).readBackup()
+                    val imported =
+                        PillsRepository(reopened, AppTime.fixed(clock), readScope = testReadScope())
+                            .readBackup()
                     assertEquals(source, imported.database)
                     assertEquals(0, imported.skippedRows)
                 } finally {

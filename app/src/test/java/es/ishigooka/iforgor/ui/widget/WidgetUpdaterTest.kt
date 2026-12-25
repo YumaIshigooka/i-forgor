@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.data.Snapshot
+import es.ishigooka.iforgor.data.SnapshotReadState
 import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -38,19 +40,29 @@ import java.util.Locale
 class WidgetUpdaterTest {
     private class FakeSource : SnapshotSource {
         val snapshots = MutableStateFlow(Snapshot())
-        val loadedState = MutableStateFlow(false)
+        val readStates = MutableStateFlow(SnapshotReadState.Loading)
         var refreshFailure: Throwable? = null
 
         override val snapshot: StateFlow<Snapshot> = snapshots
 
-        override val loaded: StateFlow<Boolean> = loadedState
+        override val readState: StateFlow<SnapshotReadState> = readStates
 
         override fun current(): Snapshot = snapshots.value
 
         override suspend fun refresh() {
             refreshFailure?.let { throw it }
-            loadedState.value = true
+            readStates.value = SnapshotReadState.Loaded
         }
+
+        override fun refreshDisplay() =
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                readStates.value =
+                    if (refreshFailure != null) {
+                        SnapshotReadState.Failed
+                    } else {
+                        SnapshotReadState.Loaded
+                    }
+            }
     }
 
     private lateinit var context: Context
@@ -147,7 +159,7 @@ class WidgetUpdaterTest {
     fun `a snapshot emission after load updates the widget`() {
         updater.start()
 
-        source.loadedState.value = true
+        source.readStates.value = SnapshotReadState.Loaded
         source.snapshots.value = snapshotWithAspirin()
 
         assertEquals("Aspirin", firstPillText())
@@ -155,7 +167,7 @@ class WidgetUpdaterTest {
 
     @Test
     fun `changing the widget item limit redraws the widget`() {
-        source.loadedState.value = true
+        source.readStates.value = SnapshotReadState.Loaded
         source.snapshots.value = snapshotWithThreeDoses()
 
         updater.start()

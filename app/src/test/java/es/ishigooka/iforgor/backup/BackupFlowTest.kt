@@ -14,6 +14,7 @@ import es.ishigooka.iforgor.data.SettingsStore
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,7 @@ class BackupFlowTest {
         context = ApplicationProvider.getApplicationContext()
         context.deleteSharedPreferences("alarm_settings")
         db = Db(context, name = null)
-        repository = PillsRepository(db, time)
+        repository = PillsRepository(db, time, readScope = testReadScope())
         settings = SettingsStore(context)
         files = FakeFiles()
         runtime =

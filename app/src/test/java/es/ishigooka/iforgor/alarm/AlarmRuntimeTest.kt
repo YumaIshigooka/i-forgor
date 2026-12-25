@@ -12,6 +12,7 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.UserAction
+import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -50,7 +51,7 @@ class AlarmRuntimeTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null)
-        repository = PillsRepository(db, time)
+        repository = PillsRepository(db, time, readScope = testReadScope())
         notifications = NotificationCenter(context)
         notifications.createChannels()
         ringSession = RingSession()
@@ -593,7 +594,7 @@ class AlarmRuntimeTest {
             val localDb = Db(context, name = null)
             var currentZone = madrid
             val localTime = AppTime(nowProvider = { now }, zoneProvider = { currentZone })
-            val localRepository = PillsRepository(localDb, localTime)
+            val localRepository = PillsRepository(localDb, localTime, readScope = testReadScope())
             val localRuntime =
                 AlarmRuntime(
                     context = context,

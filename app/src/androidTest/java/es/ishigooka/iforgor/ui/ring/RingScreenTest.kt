@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.instrumented.FailingSnapshotSource
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.SeededDose
 import es.ishigooka.iforgor.instrumented.seedDose
@@ -51,6 +52,10 @@ class RingScreenTest : InstrumentedAppTest() {
                     RingRoute(
                         ids = listOf(doseId),
                         locked = locked,
+                        snapshotSource = targetApp.container.repository,
+                        settings = targetApp.container.settings.settings,
+                        actions = targetApp.container.runtime,
+                        time = targetApp.container.time,
                         onClose = onClose,
                     )
                 }
@@ -173,5 +178,33 @@ class RingScreenTest : InstrumentedAppTest() {
         composeRule.waitUntil(timeoutMillis = 5_000) { closed.get() }
 
         composeRule.onNodeWithText(targetApp.getString(R.string.ring_empty)).assertIsDisplayed()
+    }
+
+    @Test
+    fun ringReadFailureOffersRetryAndClose() {
+        val source = FailingSnapshotSource()
+        val closed = AtomicBoolean(false)
+        composeRule.setContent {
+            IForgorTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    RingRoute(
+                        ids = listOf(1L),
+                        locked = false,
+                        snapshotSource = source,
+                        settings = targetApp.container.settings.settings,
+                        actions = targetApp.container.runtime,
+                        time = targetApp.container.time,
+                        onClose = { closed.set(true) },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(targetApp.getString(R.string.ring_load_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_retry)).performClick()
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_close)).performClick()
+
+        assertEquals(1, source.retries)
+        assertTrue(closed.get())
     }
 }

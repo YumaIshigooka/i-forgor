@@ -90,7 +90,7 @@ it and uploads the unsigned artifact.
 | `data/` | SQLite schema and repository; transactions, state machine, snapshot, versioned backup JSON |
 | `backup/` | SAF document I/O and the app-scoped export/import confirmation flow |
 | `alarm/` | AlarmManager, boot receiver, ring service, notifications, runtime |
-| `ui/` | Compose theme, permission card, pill/editor/settings/backup/ring screens and the home-screen widget |
+| `ui/` | Compose theme, permission card, pill/editor/settings/backup/ring screens and the home-screen widget; leaf screens take narrow read and controller interfaces, and the snapshot read state lives at the data seam |
 | `docs/` | alarm contract and roadmap, persistence decisions, testing standard, device matrix |
 
 ## Documentation
