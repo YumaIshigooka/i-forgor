@@ -129,8 +129,3 @@ signing environment and tag rules.
   Custom ring sounds are not backed up; restored pills use the system alarm sound.
 - Terminal doses older than 30 days are not in the snapshot; the calendar loads
   them on demand and exported backups include them.
-
-## License
-
-No license has been chosen yet. The repository is private and pre-alpha; a
-license will be added before any distribution.
