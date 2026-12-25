@@ -45,7 +45,8 @@ class DoseActionControllerTest {
     }
 
     private val runtime = FakeRuntime()
-    private val controller = DoseActionController(runtime, CoroutineScope(Dispatchers.Unconfined))
+    private val runner = DoseActionRunner(CoroutineScope(Dispatchers.Unconfined))
+    private val controller = DoseActionController(runtime, runner)
 
     @Test
     fun `take applies and returns to idle`() {

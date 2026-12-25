@@ -19,7 +19,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -30,17 +29,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.alarm.RingActions
+import es.ishigooka.iforgor.alarm.DoseActionOutcome
+import es.ishigooka.iforgor.alarm.RingActionController
+import es.ishigooka.iforgor.alarm.RingActionKind
+import es.ishigooka.iforgor.alarm.RingActionState
 import es.ishigooka.iforgor.domain.AlarmSettings
-import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.read.SnapshotReadState
 import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.snapshotReadGate
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 /** Full-screen ring surface for FULL_SCREEN pills; notification taps also land here. */
 class RingActivity : ComponentActivity() {
@@ -76,7 +75,7 @@ class RingActivity : ComponentActivity() {
                     locked = locked,
                     snapshotReads = app.container.homeReads,
                     settings = app.container.settings.settings,
-                    actions = app.container.runtime,
+                    actions = app.container.ringActions,
                     time = app.container.time,
                     onClose = { finish() },
                 )
@@ -112,40 +111,38 @@ internal fun RingRoute(
     locked: Boolean,
     snapshotReads: SnapshotReads,
     settings: StateFlow<AlarmSettings>,
-    actions: RingActions,
+    actions: RingActionController,
     time: AppTime,
     onClose: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val snapshot by snapshotReads.snapshot.collectAsState()
     val readState by snapshotReads.readState.collectAsState()
     val currentSettings by settings.collectAsState()
-    var busy by remember { mutableStateOf(false) }
+    val actionState by actions.state.collectAsState()
     var showSnoozeUntil by remember { mutableStateOf(false) }
-    var snoozeRejected by remember { mutableStateOf(false) }
-    var actionFailed by remember { mutableStateOf(false) }
+    val busy = actionState is RingActionState.Running
+    val finished = actionState as? RingActionState.Finished
+    val actionError =
+        when {
+            finished == null || finished.kind == RingActionKind.SNOOZE_UNTIL -> null
+            finished.outcome == DoseActionOutcome.Rejected -> stringResource(R.string.ring_action_failed)
+            finished.outcome is DoseActionOutcome.Failed -> stringResource(R.string.history_action_failed)
+            else -> null
+        }
+    val snoozeRejected =
+        finished?.kind == RingActionKind.SNOOZE_UNTIL &&
+            finished.outcome == DoseActionOutcome.Rejected
+    val snoozeFailed =
+        finished?.kind == RingActionKind.SNOOZE_UNTIL &&
+            finished.outcome is DoseActionOutcome.Failed
 
     val view = remember(snapshot, ids) { ringView(snapshot, ids) }
 
-    /** Closes only when the runtime applied the action; a rejection keeps the ring up. */
-    fun submit(
-        onRejected: () -> Unit = { actionFailed = true },
-        action: suspend () -> Boolean,
-    ) {
-        if (busy) return
-        busy = true
-        actionFailed = false
-        scope.launch {
-            val applied =
-                try {
-                    action()
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Throwable) {
-                    false
-                }
-            busy = false
-            if (applied) onClose() else onRejected()
+    LaunchedEffect(actionState) {
+        val state = actionState as? RingActionState.Finished ?: return@LaunchedEffect
+        if (state.outcome == DoseActionOutcome.Applied) {
+            actions.consume()
+            onClose()
         }
     }
 
@@ -198,37 +195,29 @@ internal fun RingRoute(
                 )
             }
         }
-        if (actionFailed) {
+        if (actionError != null) {
             Text(
-                text = stringResource(R.string.ring_action_failed),
+                text = actionError,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
         Button(
-            onClick = {
-                submit {
-                    actions.onAction(UserAction.TAKEN, ids.toLongArray()) > 0
-                }
-            },
+            onClick = { actions.take(ids.toLongArray()) },
             enabled = !busy,
         ) {
             Text(stringResource(R.string.notification_taken))
         }
         Button(
-            onClick = {
-                submit {
-                    actions.onSnooze(ids.toLongArray()).applied
-                }
-            },
+            onClick = { actions.snooze(ids.toLongArray()) },
             enabled = !busy,
         ) {
             Text(stringResource(R.string.notification_snooze, currentSettings.defaultSnoozeMinutes))
         }
         Button(
             onClick = {
-                snoozeRejected = false
+                actions.consumeError()
                 showSnoozeUntil = true
             },
             enabled = !busy,
@@ -236,11 +225,7 @@ internal fun RingRoute(
             Text(stringResource(R.string.snooze_until_action))
         }
         Button(
-            onClick = {
-                submit {
-                    actions.onAction(UserAction.SKIPPED, ids.toLongArray()) > 0
-                }
-            },
+            onClick = { actions.skip(ids.toLongArray()) },
             enabled = !busy,
         ) {
             Text(stringResource(R.string.notification_skip))
@@ -255,20 +240,16 @@ internal fun RingRoute(
                     .plusSeconds(currentSettings.defaultSnoozeMinutes * 60L),
             pendingDoses = view.pendingDoses,
             rejected = snoozeRejected,
+            failed = snoozeFailed,
             busy = busy,
-            onTargetChanged = { snoozeRejected = false },
+            onTargetChanged = { actions.consumeError() },
             onConfirm = { until ->
-                submit(
-                    action = {
-                        actions.onSnoozeUntil(ids.toLongArray(), until).applied
-                    },
-                    onRejected = { snoozeRejected = true },
-                )
+                actions.snoozeUntil(ids.toLongArray(), until)
             },
             onDismiss = {
                 if (!busy) {
+                    actions.consumeError()
                     showSnoozeUntil = false
-                    snoozeRejected = false
                 }
             },
             appTime = time,

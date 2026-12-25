@@ -54,7 +54,7 @@ class RingScreenTest : InstrumentedAppTest() {
                         locked = locked,
                         snapshotReads = targetApp.container.homeReads,
                         settings = targetApp.container.settings.settings,
-                        actions = targetApp.container.runtime,
+                        actions = targetApp.container.ringActions,
                         time = targetApp.container.time,
                         onClose = onClose,
                     )
@@ -192,7 +192,7 @@ class RingScreenTest : InstrumentedAppTest() {
                         locked = false,
                         snapshotReads = source,
                         settings = targetApp.container.settings.settings,
-                        actions = targetApp.container.runtime,
+                        actions = targetApp.container.ringActions,
                         time = targetApp.container.time,
                         onClose = { closed.set(true) },
                     )

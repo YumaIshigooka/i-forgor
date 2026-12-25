@@ -1,12 +1,9 @@
 package es.ishigooka.iforgor.alarm
 
 import es.ishigooka.iforgor.domain.UserAction
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.time.Instant
 
 /** The outcome of one row action from the list. */
@@ -40,12 +37,14 @@ interface DoseActionRuntime {
 }
 
 /**
- * Runs per-dose actions in the application scope, so a rotation cannot cancel
- * a take/skip/snooze between the action check and the write.
+ * The list-facing half of the shared app-scoped dose-action seam.
+ *
+ * Writes run through [DoseActionRunner], so a rotation cannot cancel a
+ * take/skip/snooze between the action check and the write.
  */
 class DoseActionController(
     private val runtime: DoseActionRuntime,
-    private val scope: CoroutineScope,
+    private val runner: DoseActionRunner,
 ) {
     private val _state = MutableStateFlow<DoseActionState>(DoseActionState.Idle)
     val state: StateFlow<DoseActionState> = _state.asStateFlow()
@@ -104,17 +103,17 @@ class DoseActionController(
     }
 
     private fun execute(action: suspend () -> Boolean) {
-        if (_state.value is DoseActionState.Running) return
-        _state.value = DoseActionState.Running
-        scope.launch {
-            _state.value =
-                try {
-                    if (action()) DoseActionState.Idle else DoseActionState.Rejected
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (error: Throwable) {
-                    DoseActionState.Failed(error)
-                }
-        }
+        runner.submit(
+            onStarted = { _state.value = DoseActionState.Running },
+            write = action,
+            onOutcome = { outcome ->
+                _state.value =
+                    when (outcome) {
+                        DoseActionOutcome.Applied -> DoseActionState.Idle
+                        DoseActionOutcome.Rejected -> DoseActionState.Rejected
+                        is DoseActionOutcome.Failed -> DoseActionState.Failed(outcome.cause)
+                    }
+            },
+        )
     }
 }

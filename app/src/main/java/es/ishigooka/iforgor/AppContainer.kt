@@ -6,8 +6,10 @@ import android.util.Log
 import es.ishigooka.iforgor.alarm.AlarmRuntime
 import es.ishigooka.iforgor.alarm.AlarmScheduler
 import es.ishigooka.iforgor.alarm.DoseActionController
+import es.ishigooka.iforgor.alarm.DoseActionRunner
 import es.ishigooka.iforgor.alarm.NotificationCenter
 import es.ishigooka.iforgor.alarm.PillWriteController
+import es.ishigooka.iforgor.alarm.RingActionController
 import es.ishigooka.iforgor.alarm.RingSession
 import es.ishigooka.iforgor.alarm.ScheduleEditor
 import es.ishigooka.iforgor.alarm.SettingsWriteController
@@ -44,7 +46,9 @@ class AppContainer(
     val scheduleEditor = ScheduleEditor(repository, runtime)
     val pillWrites = PillWriteController(scheduleEditor, appScope)
     val settingsWrites = SettingsWriteController(runtime, appScope)
-    val doseActions = DoseActionController(runtime, appScope)
+    private val doseActionRunner = DoseActionRunner(appScope)
+    val doseActions = DoseActionController(runtime, doseActionRunner)
+    val ringActions = RingActionController(runtime, doseActionRunner)
     val backup =
         BackupController(
             store = repository,

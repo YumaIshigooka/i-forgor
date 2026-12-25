@@ -57,6 +57,7 @@ fun SnoozeUntilDialog(
     initialTarget: Instant,
     pendingDoses: List<Dose>,
     rejected: Boolean,
+    failed: Boolean = false,
     busy: Boolean,
     onTargetChanged: () -> Unit,
     onConfirm: (Instant) -> Unit,
@@ -109,12 +110,16 @@ fun SnoozeUntilDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (rejected || !target.isAfter(now)) {
+                val error =
+                    when {
+                        rejected -> R.string.snooze_rejected
+                        failed -> R.string.history_action_failed
+                        !target.isAfter(now) -> R.string.snooze_target_past
+                        else -> null
+                    }
+                if (error != null) {
                     Text(
-                        text =
-                            stringResource(
-                                if (rejected) R.string.snooze_rejected else R.string.snooze_target_past,
-                            ),
+                        text = stringResource(error),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
