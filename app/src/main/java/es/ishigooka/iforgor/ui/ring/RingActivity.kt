@@ -33,6 +33,7 @@ import es.ishigooka.iforgor.alarm.DoseActionOutcome
 import es.ishigooka.iforgor.alarm.RingActionController
 import es.ishigooka.iforgor.alarm.RingActionKind
 import es.ishigooka.iforgor.alarm.RingActionState
+import es.ishigooka.iforgor.alarm.finishedFor
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.read.SnapshotReadState
 import es.ishigooka.iforgor.read.SnapshotReads
@@ -40,11 +41,13 @@ import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.snapshotReadGate
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.flow.StateFlow
+import java.util.UUID
 
 /** Full-screen ring surface for FULL_SCREEN pills; notification taps also land here. */
 class RingActivity : ComponentActivity() {
     private var doseIds by mutableStateOf<List<Long>>(emptyList())
     private var locked by mutableStateOf(false)
+    private var sessionId by mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +68,11 @@ class RingActivity : ComponentActivity() {
         locked = keyguardManager.isKeyguardLocked
         doseIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
         val app = application as IForgorApp
+        val restoredSession = savedInstanceState?.getString(KEY_RING_SESSION)
+        sessionId = restoredSession ?: UUID.randomUUID().toString()
+        if (restoredSession == null) {
+            app.container.ringActions.startRing()
+        }
         if (app.container.homeReads.readState.value != SnapshotReadState.Loaded) {
             app.container.homeReads.retry()
         }
@@ -73,6 +81,7 @@ class RingActivity : ComponentActivity() {
                 RingRoute(
                     ids = doseIds,
                     locked = locked,
+                    sessionId = sessionId,
                     snapshotReads = app.container.homeReads,
                     settings = app.container.settings.settings,
                     actions = app.container.ringActions,
@@ -91,7 +100,17 @@ class RingActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        doseIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
+        val newIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
+        if (newIds != doseIds) {
+            sessionId = UUID.randomUUID().toString()
+            (application as IForgorApp).container.ringActions.startRing()
+        }
+        doseIds = newIds
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_RING_SESSION, sessionId)
     }
 
     private val keyguardManager: KeyguardManager
@@ -102,6 +121,7 @@ class RingActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_DOSE_IDS = "dose_ids"
+        private const val KEY_RING_SESSION = "ring_session"
     }
 }
 
@@ -109,6 +129,7 @@ class RingActivity : ComponentActivity() {
 internal fun RingRoute(
     ids: List<Long>,
     locked: Boolean,
+    sessionId: String,
     snapshotReads: SnapshotReads,
     settings: StateFlow<AlarmSettings>,
     actions: RingActionController,
@@ -119,9 +140,9 @@ internal fun RingRoute(
     val readState by snapshotReads.readState.collectAsState()
     val currentSettings by settings.collectAsState()
     val actionState by actions.state.collectAsState()
+    val busy by actions.busy.collectAsState()
     var showSnoozeUntil by remember { mutableStateOf(false) }
-    val busy = actionState is RingActionState.Running
-    val finished = actionState as? RingActionState.Finished
+    val finished = actionState.finishedFor(sessionId)
     val actionError =
         when {
             finished == null || finished.kind == RingActionKind.SNOOZE_UNTIL -> null
@@ -138,10 +159,9 @@ internal fun RingRoute(
 
     val view = remember(snapshot, ids) { ringView(snapshot, ids) }
 
-    LaunchedEffect(actionState) {
-        val state = actionState as? RingActionState.Finished ?: return@LaunchedEffect
-        if (state.outcome == DoseActionOutcome.Applied) {
-            actions.consume()
+    LaunchedEffect(finished) {
+        if (finished?.outcome == DoseActionOutcome.Applied) {
+            actions.consume(sessionId)
             onClose()
         }
     }
@@ -204,20 +224,20 @@ internal fun RingRoute(
             )
         }
         Button(
-            onClick = { actions.take(ids.toLongArray()) },
+            onClick = { actions.take(sessionId, ids.toLongArray()) },
             enabled = !busy,
         ) {
             Text(stringResource(R.string.notification_taken))
         }
         Button(
-            onClick = { actions.snooze(ids.toLongArray()) },
+            onClick = { actions.snooze(sessionId, ids.toLongArray()) },
             enabled = !busy,
         ) {
             Text(stringResource(R.string.notification_snooze, currentSettings.defaultSnoozeMinutes))
         }
         Button(
             onClick = {
-                actions.consumeError()
+                actions.consumeError(sessionId)
                 showSnoozeUntil = true
             },
             enabled = !busy,
@@ -225,7 +245,7 @@ internal fun RingRoute(
             Text(stringResource(R.string.snooze_until_action))
         }
         Button(
-            onClick = { actions.skip(ids.toLongArray()) },
+            onClick = { actions.skip(sessionId, ids.toLongArray()) },
             enabled = !busy,
         ) {
             Text(stringResource(R.string.notification_skip))
@@ -242,13 +262,13 @@ internal fun RingRoute(
             rejected = snoozeRejected,
             failed = snoozeFailed,
             busy = busy,
-            onTargetChanged = { actions.consumeError() },
+            onTargetChanged = { actions.consumeError(sessionId) },
             onConfirm = { until ->
-                actions.snoozeUntil(ids.toLongArray(), until)
+                actions.snoozeUntil(sessionId, ids.toLongArray(), until)
             },
             onDismiss = {
                 if (!busy) {
-                    actions.consumeError()
+                    actions.consumeError(sessionId)
                     showSnoozeUntil = false
                 }
             },

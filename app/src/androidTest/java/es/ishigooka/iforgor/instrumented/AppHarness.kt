@@ -62,6 +62,7 @@ internal fun resetTargetApp() {
     targetApp.container.pillWrites.consume()
     targetApp.container.settingsWrites.consume()
     targetApp.container.doseActions.consume()
+    targetApp.container.ringActions.startRing()
     targetApp.container.backup.consume()
 }
 

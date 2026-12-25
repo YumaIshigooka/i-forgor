@@ -5,6 +5,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 
@@ -133,11 +135,12 @@ class DoseActionControllerTest {
         runtime.gate = gate
 
         controller.take(1L)
-        assertEquals(DoseActionState.Running, controller.state.value)
+        assertTrue(controller.busy.value)
         controller.skip(2L)
 
         gate.complete(Unit)
 
+        assertFalse(controller.busy.value)
         assertEquals(DoseActionState.Idle, controller.state.value)
         assertEquals(listOf("TAKEN:1"), runtime.calls)
     }

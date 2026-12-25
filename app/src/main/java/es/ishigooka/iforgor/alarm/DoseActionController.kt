@@ -10,8 +10,6 @@ import java.time.Instant
 sealed interface DoseActionState {
     data object Idle : DoseActionState
 
-    data object Running : DoseActionState
-
     /** The runtime refused it (terminal or no longer due). */
     data object Rejected : DoseActionState
 
@@ -48,6 +46,7 @@ class DoseActionController(
 ) {
     private val _state = MutableStateFlow<DoseActionState>(DoseActionState.Idle)
     val state: StateFlow<DoseActionState> = _state.asStateFlow()
+    val busy: StateFlow<Boolean> = runner.busy
 
     fun take(doseId: Long) =
         execute {
@@ -99,12 +98,13 @@ class DoseActionController(
     }
 
     fun consume() {
-        if (_state.value !is DoseActionState.Running) _state.value = DoseActionState.Idle
+        if (!runner.busy.value) _state.value = DoseActionState.Idle
     }
 
     private fun execute(action: suspend () -> Boolean) {
+        if (runner.busy.value) return
+        _state.value = DoseActionState.Idle
         runner.submit(
-            onStarted = { _state.value = DoseActionState.Running },
             write = action,
             onOutcome = { outcome ->
                 _state.value =

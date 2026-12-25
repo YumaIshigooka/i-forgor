@@ -105,12 +105,10 @@ fun PillsScreen(
     val agenda = remember(snapshot, clock.now, clock.zone) { pillAgenda(snapshot, clock.now, clock.zone) }
     val pillsById = remember(snapshot.pills) { snapshot.pills.associateBy { it.id } }
     val actionState by actions.state.collectAsState()
-    val busy = actionState is DoseActionState.Running
+    val busy by actions.busy.collectAsState()
     val actionError =
         when (actionState) {
-            DoseActionState.Idle,
-            DoseActionState.Running,
-            -> null
+            DoseActionState.Idle -> null
 
             DoseActionState.Rejected -> stringResource(R.string.history_action_rejected)
             is DoseActionState.Failed -> stringResource(R.string.history_action_failed)
