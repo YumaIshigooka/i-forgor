@@ -1,6 +1,5 @@
 package es.ishigooka.iforgor.alarm
 
-import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import kotlinx.coroutines.CancellationException
 

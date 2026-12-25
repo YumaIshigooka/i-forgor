@@ -43,9 +43,9 @@ import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
-import es.ishigooka.iforgor.data.CalendarSource
-import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.read.CalendarReads
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.calendar.CalendarSection
 import es.ishigooka.iforgor.ui.calendar.CalendarSession
@@ -83,8 +83,8 @@ import java.util.Locale
  */
 @Composable
 fun PillsScreen(
-    snapshotSource: SnapshotSource,
-    calendarSource: CalendarSource,
+    snapshotReads: SnapshotReads,
+    calendarReads: CalendarReads,
     actions: DoseActionController,
     permissions: Permissions,
     onRequestNotifications: () -> Unit,
@@ -97,8 +97,8 @@ fun PillsScreen(
     time: AppTime = AppTime.Default,
 ) {
     val scope = rememberCoroutineScope()
-    val snapshot by snapshotSource.snapshot.collectAsState()
-    val readState by snapshotSource.readState.collectAsState()
+    val snapshot by snapshotReads.snapshot.collectAsState()
+    val readState by snapshotReads.readState.collectAsState()
     val clock = rememberClockTick(time)
     val timeFormat = rememberTimeFormat()
     val locale = remember { Locale.getDefault() }
@@ -116,9 +116,9 @@ fun PillsScreen(
             is DoseActionState.Failed -> stringResource(R.string.history_action_failed)
         }
     val sessionSaver =
-        remember(calendarSource, scope, locale, actions, time) {
+        remember(calendarReads, scope, locale, actions, time) {
             calendarSessionSaver(
-                source = calendarSource,
+                source = calendarReads,
                 scope = scope,
                 locale = locale,
                 initialTime = { CalendarTime(time.now(), time.zone()) },
@@ -128,7 +128,7 @@ fun PillsScreen(
     val calendarSession =
         rememberSaveable(saver = sessionSaver) {
             CalendarSession(
-                source = calendarSource,
+                source = calendarReads,
                 scope = scope,
                 locale = locale,
                 initialTime = CalendarTime(clock.now, clock.zone),
@@ -145,7 +145,7 @@ fun PillsScreen(
         snapshotReadGate(
             readState = readState,
             errorMessage = stringResource(R.string.pills_load_failed),
-            onRetry = { snapshotSource.refreshDisplay() },
+            onRetry = { snapshotReads.retry() },
             modifier = modifier,
         )
     ) {

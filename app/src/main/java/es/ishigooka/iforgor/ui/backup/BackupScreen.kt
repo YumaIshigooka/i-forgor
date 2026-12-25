@@ -29,8 +29,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.backup.BackupController
+import es.ishigooka.iforgor.backup.BackupError
 import es.ishigooka.iforgor.backup.BackupState
-import es.ishigooka.iforgor.data.BackupError
 
 /**
  * Explicit JSON backup/restore.

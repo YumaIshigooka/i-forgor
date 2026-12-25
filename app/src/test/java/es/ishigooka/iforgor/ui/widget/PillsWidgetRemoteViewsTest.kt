@@ -7,9 +7,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import org.junit.Assert.assertEquals
 import org.junit.Test

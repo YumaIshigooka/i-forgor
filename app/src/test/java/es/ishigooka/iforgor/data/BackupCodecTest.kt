@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.data
 
+import es.ishigooka.iforgor.backup.BackupError
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose

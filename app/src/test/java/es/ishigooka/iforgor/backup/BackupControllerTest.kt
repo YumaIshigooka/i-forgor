@@ -4,7 +4,6 @@ import android.net.Uri
 import es.ishigooka.iforgor.data.BackupCodec
 import es.ishigooka.iforgor.data.BackupData
 import es.ishigooka.iforgor.data.BackupDatabase
-import es.ishigooka.iforgor.data.BackupError
 import es.ishigooka.iforgor.data.BackupException
 import es.ishigooka.iforgor.data.BackupPill
 import es.ishigooka.iforgor.data.BackupRead

@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.DoseStatus
-import es.ishigooka.iforgor.instrumented.FailingSnapshotSource
+import es.ishigooka.iforgor.instrumented.FailingSnapshotReads
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.SeededDose
 import es.ishigooka.iforgor.instrumented.seedDose
@@ -52,7 +52,7 @@ class RingScreenTest : InstrumentedAppTest() {
                     RingRoute(
                         ids = listOf(doseId),
                         locked = locked,
-                        snapshotSource = targetApp.container.repository,
+                        snapshotReads = targetApp.container.homeReads,
                         settings = targetApp.container.settings.settings,
                         actions = targetApp.container.runtime,
                         time = targetApp.container.time,
@@ -182,7 +182,7 @@ class RingScreenTest : InstrumentedAppTest() {
 
     @Test
     fun ringReadFailureOffersRetryAndClose() {
-        val source = FailingSnapshotSource()
+        val source = FailingSnapshotReads()
         val closed = AtomicBoolean(false)
         composeRule.setContent {
             IForgorTheme {
@@ -190,7 +190,7 @@ class RingScreenTest : InstrumentedAppTest() {
                     RingRoute(
                         ids = listOf(1L),
                         locked = false,
-                        snapshotSource = source,
+                        snapshotReads = source,
                         settings = targetApp.container.settings.settings,
                         actions = targetApp.container.runtime,
                         time = targetApp.container.time,

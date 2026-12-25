@@ -3,10 +3,10 @@ package es.ishigooka.iforgor.ui.pills
 import android.content.ContentValues
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import es.ishigooka.iforgor.alarm.PillEdit
 import es.ishigooka.iforgor.alarm.ScheduleEditor
 import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.data.Db
-import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill

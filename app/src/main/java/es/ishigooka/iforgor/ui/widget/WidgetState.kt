@@ -1,9 +1,9 @@
 package es.ishigooka.iforgor.ui.widget
 
-import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.upcomingDoses
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import java.time.Instant

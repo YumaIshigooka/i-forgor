@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.read.SnapshotReadState
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +67,7 @@ class SnapshotReadStateTest {
             val ddl = tableSql("alarm_rules")
             db.writableDatabase.execSQL("DROP TABLE alarm_rules")
 
-            repo.refreshDisplay().join()
+            repo.retry().join()
 
             assertEquals(SnapshotReadState.Failed, repo.readState.value)
             assertEquals(
@@ -76,7 +77,7 @@ class SnapshotReadStateTest {
             )
 
             db.writableDatabase.execSQL(ddl)
-            repo.refreshDisplay().join()
+            repo.retry().join()
 
             assertEquals(SnapshotReadState.Loaded, repo.readState.value)
             assertEquals(
@@ -102,13 +103,13 @@ class SnapshotReadStateTest {
         val held = CoroutineScope(HeldDispatcher())
         val heldRepo = PillsRepository(db, AppTime.Default, readScope = held)
 
-        val first = heldRepo.refreshDisplay()
-        val second = heldRepo.refreshDisplay()
+        val first = heldRepo.retry()
+        val second = heldRepo.retry()
 
         assertSame(first, second)
 
         first.cancel()
-        val third = heldRepo.refreshDisplay()
+        val third = heldRepo.retry()
         assertNotSame(first, third)
         third.cancel()
     }

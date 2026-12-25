@@ -4,11 +4,16 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.core.database.sqlite.transaction
+import es.ishigooka.iforgor.alarm.PillEdit
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.Schedule
+import es.ishigooka.iforgor.read.DayRange
+import es.ishigooka.iforgor.read.HomeReads
+import es.ishigooka.iforgor.read.Snapshot
+import es.ishigooka.iforgor.read.SnapshotReadState
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,45 +30,6 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-
-/**
- * The published view of the database.
- *
- * [doses] is a window, not the full table: every `PENDING` dose plus terminal
- * doses inside the repository's retention window. Old terminal rows are not
- * represented; mutations that must reach them (aged missed actions) resolve by
- * id at the write seam.
- */
-data class Snapshot(
-    val pills: List<Pill> = emptyList(),
-    val rules: List<AlarmRule> = emptyList(),
-    val doses: List<Dose> = emptyList(),
-    val corruptRows: Int = 0,
-    val corruptRuleIds: Set<Long> = emptySet(),
-    val corruptPillIds: Set<Long> = emptySet(),
-    val corruptUnattributed: Boolean = false,
-) {
-    /**
-     * Rules whose pending doses must not be cleaned while corruption exists.
-     *
-     * A corrupt row can hide the rule that would explain a stale dose, so the
-     * runtime pauses cleanup only for implicated rules. Returns null when the
-     * corrupt row's owner cannot be read; callers then fall back to skipping
-     * all stale cleanup (fail safe).
-     */
-    fun suspectRuleIds(): Set<Long>? {
-        if (corruptUnattributed) return null
-        if (corruptRows == 0) return emptySet()
-        return buildSet {
-            addAll(corruptRuleIds)
-            if (corruptPillIds.isNotEmpty()) {
-                rules
-                    .filter { it.pillId in corruptPillIds }
-                    .forEach { add(it.id) }
-            }
-        }
-    }
-}
 
 /** One rule occurrence to materialize in a batch. */
 data class EnsureDoseRequest(
@@ -107,7 +73,7 @@ data class DosePlanOutcome(
  * held, giving derived reads an invalidation signal that does not depend on a
  * structurally different snapshot.
  *
- * The source owns the display read state. [refreshDisplay] runs one joinable
+ * The source owns the display read state. [retry] runs one joinable
  * read in [readScope] for every reader; [refresh] remains the separate barrier
  * read for the alarm pipeline. Any failed read is recorded in [readState] and
  * keeps the last published snapshot.
@@ -120,8 +86,7 @@ class PillsRepository(
     private val time: AppTime = AppTime.Default,
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
     private val readScope: CoroutineScope,
-) : SnapshotSource,
-    CalendarSource,
+) : HomeReads,
     BackupStore {
     private val mutex = Mutex()
 
@@ -134,19 +99,19 @@ class PillsRepository(
     private val _generation = MutableStateFlow(0L)
     override val generation: StateFlow<Long> = _generation.asStateFlow()
 
-    override fun current(): Snapshot = _snapshot.value
+    fun current(): Snapshot = _snapshot.value
 
     private val userActionFrom: Set<DoseStatus> =
         setOf(DoseStatus.PENDING, DoseStatus.MISSED)
 
     private val missedFrom: Set<DoseStatus> = setOf(DoseStatus.PENDING)
 
-    override suspend fun refresh() = locked { reloadLocked(publish = false) }
+    suspend fun refresh() = locked { reloadLocked(publish = false) }
 
     private val displayReadLock = Any()
     private var displayRead: Job? = null
 
-    override fun refreshDisplay(): Job =
+    override fun retry(): Job =
         synchronized(displayReadLock) {
             val current = displayRead
             if (current != null && current.isActive) {

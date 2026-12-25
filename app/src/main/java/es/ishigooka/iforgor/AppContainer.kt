@@ -16,6 +16,9 @@ import es.ishigooka.iforgor.backup.ContentResolverBackupFiles
 import es.ishigooka.iforgor.data.Db
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.SettingsStore
+import es.ishigooka.iforgor.home.HomeRoute
+import es.ishigooka.iforgor.home.PillHome
+import es.ishigooka.iforgor.read.HomeReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -31,8 +34,9 @@ class AppContainer(
     val time = AppTime()
     val db = Db(context)
     val repository = PillsRepository(db, time, readScope = appScope)
+    val homeReads: HomeReads = repository
     val settings = SettingsStore(context)
-    val widgets = WidgetUpdater(context, repository, appScope, settings.settings, time)
+    val widgets = WidgetUpdater(context, homeReads, appScope, settings.settings, time)
     val scheduler = AlarmScheduler(context, time)
     val notifications = NotificationCenter(context)
     val ringSession = RingSession()
@@ -48,6 +52,19 @@ class AppContainer(
             importer = runtime,
             files = ContentResolverBackupFiles(context),
             scope = appScope,
+        )
+
+    /** Builds the per-Activity home module over the application-scoped services. */
+    fun pillHome(initialRoute: HomeRoute): PillHome =
+        PillHome(
+            reads = homeReads,
+            settings = settings.settings,
+            time = time,
+            pillWrites = pillWrites,
+            settingsWrites = settingsWrites,
+            doseActions = doseActions,
+            backup = backup,
+            initialRoute = initialRoute,
         )
 }
 

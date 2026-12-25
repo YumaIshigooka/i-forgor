@@ -1,5 +1,6 @@
 package es.ishigooka.iforgor.data
 
+import es.ishigooka.iforgor.backup.BackupError
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
@@ -113,18 +114,6 @@ object BackupLimits {
     val MAX_DATE: LocalDate = LocalDate.of(2100, 12, 31)
     val MIN_INSTANT: Instant = LocalDate.of(1899, 12, 31).atStartOfDay(ZoneOffset.UTC).toInstant()
     val MAX_INSTANT: Instant = LocalDate.of(2101, 1, 2).atStartOfDay(ZoneOffset.UTC).toInstant()
-}
-
-/** Why a backup could not be read, written, parsed or accepted. */
-enum class BackupError {
-    READ_FAILED,
-    WRITE_FAILED,
-    TOO_LARGE,
-    INVALID_FORMAT,
-    INVALID_VERSION,
-    OLDER_VERSION,
-    NEWER_VERSION,
-    INVALID_DATA,
 }
 
 /** A typed backup failure. The UI maps [error] to a user-facing message. */

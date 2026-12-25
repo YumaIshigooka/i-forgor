@@ -3,7 +3,6 @@ package es.ishigooka.iforgor.alarm
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.data.Db
-import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.testReadScope

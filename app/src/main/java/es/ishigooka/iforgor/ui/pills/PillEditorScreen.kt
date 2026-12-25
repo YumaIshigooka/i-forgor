@@ -47,9 +47,9 @@ import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.WriteKind
 import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.alarm.WriteState
-import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.courseWindow
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatDay
@@ -68,13 +68,13 @@ import java.time.LocalTime
 @Composable
 fun PillEditorScreen(
     pillId: Long?,
-    snapshotSource: SnapshotSource,
+    snapshotReads: SnapshotReads,
     pillWrites: PillWriteController,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val snapshot by snapshotSource.snapshot.collectAsState()
-    val readState by snapshotSource.readState.collectAsState()
+    val snapshot by snapshotReads.snapshot.collectAsState()
+    val readState by snapshotReads.readState.collectAsState()
     val writeState by pillWrites.state.collectAsState()
     val kind = writeState.kind
     val pill = pillId?.let { id -> snapshot.pills.firstOrNull { it.id == id } }
@@ -107,7 +107,7 @@ fun PillEditorScreen(
         snapshotReadGate(
             readState = readState,
             errorMessage = stringResource(R.string.editor_load_failed),
-            onRetry = { snapshotSource.refreshDisplay() },
+            onRetry = { snapshotReads.retry() },
             onDismiss = onClose,
             dismissLabel = stringResource(R.string.action_back),
             modifier = modifier,

@@ -10,7 +10,6 @@ import es.ishigooka.iforgor.data.EnsureDoseRequest
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.data.RescheduleRequest
 import es.ishigooka.iforgor.data.SettingsStore
-import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.AlarmPolicy
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
@@ -22,6 +21,7 @@ import es.ishigooka.iforgor.domain.SnoozeDecision
 import es.ishigooka.iforgor.domain.TimeoutDecision
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -533,7 +533,7 @@ class AlarmRuntime(
         }
     }
 
-    private fun activeRules(snapshot: es.ishigooka.iforgor.data.Snapshot): List<AlarmRule> {
+    private fun activeRules(snapshot: Snapshot): List<AlarmRule> {
         val activePills = snapshot.pills.filter { it.active }.mapTo(mutableSetOf()) { it.id }
         return snapshot.rules.filter { it.pillId in activePills }
     }

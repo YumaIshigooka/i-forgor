@@ -22,15 +22,15 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.PillEdit
 import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.ScheduleWriter
 import es.ishigooka.iforgor.alarm.WriteOutcome
-import es.ishigooka.iforgor.data.PillEdit
-import es.ishigooka.iforgor.data.SnapshotSource
-import es.ishigooka.iforgor.instrumented.FailingSnapshotSource
+import es.ishigooka.iforgor.instrumented.FailingSnapshotReads
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.seedPill
 import es.ishigooka.iforgor.instrumented.targetApp
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +54,7 @@ class PillEditorScreenTest : InstrumentedAppTest() {
 
     private fun editor(
         pillId: Long? = null,
-        snapshotSource: SnapshotSource = targetApp.container.repository,
+        snapshotReads: SnapshotReads = targetApp.container.homeReads,
         pillWrites: PillWriteController = targetApp.container.pillWrites,
         onClose: () -> Unit = {},
     ) {
@@ -63,7 +63,7 @@ class PillEditorScreenTest : InstrumentedAppTest() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     PillEditorScreen(
                         pillId = pillId,
-                        snapshotSource = snapshotSource,
+                        snapshotReads = snapshotReads,
                         pillWrites = pillWrites,
                         onClose = onClose,
                     )
@@ -238,9 +238,9 @@ class PillEditorScreenTest : InstrumentedAppTest() {
 
     @Test
     fun failedReadOffersRetryAndBack() {
-        val source = FailingSnapshotSource()
+        val source = FailingSnapshotReads()
         val closed = AtomicBoolean(false)
-        editor(snapshotSource = source, onClose = { closed.set(true) })
+        editor(snapshotReads = source, onClose = { closed.set(true) })
 
         composeRule.onNodeWithText(targetApp.getString(R.string.editor_load_failed)).assertIsDisplayed()
         composeRule.onNodeWithText(targetApp.getString(R.string.action_retry)).performClick()

@@ -1,10 +1,10 @@
 package es.ishigooka.iforgor.ui.pills
 
-import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.ui.history.DayState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

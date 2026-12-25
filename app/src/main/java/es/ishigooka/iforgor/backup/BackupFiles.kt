@@ -3,7 +3,6 @@ package es.ishigooka.iforgor.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import es.ishigooka.iforgor.data.BackupError
 import es.ishigooka.iforgor.data.BackupException
 import es.ishigooka.iforgor.data.BackupLimits
 import java.io.ByteArrayOutputStream
