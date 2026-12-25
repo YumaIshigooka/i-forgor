@@ -50,7 +50,8 @@ class AlarmRuntime(
 ) : ScheduleReconciler,
     SettingsUpdater,
     BackupImporter,
-    DoseActionRuntime {
+    DoseActionRuntime,
+    RingActions {
     private val entryMutex = Mutex()
     private val notificationLifetime = NotificationLifetime(notifications, repository)
 

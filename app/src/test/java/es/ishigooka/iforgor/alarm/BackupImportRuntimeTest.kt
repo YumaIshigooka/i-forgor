@@ -16,6 +16,7 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -54,7 +55,7 @@ class BackupImportRuntimeTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Db(context, name = null)
-        repository = PillsRepository(db, time)
+        repository = PillsRepository(db, time, readScope = testReadScope())
         settingsStore = SettingsStore(context)
         notifications = NotificationCenter(context)
         notifications.createChannels()

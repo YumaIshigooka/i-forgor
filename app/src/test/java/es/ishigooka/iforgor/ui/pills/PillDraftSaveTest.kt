@@ -11,6 +11,7 @@ import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
+import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -42,7 +43,7 @@ class PillDraftSaveTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Db(context, name = null) // in-memory
-        repository = PillsRepository(db, AppTime.fixed(clock))
+        repository = PillsRepository(db, AppTime.fixed(clock), readScope = testReadScope())
         editor = ScheduleEditor(repository) { }
     }
 

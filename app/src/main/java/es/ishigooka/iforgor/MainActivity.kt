@@ -20,9 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
+import es.ishigooka.iforgor.data.SnapshotReadState
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.pills.PillApp
-import es.ishigooka.iforgor.ui.pills.PillAppDependencies
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.launch
 
@@ -48,24 +48,17 @@ class MainActivity : ComponentActivity() {
         val app = application as IForgorApp
         if (savedInstanceState == null) {
             app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
+        } else if (app.container.repository.readState.value != SnapshotReadState.Loaded) {
+            // A process-death restore starts with a fresh container and no
+            // snapshot; a rotation keeps the published snapshot and does not
+            // read again.
+            app.container.repository.refreshDisplay()
         }
-        val container = app.container
-        val dependencies =
-            PillAppDependencies(
-                snapshotSource = container.repository,
-                calendarSource = container.repository,
-                settings = container.settings.settings,
-                time = container.time,
-                pillWrites = container.pillWrites,
-                settingsWrites = container.settingsWrites,
-                doseActions = container.doseActions,
-                backup = container.backup,
-            )
         setContent {
             IForgorTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     PillApp(
-                        dependencies = dependencies,
+                        container = app.container,
                         permissions = permissions,
                         onRequestNotifications = ::requestNotifications,
                         onRequestExactAlarms = ::requestExactAlarms,

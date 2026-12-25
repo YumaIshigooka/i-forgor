@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -34,7 +35,7 @@ class PillsRepositoryRetentionTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Db(context, name = null)
-        repo = PillsRepository(db, AppTime.fixed(clock))
+        repo = PillsRepository(db, AppTime.fixed(clock), readScope = testReadScope())
     }
 
     @After
@@ -129,7 +130,7 @@ class PillsRepositoryRetentionTest {
     fun `a first dose write on a fresh repository loads pills and rules`() =
         runBlocking {
             val (_, rule) = pillWithRule()
-            val fresh = PillsRepository(db, AppTime.fixed(clock))
+            val fresh = PillsRepository(db, AppTime.fixed(clock), readScope = testReadScope())
 
             requireNotNull(fresh.ensureDose(rule, today.atTime(8, 0).atZone(zone).toInstant(), zone))
 

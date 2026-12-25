@@ -61,10 +61,11 @@ on past calendar days.
   only when the snapshot changes. Notification, widget and reconcile writes all
   advance that generation. Aged doses outside the snapshot do not necessarily
   change the snapshot; the month must not go stale.
-- Snapshot-backed screens share `SnapshotSession` for load state and retry.
-  They receive `SnapshotSource`/`CalendarSource`, not the repository. The
-  session starts a read only while the source has never loaded, so navigating
-  between loaded screens does not start another database read.
+- Snapshot-backed screens observe the source's `readState` through one shared
+  read gate and receive `SnapshotSource`/`CalendarSource`, not the repository.
+  A failed read keeps the last snapshot; Retry starts the shared display read.
+  The widget observes the same state. The alarm pipeline keeps `refresh()` as a
+  barrier read that must see rows committed before it.
 - Reuse the day read model (`DayIndex`/`DayRow`) and `AlarmPolicy` decisions.
   For a non-today selected day, the month and the selected day share one index
   and one occurrence resolver. Today's agenda remains snapshot-backed.

@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,12 +50,11 @@ import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.courseWindow
-import es.ishigooka.iforgor.ui.common.SnapshotReadState
-import es.ishigooka.iforgor.ui.common.SnapshotSession
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatDay
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
+import es.ishigooka.iforgor.ui.common.snapshotReadGate
 import java.time.LocalTime
 
 /**
@@ -75,10 +73,8 @@ fun PillEditorScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
-    val snapshotSession = remember(snapshotSource, scope) { SnapshotSession(snapshotSource, scope) }
-    val snapshot by snapshotSession.snapshot.collectAsState()
-    val readState by snapshotSession.readState.collectAsState()
+    val snapshot by snapshotSource.snapshot.collectAsState()
+    val readState by snapshotSource.readState.collectAsState()
     val writeState by pillWrites.state.collectAsState()
     val kind = writeState.kind
     val pill = pillId?.let { id -> snapshot.pills.firstOrNull { it.id == id } }
@@ -95,18 +91,32 @@ fun PillEditorScreen(
     val adoptId = writeState.adoptPillId()
     val deleteUnarmed = writeState.isDeleteUnarmed()
 
-    when {
-        deleteUnarmed -> {
-            EditorMessage(
-                message = stringResource(R.string.error_delete_not_armed),
-                onClose = {
-                    pillWrites.consume()
-                    onClose()
-                },
-                modifier = modifier,
-            )
-        }
+    if (deleteUnarmed) {
+        EditorMessage(
+            message = stringResource(R.string.error_delete_not_armed),
+            onClose = {
+                pillWrites.consume()
+                onClose()
+            },
+            modifier = modifier,
+        )
+        return
+    }
 
+    if (
+        snapshotReadGate(
+            readState = readState,
+            errorMessage = stringResource(R.string.editor_load_failed),
+            onRetry = { snapshotSource.refreshDisplay() },
+            onDismiss = onClose,
+            dismissLabel = stringResource(R.string.action_back),
+            modifier = modifier,
+        )
+    ) {
+        return
+    }
+
+    when {
         pillId == null -> {
             EditorForm(
                 initial = PillDraft.blank(),
@@ -115,20 +125,6 @@ fun PillEditorScreen(
                 busy = busy,
                 error = formError,
                 adoptId = adoptId,
-                onClose = onClose,
-                modifier = modifier,
-            )
-        }
-
-        readState == SnapshotReadState.Loading -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-
-        readState == SnapshotReadState.Failed -> {
-            EditorMessage(
-                message = stringResource(R.string.editor_load_failed),
                 onClose = onClose,
                 modifier = modifier,
             )

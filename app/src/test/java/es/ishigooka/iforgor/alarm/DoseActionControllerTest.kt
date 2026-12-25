@@ -32,16 +32,6 @@ class DoseActionControllerTest {
             return SnoozeOutcome(if (applied) doseIds.toList() else emptyList())
         }
 
-        override suspend fun onSnoozeUntil(
-            doseIds: LongArray,
-            until: Instant,
-        ): SnoozeOutcome {
-            gate?.await()
-            calls += "SNOOZE_UNTIL:${doseIds.single()}:${until.toEpochMilli()}"
-            failure?.let { throw it }
-            return SnoozeOutcome(if (applied) doseIds.toList() else emptyList())
-        }
-
         override suspend fun onScheduledAction(
             action: UserAction,
             ruleId: Long,

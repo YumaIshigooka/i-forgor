@@ -32,11 +32,6 @@ interface DoseActionRuntime {
 
     suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome
 
-    suspend fun onSnoozeUntil(
-        doseIds: LongArray,
-        until: Instant,
-    ): SnoozeOutcome
-
     suspend fun onScheduledAction(
         action: UserAction,
         ruleId: Long,

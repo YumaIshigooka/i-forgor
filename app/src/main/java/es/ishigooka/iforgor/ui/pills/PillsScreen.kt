@@ -3,7 +3,6 @@ package es.ishigooka.iforgor.ui.pills
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +16,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,12 +53,11 @@ import es.ishigooka.iforgor.ui.calendar.CalendarTime
 import es.ishigooka.iforgor.ui.calendar.PendingCalendarAction
 import es.ishigooka.iforgor.ui.calendar.SelectedDayState
 import es.ishigooka.iforgor.ui.calendar.calendarSessionSaver
-import es.ishigooka.iforgor.ui.common.SnapshotReadState
-import es.ishigooka.iforgor.ui.common.SnapshotSession
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
+import es.ishigooka.iforgor.ui.common.snapshotReadGate
 import es.ishigooka.iforgor.ui.history.DayRow
 import es.ishigooka.iforgor.ui.history.DayState
 import es.ishigooka.iforgor.ui.history.PillLabel
@@ -81,8 +78,8 @@ import java.util.Locale
  * action policy and confirm an edit before it touches history. Month loading,
  * selection and confirmation state live in [CalendarSession]; this screen is
  * the adapter that renders its state beside the snapshot-backed today agenda.
- * [SnapshotSession] owns the snapshot read state, so this screen never calls
- * the data source directly.
+ * The shared read gate owns loading and failure presentation; the retry starts
+ * the source's shared display read.
  */
 @Composable
 fun PillsScreen(
@@ -100,9 +97,8 @@ fun PillsScreen(
     time: AppTime = AppTime.Default,
 ) {
     val scope = rememberCoroutineScope()
-    val snapshotSession = remember(snapshotSource, scope) { SnapshotSession(snapshotSource, scope) }
-    val snapshot by snapshotSession.snapshot.collectAsState()
-    val readState by snapshotSession.readState.collectAsState()
+    val snapshot by snapshotSource.snapshot.collectAsState()
+    val readState by snapshotSource.readState.collectAsState()
     val clock = rememberClockTick(time)
     val timeFormat = rememberTimeFormat()
     val locale = remember { Locale.getDefault() }
@@ -145,8 +141,16 @@ fun PillsScreen(
         calendarSession.onTime(CalendarTime(clock.now, clock.zone))
     }
 
-    val showLoading =
-        readState == SnapshotReadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
+    if (
+        snapshotReadGate(
+            readState = readState,
+            errorMessage = stringResource(R.string.pills_load_failed),
+            onRetry = { snapshotSource.refreshDisplay() },
+            modifier = modifier,
+        )
+    ) {
+        return
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -196,21 +200,6 @@ fun PillsScreen(
                     )
                     TextButton(onClick = { actions.consume() }) {
                         Text(stringResource(R.string.action_dismiss))
-                    }
-                }
-            }
-        }
-        if (readState == SnapshotReadState.Failed) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.pills_load_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = snapshotSession::refresh) {
-                        Text(stringResource(R.string.action_retry))
                     }
                 }
             }
@@ -270,17 +259,6 @@ fun PillsScreen(
             }
         }
         when {
-            calendarState.selectedIsToday && showLoading -> {
-                item {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-            }
-
             calendarState.selectedIsToday && snapshot.pills.isEmpty() -> {
                 item {
                     EmptyPills(onAdd = onAdd)
