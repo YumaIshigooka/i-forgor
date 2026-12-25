@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -273,6 +274,7 @@ class RingScreenTest : InstrumentedAppTest() {
         }
 
         composeRule.onNodeWithText(targetApp.getString(R.string.notification_taken)).performClick()
+        composeRule.onNodeWithText(targetApp.getString(R.string.notification_taken)).assertIsNotEnabled()
         composeRule.runOnUiThread { visible.value = false }
         runtime.gate.complete(Unit)
         composeRule.runOnUiThread {
