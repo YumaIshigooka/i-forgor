@@ -2,6 +2,7 @@ package es.ishigooka.iforgor.home
 
 import android.net.Uri
 import es.ishigooka.iforgor.alarm.DoseActionController
+import es.ishigooka.iforgor.alarm.DoseActionRunner
 import es.ishigooka.iforgor.alarm.DoseActionRuntime
 import es.ishigooka.iforgor.alarm.PillEdit
 import es.ishigooka.iforgor.alarm.PillWriteController
@@ -138,7 +139,7 @@ class PillHomeTest {
                 time = AppTime.Default,
                 pillWrites = pillWrites,
                 settingsWrites = settingsWrites,
-                doseActions = DoseActionController(FakeDoseRuntime, scope),
+                doseActions = DoseActionController(FakeDoseRuntime, DoseActionRunner(scope)),
                 backup = backup,
             )
         return Fixture(home, pillWrites, settingsWrites)
