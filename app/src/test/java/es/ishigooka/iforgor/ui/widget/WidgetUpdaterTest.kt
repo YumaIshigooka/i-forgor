@@ -8,12 +8,12 @@ import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.data.Snapshot
-import es.ishigooka.iforgor.data.SnapshotReadState
-import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.Snapshot
+import es.ishigooka.iforgor.domain.SnapshotReadState
+import es.ishigooka.iforgor.home.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +38,7 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26], application = Application::class)
 class WidgetUpdaterTest {
-    private class FakeSource : SnapshotSource {
+    private class FakeSource : SnapshotReads {
         val snapshots = MutableStateFlow(Snapshot())
         val readStates = MutableStateFlow(SnapshotReadState.Loading)
         var refreshFailure: Throwable? = null
@@ -47,14 +47,7 @@ class WidgetUpdaterTest {
 
         override val readState: StateFlow<SnapshotReadState> = readStates
 
-        override fun current(): Snapshot = snapshots.value
-
-        override suspend fun refresh() {
-            refreshFailure?.let { throw it }
-            readStates.value = SnapshotReadState.Loaded
-        }
-
-        override fun refreshDisplay() =
+        override fun retry() =
             CoroutineScope(Dispatchers.Unconfined).launch {
                 readStates.value =
                     if (refreshFailure != null) {

@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.backup.BackupController
 import es.ishigooka.iforgor.backup.BackupState
-import es.ishigooka.iforgor.data.BackupError
+import es.ishigooka.iforgor.domain.BackupError
 
 /**
  * Explicit JSON backup/restore.

@@ -20,7 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
-import es.ishigooka.iforgor.data.SnapshotReadState
+import es.ishigooka.iforgor.domain.SnapshotReadState
+import es.ishigooka.iforgor.home.HomeRoute
+import es.ishigooka.iforgor.home.HomeRouteCodec
+import es.ishigooka.iforgor.home.PillHome
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.pills.PillApp
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
@@ -29,6 +32,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var permissions by mutableStateOf(Permissions())
     private var requestedNotifications = false
+    private lateinit var home: PillHome
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -46,19 +50,25 @@ class MainActivity : ComponentActivity() {
         // broadcasts keep using BootReceiver. Only a fresh Activity create
         // runs it; a configuration-change recreation must not repeat it.
         val app = application as IForgorApp
+        val initialRoute =
+            savedInstanceState
+                ?.getStringArrayList(KEY_HOME_ROUTE)
+                ?.let(HomeRouteCodec::decode)
+                ?: HomeRoute.List
+        home = app.container.pillHome(initialRoute)
         if (savedInstanceState == null) {
             app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
-        } else if (app.container.repository.readState.value != SnapshotReadState.Loaded) {
+        } else if (home.reads.readState.value != SnapshotReadState.Loaded) {
             // A process-death restore starts with a fresh container and no
             // snapshot; a rotation keeps the published snapshot and does not
             // read again.
-            app.container.repository.refreshDisplay()
+            home.reads.retry()
         }
         setContent {
             IForgorTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     PillApp(
-                        container = app.container,
+                        home = home,
                         permissions = permissions,
                         onRequestNotifications = ::requestNotifications,
                         onRequestExactAlarms = ::requestExactAlarms,
@@ -84,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putStringArrayList(KEY_HOME_ROUTE, HomeRouteCodec.encode(home.route.value))
         outState.putBoolean(KEY_NOTIFICATION_REQUESTED, requestedNotifications)
     }
 
@@ -143,3 +154,4 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val KEY_NOTIFICATION_REQUESTED = "notification_requested"
+private const val KEY_HOME_ROUTE = "home_route"

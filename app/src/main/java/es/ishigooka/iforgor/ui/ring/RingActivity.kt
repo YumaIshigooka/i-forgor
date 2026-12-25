@@ -31,10 +31,10 @@ import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.RingActions
-import es.ishigooka.iforgor.data.SnapshotReadState
-import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmSettings
+import es.ishigooka.iforgor.domain.SnapshotReadState
 import es.ishigooka.iforgor.domain.UserAction
+import es.ishigooka.iforgor.home.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.snapshotReadGate
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
@@ -66,15 +66,15 @@ class RingActivity : ComponentActivity() {
         locked = keyguardManager.isKeyguardLocked
         doseIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
         val app = application as IForgorApp
-        if (app.container.repository.readState.value != SnapshotReadState.Loaded) {
-            app.container.repository.refreshDisplay()
+        if (app.container.homeReads.readState.value != SnapshotReadState.Loaded) {
+            app.container.homeReads.retry()
         }
         setContent {
             IForgorTheme {
                 RingRoute(
                     ids = doseIds,
                     locked = locked,
-                    snapshotSource = app.container.repository,
+                    snapshotReads = app.container.homeReads,
                     settings = app.container.settings.settings,
                     actions = app.container.runtime,
                     time = app.container.time,
@@ -110,15 +110,15 @@ class RingActivity : ComponentActivity() {
 internal fun RingRoute(
     ids: List<Long>,
     locked: Boolean,
-    snapshotSource: SnapshotSource,
+    snapshotReads: SnapshotReads,
     settings: StateFlow<AlarmSettings>,
     actions: RingActions,
     time: AppTime,
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val snapshot by snapshotSource.snapshot.collectAsState()
-    val readState by snapshotSource.readState.collectAsState()
+    val snapshot by snapshotReads.snapshot.collectAsState()
+    val readState by snapshotReads.readState.collectAsState()
     val currentSettings by settings.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var showSnoozeUntil by remember { mutableStateOf(false) }
@@ -153,7 +153,7 @@ internal fun RingRoute(
         snapshotReadGate(
             readState = readState,
             errorMessage = stringResource(R.string.ring_load_failed),
-            onRetry = { snapshotSource.refreshDisplay() },
+            onRetry = { snapshotReads.retry() },
             onDismiss = onClose,
             dismissLabel = stringResource(R.string.action_close),
             modifier = Modifier.fillMaxSize(),

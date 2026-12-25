@@ -6,10 +6,10 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import es.ishigooka.iforgor.data.SnapshotReadState
-import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmSettings
+import es.ishigooka.iforgor.domain.SnapshotReadState
 import es.ishigooka.iforgor.domain.WIDGET_MISSED_GRACE_HOURS
+import es.ishigooka.iforgor.home.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.timeFormat
@@ -35,7 +35,7 @@ import java.time.temporal.ChronoUnit
  */
 class WidgetUpdater(
     context: Context,
-    private val source: SnapshotSource,
+    private val source: SnapshotReads,
     private val scope: CoroutineScope,
     private val settings: StateFlow<AlarmSettings> = MutableStateFlow(AlarmSettings()),
     private val time: AppTime = AppTime.Default,
@@ -64,7 +64,7 @@ class WidgetUpdater(
 
     /** Reloads the source and redraws every widget instance for this provider. */
     suspend fun refresh() {
-        source.refreshDisplay().join()
+        source.retry().join()
         render()
     }
 
@@ -78,7 +78,7 @@ class WidgetUpdater(
                 SnapshotReadState.Loaded ->
                     WidgetDisplay.Loaded(
                         widgetState(
-                            source.current(),
+                            source.snapshot.value,
                             now = time.now(),
                             zone = time.zone(),
                             limit = settings.value.widgetMaxItems,

@@ -19,10 +19,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.UserAction
-import es.ishigooka.iforgor.instrumented.FailingSnapshotSource
+import es.ishigooka.iforgor.home.SnapshotReads
+import es.ishigooka.iforgor.instrumented.FailingSnapshotReads
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.seedDose
 import es.ishigooka.iforgor.instrumented.seedPill
@@ -55,14 +55,14 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
 
     private fun agenda(
         onEdit: (Long) -> Unit = {},
-        source: SnapshotSource = targetApp.container.repository,
+        source: SnapshotReads = targetApp.container.homeReads,
     ) {
         composeRule.setContent {
             IForgorTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     PillsScreen(
-                        snapshotSource = source,
-                        calendarSource = targetApp.container.repository,
+                        snapshotReads = source,
+                        calendarReads = targetApp.container.homeReads,
                         actions = targetApp.container.doseActions,
                         permissions = Permissions(),
                         onRequestNotifications = {},
@@ -322,7 +322,7 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
 
     @Test
     fun failedFirstReadShowsTheGateInsteadOfTheEmptyState() {
-        val source = FailingSnapshotSource()
+        val source = FailingSnapshotReads()
         agenda(source = source)
 
         composeRule.onNodeWithText(targetApp.getString(R.string.pills_load_failed)).assertIsDisplayed()

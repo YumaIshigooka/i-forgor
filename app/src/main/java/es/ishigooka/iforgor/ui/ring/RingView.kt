@@ -1,9 +1,9 @@
 package es.ishigooka.iforgor.ui.ring
 
-import es.ishigooka.iforgor.data.Snapshot
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.Snapshot
 
 /**
  * The ring screen's read model, derived once from the snapshot.

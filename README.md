@@ -85,12 +85,13 @@ it and uploads the unsigned artifact.
 
 | Layer | Responsibility |
 |---|---|
-| `domain/` | pure models, schedule math, alarm policy; no Android, no clock |
+| `domain/` | pure models, schedule math, alarm policy, and the contracts shared by data and home; no Android, no clock |
 | `time/` | one wall-clock/zone seam (`AppTime`); the container injects the same instance everywhere and tests provide fixed or mutable providers |
 | `data/` | SQLite schema and repository; transactions, state machine, snapshot, versioned backup JSON |
+| `home/` | application read model and `PillHome`: route, Back policy, write-state ownership and the screen-facing read interfaces |
 | `backup/` | SAF document I/O and the app-scoped export/import confirmation flow |
 | `alarm/` | AlarmManager, boot receiver, ring service, notifications, runtime |
-| `ui/` | Compose theme, permission card, pill/editor/settings/backup/ring screens and the home-screen widget; leaf screens take narrow read and controller interfaces, and the snapshot read state lives at the data seam |
+| `ui/` | Compose theme, permission card, pill/editor/settings/backup/ring screens and the home-screen widget; screens render the home read model and app-scoped controllers and import no data types or container |
 | `docs/` | alarm contract and roadmap, persistence decisions, testing standard, device matrix |
 
 ## Documentation

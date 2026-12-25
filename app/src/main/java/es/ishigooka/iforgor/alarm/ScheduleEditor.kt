@@ -1,7 +1,7 @@
 package es.ishigooka.iforgor.alarm
 
-import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
+import es.ishigooka.iforgor.domain.PillEdit
 import kotlinx.coroutines.CancellationException
 
 /** The one alarm-reconcile entry a schedule write calls after it commits. */

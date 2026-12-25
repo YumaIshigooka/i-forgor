@@ -1,14 +1,9 @@
 package es.ishigooka.iforgor.data
 
+import es.ishigooka.iforgor.domain.Snapshot
+import es.ishigooka.iforgor.domain.SnapshotReadState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
-
-/** The display read state of the published snapshot. */
-enum class SnapshotReadState {
-    Loading,
-    Loaded,
-    Failed,
-}
 
 /**
  * The published snapshot and the single display read that every reader

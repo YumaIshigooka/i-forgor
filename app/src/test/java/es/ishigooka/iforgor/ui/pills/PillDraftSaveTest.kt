@@ -6,10 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.alarm.ScheduleEditor
 import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.data.Db
-import es.ishigooka.iforgor.data.PillEdit
 import es.ishigooka.iforgor.data.PillsRepository
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.PillEdit
 import es.ishigooka.iforgor.domain.RingStyle
 import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime

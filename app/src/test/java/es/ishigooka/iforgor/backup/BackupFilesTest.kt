@@ -1,7 +1,7 @@
 package es.ishigooka.iforgor.backup
 
-import es.ishigooka.iforgor.data.BackupError
 import es.ishigooka.iforgor.data.BackupException
+import es.ishigooka.iforgor.domain.BackupError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test

@@ -3,6 +3,7 @@ package es.ishigooka.iforgor.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.SnapshotReadState
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

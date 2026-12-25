@@ -4,10 +4,10 @@ import android.net.Uri
 import android.util.Log
 import es.ishigooka.iforgor.data.BackupCodec
 import es.ishigooka.iforgor.data.BackupData
-import es.ishigooka.iforgor.data.BackupError
 import es.ishigooka.iforgor.data.BackupException
 import es.ishigooka.iforgor.data.BackupStore
 import es.ishigooka.iforgor.domain.AlarmSettings
+import es.ishigooka.iforgor.domain.BackupError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow

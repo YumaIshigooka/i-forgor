@@ -4,8 +4,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseTarget
-import es.ishigooka.iforgor.data.CalendarSource
 import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.home.CalendarReads
 import es.ishigooka.iforgor.ui.history.DayIndex
 import es.ishigooka.iforgor.ui.history.DayRow
 import es.ishigooka.iforgor.ui.history.dayRows
@@ -98,7 +98,7 @@ data class CalendarSessionState(
  * them; it only composes them with the selected date.
  */
 class CalendarSession(
-    private val source: CalendarSource,
+    private val source: CalendarReads,
     private val scope: CoroutineScope,
     private val locale: Locale,
     initialTime: CalendarTime,
@@ -339,7 +339,7 @@ class CalendarSession(
  * confirmation dialog is intentionally not restored.
  */
 fun calendarSessionSaver(
-    source: CalendarSource,
+    source: CalendarReads,
     scope: CoroutineScope,
     locale: Locale,
     initialTime: () -> CalendarTime,
