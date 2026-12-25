@@ -26,6 +26,8 @@ import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.ScheduleWriter
 import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.data.PillEdit
+import es.ishigooka.iforgor.data.SnapshotSource
+import es.ishigooka.iforgor.instrumented.FailingSnapshotSource
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.seedPill
 import es.ishigooka.iforgor.instrumented.targetApp
@@ -52,6 +54,7 @@ class PillEditorScreenTest : InstrumentedAppTest() {
 
     private fun editor(
         pillId: Long? = null,
+        snapshotSource: SnapshotSource = targetApp.container.repository,
         pillWrites: PillWriteController = targetApp.container.pillWrites,
         onClose: () -> Unit = {},
     ) {
@@ -60,7 +63,7 @@ class PillEditorScreenTest : InstrumentedAppTest() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     PillEditorScreen(
                         pillId = pillId,
-                        snapshotSource = targetApp.container.repository,
+                        snapshotSource = snapshotSource,
                         pillWrites = pillWrites,
                         onClose = onClose,
                     )
@@ -231,5 +234,19 @@ class PillEditorScreenTest : InstrumentedAppTest() {
 
         assertEquals("Aspirin 500", current.pills.single().name)
         assertEquals(ruleTime, current.rules.single().defaultTime)
+    }
+
+    @Test
+    fun failedReadOffersRetryAndBack() {
+        val source = FailingSnapshotSource()
+        val closed = AtomicBoolean(false)
+        editor(snapshotSource = source, onClose = { closed.set(true) })
+
+        composeRule.onNodeWithText(targetApp.getString(R.string.editor_load_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_retry)).performClick()
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_back)).performClick()
+
+        assertEquals(1, source.retries)
+        assertTrue(closed.get())
     }
 }

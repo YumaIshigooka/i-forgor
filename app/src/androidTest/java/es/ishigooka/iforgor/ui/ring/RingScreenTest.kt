@@ -14,20 +14,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.data.Snapshot
-import es.ishigooka.iforgor.data.SnapshotReadState
-import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.DoseStatus
+import es.ishigooka.iforgor.instrumented.FailingSnapshotSource
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.SeededDose
 import es.ishigooka.iforgor.instrumented.seedDose
 import es.ishigooka.iforgor.instrumented.targetApp
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -42,25 +35,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 class RingScreenTest : InstrumentedAppTest() {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
-
-    private class FailingSource : SnapshotSource {
-        private val snapshots = MutableStateFlow(Snapshot())
-        private val states = MutableStateFlow(SnapshotReadState.Failed)
-        var retries = 0
-
-        override val snapshot: StateFlow<Snapshot> = snapshots
-
-        override val readState: StateFlow<SnapshotReadState> = states
-
-        override fun current(): Snapshot = snapshots.value
-
-        override suspend fun refresh() = Unit
-
-        override fun refreshDisplay() =
-            CoroutineScope(Dispatchers.Unconfined).launch {
-                retries++
-            }
-    }
 
     private fun seedDue(): SeededDose =
         runBlocking {
@@ -208,7 +182,7 @@ class RingScreenTest : InstrumentedAppTest() {
 
     @Test
     fun ringReadFailureOffersRetryAndClose() {
-        val source = FailingSource()
+        val source = FailingSnapshotSource()
         val closed = AtomicBoolean(false)
         composeRule.setContent {
             IForgorTheme {

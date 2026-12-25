@@ -19,8 +19,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.UserAction
+import es.ishigooka.iforgor.instrumented.FailingSnapshotSource
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.seedDose
 import es.ishigooka.iforgor.instrumented.seedPill
@@ -51,12 +53,15 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
         composeRule.onNode(hasScrollAction()).performScrollToNode(matcher)
     }
 
-    private fun agenda(onEdit: (Long) -> Unit = {}) {
+    private fun agenda(
+        onEdit: (Long) -> Unit = {},
+        source: SnapshotSource = targetApp.container.repository,
+    ) {
         composeRule.setContent {
             IForgorTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     PillsScreen(
-                        snapshotSource = targetApp.container.repository,
+                        snapshotSource = source,
                         calendarSource = targetApp.container.repository,
                         actions = targetApp.container.doseActions,
                         permissions = Permissions(),
@@ -313,5 +318,17 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
                 .isNotEmpty()
         }
         composeRule.onNodeWithContentDescription(takenDescription).assertIsDisplayed()
+    }
+
+    @Test
+    fun failedFirstReadShowsTheGateInsteadOfTheEmptyState() {
+        val source = FailingSnapshotSource()
+        agenda(source = source)
+
+        composeRule.onNodeWithText(targetApp.getString(R.string.pills_load_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(targetApp.getString(R.string.pills_empty_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(targetApp.getString(R.string.action_retry)).performClick()
+
+        assertEquals(1, source.retries)
     }
 }
