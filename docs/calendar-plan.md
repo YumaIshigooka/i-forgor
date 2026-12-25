@@ -62,11 +62,11 @@ on past calendar days.
   advance that generation. Aged doses outside the snapshot do not necessarily
   change the snapshot; the month must not go stale.
 - Snapshot-backed screens observe `readState` through one shared read gate and
-  receive `SnapshotReads`/`CalendarReads` from the home module, not the
-  repository or the data interfaces. A failed read keeps the last snapshot;
-  Retry starts the shared display read. The widget observes the same home read
-  model. The alarm pipeline keeps `refresh()` as a barrier read that must see
-  rows committed before it.
+  receive the canonical `SnapshotReads`/`CalendarReads` seam. The repository
+  implements that seam directly; no forwarding adapter exists. A failed read
+  keeps the last snapshot; Retry starts the shared display read. The widget
+  observes the same seam. The alarm pipeline keeps `refresh()` as a barrier
+  read that must see rows committed before it.
 - Reuse the day read model (`DayIndex`/`DayRow`) and `AlarmPolicy` decisions.
   For a non-today selected day, the month and the selected day share one index
   and one occurrence resolver. Today's agenda remains snapshot-backed.

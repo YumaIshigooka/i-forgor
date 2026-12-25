@@ -1,4 +1,4 @@
-package es.ishigooka.iforgor.domain
+package es.ishigooka.iforgor.backup
 
 /** Why a backup could not be read, written, parsed or accepted. */
 enum class BackupError {

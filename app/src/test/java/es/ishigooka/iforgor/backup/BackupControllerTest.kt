@@ -10,7 +10,6 @@ import es.ishigooka.iforgor.data.BackupRead
 import es.ishigooka.iforgor.data.BackupStore
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
-import es.ishigooka.iforgor.domain.BackupError
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill

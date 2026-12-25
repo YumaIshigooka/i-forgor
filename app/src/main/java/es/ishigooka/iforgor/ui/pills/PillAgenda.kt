@@ -1,6 +1,6 @@
 package es.ishigooka.iforgor.ui.pills
 
-import es.ishigooka.iforgor.domain.Snapshot
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.ui.history.DayIndex
 import es.ishigooka.iforgor.ui.history.DayRow
 import es.ishigooka.iforgor.ui.history.dayRows

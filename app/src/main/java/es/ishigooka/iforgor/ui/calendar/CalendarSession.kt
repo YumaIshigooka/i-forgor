@@ -5,7 +5,7 @@ import androidx.compose.runtime.saveable.listSaver
 import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseTarget
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.home.CalendarReads
+import es.ishigooka.iforgor.read.CalendarReads
 import es.ishigooka.iforgor.ui.history.DayIndex
 import es.ishigooka.iforgor.ui.history.DayRow
 import es.ishigooka.iforgor.ui.history.dayRows

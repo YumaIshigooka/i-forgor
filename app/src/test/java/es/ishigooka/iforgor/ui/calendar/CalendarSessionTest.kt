@@ -3,11 +3,11 @@ package es.ishigooka.iforgor.ui.calendar
 import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseTarget
 import es.ishigooka.iforgor.domain.AlarmRule
-import es.ishigooka.iforgor.domain.DayRange
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.home.CalendarReads
+import es.ishigooka.iforgor.read.CalendarReads
+import es.ishigooka.iforgor.read.DayRange
 import es.ishigooka.iforgor.ui.history.DayState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

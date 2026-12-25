@@ -22,15 +22,15 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.PillEdit
 import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.ScheduleWriter
 import es.ishigooka.iforgor.alarm.WriteOutcome
-import es.ishigooka.iforgor.domain.PillEdit
-import es.ishigooka.iforgor.home.SnapshotReads
 import es.ishigooka.iforgor.instrumented.FailingSnapshotReads
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.seedPill
 import es.ishigooka.iforgor.instrumented.targetApp
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

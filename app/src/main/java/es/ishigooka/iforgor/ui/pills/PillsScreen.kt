@@ -44,8 +44,8 @@ import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.home.CalendarReads
-import es.ishigooka.iforgor.home.SnapshotReads
+import es.ishigooka.iforgor.read.CalendarReads
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.calendar.CalendarSection
 import es.ishigooka.iforgor.ui.calendar.CalendarSession

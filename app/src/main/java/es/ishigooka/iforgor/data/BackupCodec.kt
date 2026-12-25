@@ -1,8 +1,8 @@
 package es.ishigooka.iforgor.data
 
+import es.ishigooka.iforgor.backup.BackupError
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.AlarmSettings
-import es.ishigooka.iforgor.domain.BackupError
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill

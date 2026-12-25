@@ -11,9 +11,9 @@ import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.Snapshot
-import es.ishigooka.iforgor.domain.SnapshotReadState
-import es.ishigooka.iforgor.home.SnapshotReads
+import es.ishigooka.iforgor.read.Snapshot
+import es.ishigooka.iforgor.read.SnapshotReadState
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import kotlinx.coroutines.CoroutineScope

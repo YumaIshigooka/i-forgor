@@ -11,9 +11,9 @@ import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.domain.RingStyle
-import es.ishigooka.iforgor.domain.Snapshot
-import es.ishigooka.iforgor.domain.SnapshotReadState
 import es.ishigooka.iforgor.domain.TimeoutDecision
+import es.ishigooka.iforgor.read.Snapshot
+import es.ishigooka.iforgor.read.SnapshotReadState
 import es.ishigooka.iforgor.testReadScope
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.Dispatchers

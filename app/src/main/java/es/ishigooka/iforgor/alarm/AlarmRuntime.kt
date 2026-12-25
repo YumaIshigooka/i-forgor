@@ -17,11 +17,11 @@ import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.OccurrenceResolver
 import es.ishigooka.iforgor.domain.Schedule
-import es.ishigooka.iforgor.domain.Snapshot
 import es.ishigooka.iforgor.domain.SnoozeDecision
 import es.ishigooka.iforgor.domain.TimeoutDecision
 import es.ishigooka.iforgor.domain.UserAction
 import es.ishigooka.iforgor.domain.UserActionDecision
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable

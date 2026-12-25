@@ -1,8 +1,8 @@
 package es.ishigooka.iforgor.instrumented
 
-import es.ishigooka.iforgor.domain.Snapshot
-import es.ishigooka.iforgor.domain.SnapshotReadState
-import es.ishigooka.iforgor.home.SnapshotReads
+import es.ishigooka.iforgor.read.Snapshot
+import es.ishigooka.iforgor.read.SnapshotReadState
+import es.ishigooka.iforgor.read.SnapshotReads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow

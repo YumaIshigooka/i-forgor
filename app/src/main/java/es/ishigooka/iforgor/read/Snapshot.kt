@@ -1,4 +1,8 @@
-package es.ishigooka.iforgor.domain
+package es.ishigooka.iforgor.read
+
+import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.Dose
+import es.ishigooka.iforgor.domain.Pill
 
 /** The display read state of the published snapshot. */
 enum class SnapshotReadState {

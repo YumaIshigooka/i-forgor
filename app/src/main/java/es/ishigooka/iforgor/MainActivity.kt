@@ -20,10 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
-import es.ishigooka.iforgor.domain.SnapshotReadState
 import es.ishigooka.iforgor.home.HomeRoute
 import es.ishigooka.iforgor.home.HomeRouteCodec
 import es.ishigooka.iforgor.home.PillHome
+import es.ishigooka.iforgor.read.SnapshotReadState
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.pills.PillApp
 import es.ishigooka.iforgor.ui.theme.IForgorTheme

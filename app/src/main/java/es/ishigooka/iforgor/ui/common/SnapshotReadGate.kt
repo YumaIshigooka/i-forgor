@@ -17,7 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.R
-import es.ishigooka.iforgor.domain.SnapshotReadState
+import es.ishigooka.iforgor.read.SnapshotReadState
 
 /**
  * The snapshot read presentation policy for every screen.

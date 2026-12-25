@@ -9,7 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.Snapshot
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import org.junit.Assert.assertEquals
 import org.junit.Test

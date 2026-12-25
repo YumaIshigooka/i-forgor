@@ -7,7 +7,6 @@ import es.ishigooka.iforgor.data.BackupData
 import es.ishigooka.iforgor.data.BackupException
 import es.ishigooka.iforgor.data.BackupStore
 import es.ishigooka.iforgor.domain.AlarmSettings
-import es.ishigooka.iforgor.domain.BackupError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow

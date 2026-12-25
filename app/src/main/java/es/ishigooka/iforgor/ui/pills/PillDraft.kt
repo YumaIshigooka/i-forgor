@@ -1,9 +1,9 @@
 package es.ishigooka.iforgor.ui.pills
 
+import es.ishigooka.iforgor.alarm.PillEdit
+import es.ishigooka.iforgor.alarm.PillPreferences
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.PillEdit
-import es.ishigooka.iforgor.domain.PillPreferences
 import es.ishigooka.iforgor.domain.RingStyle
 import es.ishigooka.iforgor.domain.courseWindow
 

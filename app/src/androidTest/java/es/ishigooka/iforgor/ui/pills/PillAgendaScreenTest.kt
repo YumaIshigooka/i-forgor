@@ -21,12 +21,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.UserAction
-import es.ishigooka.iforgor.home.SnapshotReads
 import es.ishigooka.iforgor.instrumented.FailingSnapshotReads
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
 import es.ishigooka.iforgor.instrumented.seedDose
 import es.ishigooka.iforgor.instrumented.seedPill
 import es.ishigooka.iforgor.instrumented.targetApp
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatMonth
 import es.ishigooka.iforgor.ui.common.timeFormat

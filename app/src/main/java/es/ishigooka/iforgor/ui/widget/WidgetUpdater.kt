@@ -7,9 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import es.ishigooka.iforgor.domain.AlarmSettings
-import es.ishigooka.iforgor.domain.SnapshotReadState
 import es.ishigooka.iforgor.domain.WIDGET_MISSED_GRACE_HOURS
-import es.ishigooka.iforgor.home.SnapshotReads
+import es.ishigooka.iforgor.read.SnapshotReadState
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.timeFormat

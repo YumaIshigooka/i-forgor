@@ -1,6 +1,5 @@
 package es.ishigooka.iforgor.alarm
 
-import es.ishigooka.iforgor.domain.PillEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

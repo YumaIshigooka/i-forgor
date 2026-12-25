@@ -49,7 +49,7 @@ import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.alarm.WriteState
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.courseWindow
-import es.ishigooka.iforgor.home.SnapshotReads
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatDay

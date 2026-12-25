@@ -5,7 +5,7 @@ import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.OccurrenceResolver
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.Snapshot
+import es.ishigooka.iforgor.read.Snapshot
 import java.time.Instant
 import java.time.ZoneId
 

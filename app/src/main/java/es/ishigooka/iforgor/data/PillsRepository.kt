@@ -4,15 +4,16 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.core.database.sqlite.transaction
+import es.ishigooka.iforgor.alarm.PillEdit
 import es.ishigooka.iforgor.domain.AlarmRule
-import es.ishigooka.iforgor.domain.DayRange
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.PillEdit
 import es.ishigooka.iforgor.domain.Schedule
-import es.ishigooka.iforgor.domain.Snapshot
-import es.ishigooka.iforgor.domain.SnapshotReadState
+import es.ishigooka.iforgor.read.DayRange
+import es.ishigooka.iforgor.read.HomeReads
+import es.ishigooka.iforgor.read.Snapshot
+import es.ishigooka.iforgor.read.SnapshotReadState
 import es.ishigooka.iforgor.time.AppTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -72,7 +73,7 @@ data class DosePlanOutcome(
  * held, giving derived reads an invalidation signal that does not depend on a
  * structurally different snapshot.
  *
- * The source owns the display read state. [refreshDisplay] runs one joinable
+ * The source owns the display read state. [retry] runs one joinable
  * read in [readScope] for every reader; [refresh] remains the separate barrier
  * read for the alarm pipeline. Any failed read is recorded in [readState] and
  * keeps the last published snapshot.
@@ -85,8 +86,7 @@ class PillsRepository(
     private val time: AppTime = AppTime.Default,
     private val retentionDays: Int = DOSE_RETENTION_DAYS,
     private val readScope: CoroutineScope,
-) : SnapshotSource,
-    CalendarSource,
+) : HomeReads,
     BackupStore {
     private val mutex = Mutex()
 
@@ -99,19 +99,19 @@ class PillsRepository(
     private val _generation = MutableStateFlow(0L)
     override val generation: StateFlow<Long> = _generation.asStateFlow()
 
-    override fun current(): Snapshot = _snapshot.value
+    fun current(): Snapshot = _snapshot.value
 
     private val userActionFrom: Set<DoseStatus> =
         setOf(DoseStatus.PENDING, DoseStatus.MISSED)
 
     private val missedFrom: Set<DoseStatus> = setOf(DoseStatus.PENDING)
 
-    override suspend fun refresh() = locked { reloadLocked(publish = false) }
+    suspend fun refresh() = locked { reloadLocked(publish = false) }
 
     private val displayReadLock = Any()
     private var displayRead: Job? = null
 
-    override fun refreshDisplay(): Job =
+    override fun retry(): Job =
         synchronized(displayReadLock) {
             val current = displayRead
             if (current != null && current.isActive) {

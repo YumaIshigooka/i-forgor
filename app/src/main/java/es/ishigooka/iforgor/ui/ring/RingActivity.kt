@@ -32,9 +32,9 @@ import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.RingActions
 import es.ishigooka.iforgor.domain.AlarmSettings
-import es.ishigooka.iforgor.domain.SnapshotReadState
 import es.ishigooka.iforgor.domain.UserAction
-import es.ishigooka.iforgor.home.SnapshotReads
+import es.ishigooka.iforgor.read.SnapshotReadState
+import es.ishigooka.iforgor.read.SnapshotReads
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.common.snapshotReadGate
 import es.ishigooka.iforgor.ui.theme.IForgorTheme

@@ -1,4 +1,8 @@
-package es.ishigooka.iforgor.domain
+package es.ishigooka.iforgor.alarm
+
+import es.ishigooka.iforgor.domain.AlarmRule
+import es.ishigooka.iforgor.domain.Pill
+import es.ishigooka.iforgor.domain.RingStyle
 
 /**
  * What the user changed about one pill.

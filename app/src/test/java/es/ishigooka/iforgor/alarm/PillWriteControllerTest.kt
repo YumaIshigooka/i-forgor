@@ -1,7 +1,6 @@
 package es.ishigooka.iforgor.alarm
 
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.PillEdit
 import es.ishigooka.iforgor.domain.RingStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

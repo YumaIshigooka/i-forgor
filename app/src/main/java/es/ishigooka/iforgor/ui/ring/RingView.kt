@@ -3,7 +3,7 @@ package es.ishigooka.iforgor.ui.ring
 import es.ishigooka.iforgor.domain.Dose
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.Snapshot
+import es.ishigooka.iforgor.read.Snapshot
 
 /**
  * The ring screen's read model, derived once from the snapshot.

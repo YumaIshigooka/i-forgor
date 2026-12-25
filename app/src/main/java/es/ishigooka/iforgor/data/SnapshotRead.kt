@@ -3,10 +3,10 @@ package es.ishigooka.iforgor.data
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.sqlite.transaction
 import es.ishigooka.iforgor.domain.AlarmRule
-import es.ishigooka.iforgor.domain.DayRange
 import es.ishigooka.iforgor.domain.DoseStatus
 import es.ishigooka.iforgor.domain.Pill
-import es.ishigooka.iforgor.domain.Snapshot
+import es.ishigooka.iforgor.read.DayRange
+import es.ishigooka.iforgor.read.Snapshot
 import es.ishigooka.iforgor.time.AppTime
 import java.time.DayOfWeek
 import java.time.LocalDate
