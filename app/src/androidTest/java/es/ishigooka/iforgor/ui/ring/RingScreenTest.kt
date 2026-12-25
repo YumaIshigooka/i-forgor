@@ -51,6 +51,10 @@ class RingScreenTest : InstrumentedAppTest() {
                     RingRoute(
                         ids = listOf(doseId),
                         locked = locked,
+                        snapshotSource = targetApp.container.repository,
+                        settings = targetApp.container.settings.settings,
+                        actions = targetApp.container.runtime,
+                        time = targetApp.container.time,
                         onClose = onClose,
                     )
                 }

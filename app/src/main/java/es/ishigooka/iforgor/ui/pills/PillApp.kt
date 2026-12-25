@@ -8,10 +8,35 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import es.ishigooka.iforgor.AppContainer
+import es.ishigooka.iforgor.alarm.DoseActionController
+import es.ishigooka.iforgor.alarm.PillWriteController
+import es.ishigooka.iforgor.alarm.SettingsWriteController
+import es.ishigooka.iforgor.backup.BackupController
+import es.ishigooka.iforgor.data.CalendarSource
+import es.ishigooka.iforgor.data.SnapshotSource
+import es.ishigooka.iforgor.domain.AlarmSettings
+import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.backup.BackupScreen
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.settings.SettingsScreen
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The home UI's dependencies, resolved once by the Activity.
+ *
+ * The read seams stay narrow: screens receive [SnapshotSource] and
+ * [CalendarSource], not the repository or the application container.
+ */
+class PillAppDependencies(
+    val snapshotSource: SnapshotSource,
+    val calendarSource: CalendarSource,
+    val settings: StateFlow<AlarmSettings>,
+    val time: AppTime,
+    val pillWrites: PillWriteController,
+    val settingsWrites: SettingsWriteController,
+    val doseActions: DoseActionController,
+    val backup: BackupController,
+)
 
 /**
  * Home routing: list, editor, settings and backup as one typed, saveable route.
@@ -23,7 +48,7 @@ import es.ishigooka.iforgor.ui.settings.SettingsScreen
  */
 @Composable
 fun PillApp(
-    container: AppContainer,
+    dependencies: PillAppDependencies,
     permissions: Permissions,
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
@@ -33,10 +58,10 @@ fun PillApp(
     var route by rememberSaveable(stateSaver = HomeRouteSaver) {
         mutableStateOf<HomeRoute>(HomeRoute.List)
     }
-    val pillWriteState by container.pillWrites.state.collectAsState()
-    val settingsWriteState by container.settingsWrites.state.collectAsState()
-    val backupState by container.backup.state.collectAsState()
-    val settings by container.settings.settings.collectAsState()
+    val pillWriteState by dependencies.pillWrites.state.collectAsState()
+    val settingsWriteState by dependencies.settingsWrites.state.collectAsState()
+    val backupState by dependencies.backup.state.collectAsState()
+    val settings by dependencies.settings.collectAsState()
     val pillBusy = pillWriteState.running
     val settingsBusy = settingsWriteState.running
     val backupBusy = backupState.busy
@@ -45,13 +70,13 @@ fun PillApp(
         when (route) {
             is HomeRoute.Settings ->
                 if (!settingsBusy) {
-                    container.settingsWrites.consume()
+                    dependencies.settingsWrites.consume()
                     route = HomeRoute.List
                 }
 
             HomeRoute.Backup ->
                 if (!backupBusy) {
-                    container.backup.consume()
+                    dependencies.backup.consume()
                     route = HomeRoute.Settings
                 }
 
@@ -60,7 +85,7 @@ fun PillApp(
             is HomeRoute.EditPill,
             ->
                 if (!pillBusy) {
-                    container.pillWrites.consume()
+                    dependencies.pillWrites.consume()
                     route = HomeRoute.List
                 }
         }
@@ -70,13 +95,13 @@ fun PillApp(
         is HomeRoute.Settings -> {
             SettingsScreen(
                 initial = settings,
-                writes = container.settingsWrites,
+                writes = dependencies.settingsWrites,
                 onClose = {
-                    container.settingsWrites.consume()
+                    dependencies.settingsWrites.consume()
                     route = HomeRoute.List
                 },
                 onBackup = {
-                    container.backup.consume()
+                    dependencies.backup.consume()
                     route = HomeRoute.Backup
                 },
                 modifier = modifier,
@@ -85,9 +110,9 @@ fun PillApp(
 
         HomeRoute.Backup -> {
             BackupScreen(
-                controller = container.backup,
+                controller = dependencies.backup,
                 onClose = {
-                    container.backup.consume()
+                    dependencies.backup.consume()
                     route = HomeRoute.Settings
                 },
                 modifier = modifier,
@@ -97,10 +122,10 @@ fun PillApp(
         HomeRoute.NewPill, is HomeRoute.EditPill -> {
             PillEditorScreen(
                 pillId = (current as? HomeRoute.EditPill)?.pillId,
-                repository = container.repository,
-                pillWrites = container.pillWrites,
+                snapshotSource = dependencies.snapshotSource,
+                pillWrites = dependencies.pillWrites,
                 onClose = {
-                    container.pillWrites.consume()
+                    dependencies.pillWrites.consume()
                     route = HomeRoute.List
                 },
                 modifier = modifier,
@@ -109,27 +134,28 @@ fun PillApp(
 
         HomeRoute.List -> {
             PillsScreen(
-                repository = container.repository,
-                actions = container.doseActions,
+                snapshotSource = dependencies.snapshotSource,
+                calendarSource = dependencies.calendarSource,
+                actions = dependencies.doseActions,
                 permissions = permissions,
                 onRequestNotifications = onRequestNotifications,
                 onRequestExactAlarms = onRequestExactAlarms,
                 onRequestFullScreen = onRequestFullScreen,
                 onAdd = {
-                    container.doseActions.consume()
-                    container.pillWrites.consume()
+                    dependencies.doseActions.consume()
+                    dependencies.pillWrites.consume()
                     route = HomeRoute.NewPill
                 },
                 onEdit = { pillId ->
-                    container.doseActions.consume()
-                    container.pillWrites.consume()
+                    dependencies.doseActions.consume()
+                    dependencies.pillWrites.consume()
                     route = HomeRoute.EditPill(pillId)
                 },
                 onSettings = {
-                    container.settingsWrites.consume()
+                    dependencies.settingsWrites.consume()
                     route = HomeRoute.Settings
                 },
-                time = container.time,
+                time = dependencies.time,
                 modifier = modifier,
             )
         }

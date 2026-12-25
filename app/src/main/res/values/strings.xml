@@ -17,6 +17,7 @@
     <string name="notification_taken_late">Taken late</string>
     <string name="ring_title">Take your medicine</string>
     <string name="ring_empty">This reminder is no longer active.</string>
+    <string name="ring_load_failed">Could not load this reminder.</string>
     <string name="ring_locked_message">Unlock to see which medicine is due.</string>
     <string name="snooze_until_action">Snooze until…</string>
     <string name="snooze_until_title">Snooze until</string>

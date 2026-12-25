@@ -25,7 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -34,9 +33,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import es.ishigooka.iforgor.IForgorApp
 import es.ishigooka.iforgor.R
+import es.ishigooka.iforgor.alarm.DoseActionRuntime
+import es.ishigooka.iforgor.data.SnapshotSource
+import es.ishigooka.iforgor.domain.AlarmSettings
 import es.ishigooka.iforgor.domain.UserAction
+import es.ishigooka.iforgor.time.AppTime
+import es.ishigooka.iforgor.ui.common.SnapshotReadState
+import es.ishigooka.iforgor.ui.common.SnapshotSession
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /** Full-screen ring surface for FULL_SCREEN pills; notification taps also land here. */
@@ -62,9 +68,18 @@ class RingActivity : ComponentActivity() {
         )
         locked = keyguardManager.isKeyguardLocked
         doseIds = intent.longArrayExtra(EXTRA_DOSE_IDS)
+        val app = application as IForgorApp
         setContent {
             IForgorTheme {
-                RingRoute(doseIds, locked, onClose = { finish() })
+                RingRoute(
+                    ids = doseIds,
+                    locked = locked,
+                    snapshotSource = app.container.repository,
+                    settings = app.container.settings.settings,
+                    actions = app.container.runtime,
+                    time = app.container.time,
+                    onClose = { finish() },
+                )
             }
         }
     }
@@ -95,25 +110,21 @@ class RingActivity : ComponentActivity() {
 internal fun RingRoute(
     ids: List<Long>,
     locked: Boolean,
+    snapshotSource: SnapshotSource,
+    settings: StateFlow<AlarmSettings>,
+    actions: DoseActionRuntime,
+    time: AppTime,
     onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val app = context.applicationContext as IForgorApp
-    val snapshot by app.container.repository.snapshot
-        .collectAsState()
-    val settings by app.container.settings.settings
-        .collectAsState()
     val scope = rememberCoroutineScope()
-    var loaded by remember { mutableStateOf(false) }
+    val snapshotSession = remember(snapshotSource, scope) { SnapshotSession(snapshotSource, scope) }
+    val snapshot by snapshotSession.snapshot.collectAsState()
+    val readState by snapshotSession.readState.collectAsState()
+    val currentSettings by settings.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var showSnoozeUntil by remember { mutableStateOf(false) }
     var snoozeRejected by remember { mutableStateOf(false) }
     var actionFailed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(ids) {
-        app.container.repository.refresh()
-        loaded = true
-    }
 
     val view = remember(snapshot, ids) { ringView(snapshot, ids) }
 
@@ -139,9 +150,29 @@ internal fun RingRoute(
         }
     }
 
-    if (!loaded) {
+    if (readState == SnapshotReadState.Loading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
+        }
+        return
+    }
+
+    if (readState == SnapshotReadState.Failed) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.ring_load_failed),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Button(onClick = snapshotSession::refresh) {
+                Text(stringResource(R.string.action_retry))
+            }
         }
         return
     }
@@ -193,7 +224,7 @@ internal fun RingRoute(
         Button(
             onClick = {
                 submit {
-                    app.container.runtime.onAction(UserAction.TAKEN, ids.toLongArray()) > 0
+                    actions.onAction(UserAction.TAKEN, ids.toLongArray()) > 0
                 }
             },
             enabled = !busy,
@@ -203,14 +234,12 @@ internal fun RingRoute(
         Button(
             onClick = {
                 submit {
-                    app.container.runtime
-                        .onSnooze(ids.toLongArray())
-                        .applied
+                    actions.onSnooze(ids.toLongArray()).applied
                 }
             },
             enabled = !busy,
         ) {
-            Text(stringResource(R.string.notification_snooze, settings.defaultSnoozeMinutes))
+            Text(stringResource(R.string.notification_snooze, currentSettings.defaultSnoozeMinutes))
         }
         Button(
             onClick = {
@@ -224,7 +253,7 @@ internal fun RingRoute(
         Button(
             onClick = {
                 submit {
-                    app.container.runtime.onAction(UserAction.SKIPPED, ids.toLongArray()) > 0
+                    actions.onAction(UserAction.SKIPPED, ids.toLongArray()) > 0
                 }
             },
             enabled = !busy,
@@ -236,9 +265,9 @@ internal fun RingRoute(
     if (showSnoozeUntil) {
         SnoozeUntilDialog(
             initialTarget =
-                app.container.time
+                time
                     .now()
-                    .plusSeconds(settings.defaultSnoozeMinutes * 60L),
+                    .plusSeconds(currentSettings.defaultSnoozeMinutes * 60L),
             pendingDoses = view.pendingDoses,
             rejected = snoozeRejected,
             busy = busy,
@@ -246,9 +275,7 @@ internal fun RingRoute(
             onConfirm = { until ->
                 submit(
                     action = {
-                        app.container.runtime
-                            .onSnoozeUntil(ids.toLongArray(), until)
-                            .applied
+                        actions.onSnoozeUntil(ids.toLongArray(), until).applied
                     },
                     onRejected = { snoozeRejected = true },
                 )
@@ -259,7 +286,7 @@ internal fun RingRoute(
                     snoozeRejected = false
                 }
             },
-            appTime = app.container.time,
+            appTime = time,
         )
     }
 }

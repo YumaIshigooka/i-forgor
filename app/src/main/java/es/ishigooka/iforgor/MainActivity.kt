@@ -22,6 +22,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
 import es.ishigooka.iforgor.ui.permissions.Permissions
 import es.ishigooka.iforgor.ui.pills.PillApp
+import es.ishigooka.iforgor.ui.pills.PillAppDependencies
 import es.ishigooka.iforgor.ui.theme.IForgorTheme
 import kotlinx.coroutines.launch
 
@@ -48,11 +49,23 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             app.appScope.launch { app.container.runtime.onBoot(allowService = false) }
         }
+        val container = app.container
+        val dependencies =
+            PillAppDependencies(
+                snapshotSource = container.repository,
+                calendarSource = container.repository,
+                settings = container.settings.settings,
+                time = container.time,
+                pillWrites = container.pillWrites,
+                settingsWrites = container.settingsWrites,
+                doseActions = container.doseActions,
+                backup = container.backup,
+            )
         setContent {
             IForgorTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     PillApp(
-                        container = app.container,
+                        dependencies = dependencies,
                         permissions = permissions,
                         onRequestNotifications = ::requestNotifications,
                         onRequestExactAlarms = ::requestExactAlarms,

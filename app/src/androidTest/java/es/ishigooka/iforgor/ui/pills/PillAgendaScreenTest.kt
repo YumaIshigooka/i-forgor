@@ -56,7 +56,8 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
             IForgorTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     PillsScreen(
-                        repository = targetApp.container.repository,
+                        snapshotSource = targetApp.container.repository,
+                        calendarSource = targetApp.container.repository,
                         actions = targetApp.container.doseActions,
                         permissions = Permissions(),
                         onRequestNotifications = {},

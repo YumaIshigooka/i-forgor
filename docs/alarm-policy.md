@@ -594,7 +594,7 @@ split and stacked, not merged wide.
 | O3 | Multi-day phone-off gap | **Resolved for v1:** history shows "No doses recorded for N days"; no backfill |
 | O4 | Two pills at the same time, actions | One ring group; the ring screen gives each pill its own Taken action |
 | O5 | Force-stop by the user | Android cancels alarms; nothing can ring until the app runs again. Document, do not work around |
-| O6 | UI state ownership (ViewModel vs plain state holder) | **Resolved:** plain composables fed by `repository.snapshot`; the editor draft is kept across rotation/process death with `rememberSaveable` and a `Saver`, so no ViewModel dependency was needed |
+| O6 | UI state ownership (ViewModel vs plain state holder) | **Resolved:** plain screen state holders over narrow read seams (`SnapshotSource`, `CalendarSource`); `SnapshotSession` owns load state and retry, and screens never call the data source directly; the editor draft is kept across rotation/process death with `rememberSaveable` and a `Saver`, so no ViewModel dependency was needed |
 | O7 | Snooze-until target that crosses a later dose | **Resolved:** the picker allows it and warns inline; the later dose supersedes (R2) |
 | O8 | Widget toolkit (Glance vs RemoteViews) | **Resolved:** RemoteViews. No new dependency or Compose runtime in the launcher; minSdk 26; the existing snapshot, action broadcast and strings are reused |
 | O9 | Export format and import semantics | **Resolved:** versioned JSON of pills/rules/doses/settings; custom sounds are device-local and omitted; import replaces all local data after confirmation; no merge in v1 |

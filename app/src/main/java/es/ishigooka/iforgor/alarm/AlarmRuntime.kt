@@ -330,7 +330,7 @@ class AlarmRuntime(
      * dose that is not due yet (B3), so a bad target leaves the ring untouched
      * instead of silently moving it.
      */
-    suspend fun onSnoozeUntil(
+    override suspend fun onSnoozeUntil(
         doseIds: LongArray,
         until: Instant,
     ): SnoozeOutcome =

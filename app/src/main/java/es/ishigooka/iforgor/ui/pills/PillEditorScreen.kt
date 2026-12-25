@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,14 +48,15 @@ import es.ishigooka.iforgor.alarm.PillWriteController
 import es.ishigooka.iforgor.alarm.WriteKind
 import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.alarm.WriteState
-import es.ishigooka.iforgor.data.PillsRepository
+import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.AlarmRule
 import es.ishigooka.iforgor.domain.courseWindow
+import es.ishigooka.iforgor.ui.common.SnapshotReadState
+import es.ishigooka.iforgor.ui.common.SnapshotSession
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatDay
 import es.ishigooka.iforgor.ui.common.rememberTimeFormat
-import kotlinx.coroutines.CancellationException
 import java.time.LocalTime
 
 /**
@@ -68,16 +70,17 @@ import java.time.LocalTime
 @Composable
 fun PillEditorScreen(
     pillId: Long?,
-    repository: PillsRepository,
+    snapshotSource: SnapshotSource,
     pillWrites: PillWriteController,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val snapshot by repository.snapshot.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snapshotSession = remember(snapshotSource, scope) { SnapshotSession(snapshotSource, scope) }
+    val snapshot by snapshotSession.snapshot.collectAsState()
+    val readState by snapshotSession.readState.collectAsState()
     val writeState by pillWrites.state.collectAsState()
     val kind = writeState.kind
-    var loaded by remember(pillId) { mutableStateOf(false) }
-    var loadFailed by remember(pillId) { mutableStateOf(false) }
     val pill = pillId?.let { id -> snapshot.pills.firstOrNull { it.id == id } }
 
     LaunchedEffect(writeState.outcome) {
@@ -85,19 +88,6 @@ fun PillEditorScreen(
             pillWrites.consume()
             onClose()
         }
-    }
-
-    LaunchedEffect(pillId) {
-        loadFailed =
-            try {
-                repository.refresh()
-                false
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                true
-            }
-        loaded = true
     }
 
     val busy = writeState.running
@@ -130,10 +120,18 @@ fun PillEditorScreen(
             )
         }
 
-        !loaded -> {
+        readState == SnapshotReadState.Loading -> {
             Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
+        }
+
+        readState == SnapshotReadState.Failed -> {
+            EditorMessage(
+                message = stringResource(R.string.editor_load_failed),
+                onClose = onClose,
+                modifier = modifier,
+            )
         }
 
         pill == null &&
@@ -146,12 +144,9 @@ fun PillEditorScreen(
             }
         }
 
-        loadFailed || pill == null -> {
+        pill == null -> {
             EditorMessage(
-                message =
-                    stringResource(
-                        if (loadFailed) R.string.editor_load_failed else R.string.editor_not_found,
-                    ),
+                message = stringResource(R.string.editor_not_found),
                 onClose = onClose,
                 modifier = modifier,
             )

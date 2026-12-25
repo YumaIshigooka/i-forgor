@@ -60,7 +60,7 @@ class PillEditorScreenTest : InstrumentedAppTest() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     PillEditorScreen(
                         pillId = pillId,
-                        repository = targetApp.container.repository,
+                        snapshotSource = targetApp.container.repository,
                         pillWrites = pillWrites,
                         onClose = onClose,
                     )

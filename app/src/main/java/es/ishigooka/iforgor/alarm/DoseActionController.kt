@@ -23,7 +23,7 @@ sealed interface DoseActionState {
     ) : DoseActionState
 }
 
-/** The runtime surface the list actions use; implemented by [AlarmRuntime]. */
+/** The runtime surface dose actions use; implemented by [AlarmRuntime]. */
 interface DoseActionRuntime {
     suspend fun onAction(
         action: UserAction,
@@ -31,6 +31,11 @@ interface DoseActionRuntime {
     ): Int
 
     suspend fun onSnooze(doseIds: LongArray): SnoozeOutcome
+
+    suspend fun onSnoozeUntil(
+        doseIds: LongArray,
+        until: Instant,
+    ): SnoozeOutcome
 
     suspend fun onScheduledAction(
         action: UserAction,

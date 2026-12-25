@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +45,8 @@ import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.alarm.DoseAction
 import es.ishigooka.iforgor.alarm.DoseActionController
 import es.ishigooka.iforgor.alarm.DoseActionState
-import es.ishigooka.iforgor.data.PillsRepository
+import es.ishigooka.iforgor.data.CalendarSource
+import es.ishigooka.iforgor.data.SnapshotSource
 import es.ishigooka.iforgor.domain.Pill
 import es.ishigooka.iforgor.time.AppTime
 import es.ishigooka.iforgor.ui.calendar.CalendarSection
@@ -55,6 +55,8 @@ import es.ishigooka.iforgor.ui.calendar.CalendarTime
 import es.ishigooka.iforgor.ui.calendar.PendingCalendarAction
 import es.ishigooka.iforgor.ui.calendar.SelectedDayState
 import es.ishigooka.iforgor.ui.calendar.calendarSessionSaver
+import es.ishigooka.iforgor.ui.common.SnapshotReadState
+import es.ishigooka.iforgor.ui.common.SnapshotSession
 import es.ishigooka.iforgor.ui.common.TimeFormat
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.rememberClockTick
@@ -65,8 +67,6 @@ import es.ishigooka.iforgor.ui.history.PillLabel
 import es.ishigooka.iforgor.ui.history.dayStateLabel
 import es.ishigooka.iforgor.ui.permissions.PermissionCard
 import es.ishigooka.iforgor.ui.permissions.Permissions
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ensureActive
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -81,10 +81,13 @@ import java.util.Locale
  * action policy and confirm an edit before it touches history. Month loading,
  * selection and confirmation state live in [CalendarSession]; this screen is
  * the adapter that renders its state beside the snapshot-backed today agenda.
+ * [SnapshotSession] owns the snapshot read state, so this screen never calls
+ * the data source directly.
  */
 @Composable
 fun PillsScreen(
-    repository: PillsRepository,
+    snapshotSource: SnapshotSource,
+    calendarSource: CalendarSource,
     actions: DoseActionController,
     permissions: Permissions,
     onRequestNotifications: () -> Unit,
@@ -96,7 +99,10 @@ fun PillsScreen(
     modifier: Modifier = Modifier,
     time: AppTime = AppTime.Default,
 ) {
-    val snapshot by repository.snapshot.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snapshotSession = remember(snapshotSource, scope) { SnapshotSession(snapshotSource, scope) }
+    val snapshot by snapshotSession.snapshot.collectAsState()
+    val readState by snapshotSession.readState.collectAsState()
     val clock = rememberClockTick(time)
     val timeFormat = rememberTimeFormat()
     val locale = remember { Locale.getDefault() }
@@ -113,14 +119,11 @@ fun PillsScreen(
             DoseActionState.Rejected -> stringResource(R.string.history_action_rejected)
             is DoseActionState.Failed -> stringResource(R.string.history_action_failed)
         }
-    var loadState by remember { mutableStateOf(LoadState.Loading) }
-    var retry by remember { mutableIntStateOf(0) }
-    val calendarScope = rememberCoroutineScope()
     val sessionSaver =
-        remember(repository, calendarScope, locale, actions, time) {
+        remember(calendarSource, scope, locale, actions, time) {
             calendarSessionSaver(
-                source = repository,
-                scope = calendarScope,
+                source = calendarSource,
+                scope = scope,
                 locale = locale,
                 initialTime = { CalendarTime(time.now(), time.zone()) },
                 performAction = actions::perform,
@@ -129,8 +132,8 @@ fun PillsScreen(
     val calendarSession =
         rememberSaveable(saver = sessionSaver) {
             CalendarSession(
-                source = repository,
-                scope = calendarScope,
+                source = calendarSource,
+                scope = scope,
                 locale = locale,
                 initialTime = CalendarTime(clock.now, clock.zone),
                 performAction = actions::perform,
@@ -142,22 +145,8 @@ fun PillsScreen(
         calendarSession.onTime(CalendarTime(clock.now, clock.zone))
     }
 
-    LaunchedEffect(retry) {
-        loadState = LoadState.Loading
-        loadState =
-            try {
-                repository.refresh()
-                ensureActive()
-                LoadState.Loaded
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                LoadState.Failed
-            }
-    }
-
     val showLoading =
-        loadState == LoadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
+        readState == SnapshotReadState.Loading && snapshot.pills.isEmpty() && snapshot.doses.isEmpty()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -211,7 +200,7 @@ fun PillsScreen(
                 }
             }
         }
-        if (loadState == LoadState.Failed) {
+        if (readState == SnapshotReadState.Failed) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -220,7 +209,7 @@ fun PillsScreen(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { retry++ }) {
+                    TextButton(onClick = snapshotSession::refresh) {
                         Text(stringResource(R.string.action_retry))
                     }
                 }
@@ -714,5 +703,3 @@ private fun EmptyPills(onAdd: () -> Unit) {
         }
     }
 }
-
-private enum class LoadState { Loading, Loaded, Failed }
