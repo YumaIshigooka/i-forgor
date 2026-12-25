@@ -15,13 +15,31 @@ The GitHub `prod` environment holds:
 
 - `ANDROID_RELEASE_KEYSTORE_BASE64` — `base64 -w0` of the PKCS12 keystore
 - `ANDROID_RELEASE_KEYSTORE_PASSWORD` — the keystore password
+- `ANDROID_RELEASE_CERT_SHA256` — the release certificate's SHA-256
+  fingerprint, stored as an environment **variable** (not a secret). The
+  workflow requires it and compares it with the signed APK's signer.
 
 PKCS12 uses the same password for the keystore and key, so no separate key
 password secret is needed. The alias is fixed as `iforgor`.
 
+Read the fingerprint from the production keystore with:
+
+```bash
+keytool -list -v -keystore iforgor-release.keystore -alias iforgor \
+  | awk '/SHA256:/ {print $2; exit}'
+```
+
+Colons and case are ignored, so the `keytool` output can be pasted as-is. The
+workflow rejects values that are not 64 hexadecimal digits.
+
 The workflow decodes the keystore into the runner's temporary directory, signs
-the release, verifies the signature, and removes the temporary keystore. Normal
-PR and `main` CI builds remain unsigned.
+the release, verifies the signature and signer fingerprint, and removes the
+temporary keystore. Normal PR and `main` CI builds remain unsigned.
+
+The `prod` environment must allow deployments from `main` and from `v*` tags
+(Settings → Environments → prod → Deployment branches and tags → Selected
+branches and tags). "Protected branches only" blocks tag-triggered runs because
+tags are not branches.
 
 For a local signed build, set:
 
@@ -37,7 +55,9 @@ the keystore and password variables, `assembleRelease` remains unsigned.
 ## Versioning
 
 Release tags must be `vMAJOR.MINOR.PATCH` and must point to a commit on `main`,
-for example `v0.1.0`. The workflow derives:
+for example `v0.1.0`. Each component is a canonical decimal number (no leading
+zeros). Deleting or force-updating a tag does not trigger a release. The
+workflow derives:
 
 - `VERSION_NAME` = `MAJOR.MINOR.PATCH`
 - `VERSION_CODE` = `MAJOR * 1_000_000 + MINOR * 1_000 + PATCH`
@@ -56,8 +76,9 @@ releases; Android uses it to decide whether an update can install.
    ```
 
 3. The `Release` workflow verifies the tag is on `main`, runs the format, lint,
-   unit-test and release build checks, signs the APK, verifies its signature,
-   and creates a draft GitHub release with the APK and its SHA-256 checksum.
+   unit-test and release build checks, signs the APK, verifies its signature
+   and signer fingerprint, and creates a draft GitHub release with the APK and
+   its SHA-256 checksum.
 4. Review the draft release and publish it manually.
 
 To test the signing path without creating a release, run the `Release` workflow
