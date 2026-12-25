@@ -6,6 +6,14 @@ plugins {
     alias(libs.plugins.spotless)
 }
 
+val releaseKeystoreFile = providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_FILE")
+val releaseKeystorePassword = providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_PASSWORD")
+val releaseKeyAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orElse("iforgor")
+
+require(releaseKeystoreFile.isPresent == releaseKeystorePassword.isPresent) {
+    "ANDROID_RELEASE_KEYSTORE_FILE and ANDROID_RELEASE_KEYSTORE_PASSWORD must be set together"
+}
+
 android {
     namespace = "es.ishigooka.iforgor"
     compileSdk {
@@ -34,8 +42,20 @@ android {
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
 
+    signingConfigs {
+        if (releaseKeystoreFile.isPresent) {
+            create("release") {
+                storeFile = file(releaseKeystoreFile.get())
+                storePassword = releaseKeystorePassword.get()
+                keyAlias = releaseKeyAlias.get()
+                keyPassword = releaseKeystorePassword.get()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             optimization {
                 // Keep full-mode R8, but do not use packageScope: it made the
                 // minified release APK crash on launch with an

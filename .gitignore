@@ -20,6 +20,13 @@ local.properties
 .tools/
 .tmp/
 
+# Release signing material belongs outside the repository.
+*.keystore
+*.jks
+*.p12
+*.keystore.b64
+keystore.properties
+
 # Third-party reference skills, pulled locally — not ours, never pushed
 .skills/
 
