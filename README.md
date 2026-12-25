@@ -75,11 +75,14 @@ Requirements:
 ```bash
 ./gradlew spotlessCheck lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest
 ./gradlew connectedDebugAndroidTest   # requires an emulator or device
-./gradlew assembleRelease   # unsigned; signing is not configured yet
+./gradlew assembleRelease   # signed when release signing variables are set
 ```
 
 The release APK is written to `app/build/outputs/apk/release/`. CI also builds
-it and uploads the unsigned artifact.
+it and uploads the unsigned artifact. Pushing a `vX.Y.Z` tag runs the
+[Release workflow](.github/workflows/release.yml), which signs the APK and
+creates a draft GitHub release. See [Releasing](docs/releasing.md) for the
+signing environment and tag rules.
 
 ## Architecture
 
@@ -103,6 +106,8 @@ it and uploads the unsigned artifact.
 - [Calendar plan](docs/calendar-plan.md) — the implemented replacement for the
   removed History screen.
 - [Testing standard](docs/testing.md) — what a PR is expected to cover.
+- [Releasing](docs/releasing.md) — signing, versioning and the draft release
+  flow.
 - [Runtime verification](docs/runtime-verification.md) — the H1–H8 device matrix
   plus calendar, widget and backup checks.
 

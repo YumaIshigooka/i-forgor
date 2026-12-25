@@ -43,3 +43,12 @@ summary is private. The permission gate requests notifications, exact alarms
 and full-screen access. Direct Boot is not supported: alarms are restored after
 the first unlock. The backup picker, file-provider access and device checks are
 tracked as BK1–BK4 in [`docs/runtime-verification.md`](docs/runtime-verification.md).
+
+## Release signing
+
+The release signing keystore and password live outside the repository. The
+`Release` workflow reads them from the GitHub `prod` environment, writes the
+keystore only to the runner's temporary directory, signs the APK, verifies its
+signature and pinned signer fingerprint, then removes the keystore. Normal CI
+builds remain unsigned. See
+[`docs/releasing.md`](docs/releasing.md).
