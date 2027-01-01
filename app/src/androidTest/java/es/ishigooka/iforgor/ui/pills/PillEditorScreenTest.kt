@@ -28,6 +28,7 @@ import es.ishigooka.iforgor.alarm.ScheduleWriter
 import es.ishigooka.iforgor.alarm.WriteOutcome
 import es.ishigooka.iforgor.instrumented.FailingSnapshotReads
 import es.ishigooka.iforgor.instrumented.InstrumentedAppTest
+import es.ishigooka.iforgor.instrumented.seedDose
 import es.ishigooka.iforgor.instrumented.seedPill
 import es.ishigooka.iforgor.instrumented.targetApp
 import es.ishigooka.iforgor.read.SnapshotReads
@@ -141,16 +142,9 @@ class PillEditorScreenTest : InstrumentedAppTest() {
 
     @Test
     fun editScreenDeletesDoseHistoryWhenChosen() {
-        val zone = ZoneId.systemDefault()
         val now = Instant.now().truncatedTo(ChronoUnit.MINUTES)
-        val seeded = runBlocking { seedPill(name = "Delete history", ruleTime = now.atZone(zone).toLocalTime()) }
-        runBlocking {
-            val repository = targetApp.container.repository
-            repository.refresh()
-            val rule = repository.current().rules.single { it.pillId == seeded.pillId }
-            val dose = requireNotNull(repository.ensureDose(rule, now, zone))
-            repository.markTaken(dose.id, now)
-        }
+        val seeded = runBlocking { seedDose(name = "Delete history", scheduledAt = now) }
+        runBlocking { targetApp.container.repository.markTaken(seeded.dose.id, now) }
         val closed = AtomicBoolean(false)
         editor(pillId = seeded.pillId, onClose = { closed.set(true) })
 

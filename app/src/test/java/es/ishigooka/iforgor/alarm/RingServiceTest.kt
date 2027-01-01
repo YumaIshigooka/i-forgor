@@ -56,7 +56,7 @@ class RingServiceTest {
             val pillId =
                 repository.savePill(
                     Pill(name = "Aspirin", soundPath = soundPath, ringStyle = ringStyle),
-                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = now.atZone(zone).toLocalDate())),
                 )
             repository.refresh()
             val rule = repository.current().rules.single { it.pillId == pillId }

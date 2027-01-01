@@ -23,6 +23,7 @@ import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import java.io.FileInputStream
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -77,22 +78,33 @@ internal data class SeededDose(
     val dose: Dose,
 )
 
+/**
+ * Saves a pill with one daily rule. Without [startDate] the rule is bounded
+ * like a new rule from the editor: it starts at its first upcoming occurrence.
+ */
 internal suspend fun seedPill(
     name: String,
     ruleTime: LocalTime,
     active: Boolean = true,
+    startDate: LocalDate? = null,
 ): SeededPill {
     val repository = targetApp.container.repository
     val pillId =
         repository.savePill(
             Pill(name = name, active = active),
-            listOf(AlarmRule(defaultTime = ruleTime.truncatedTo(ChronoUnit.MINUTES))),
+            listOf(AlarmRule(defaultTime = ruleTime.truncatedTo(ChronoUnit.MINUTES), startDate = startDate)),
         )
     val rule = repository.current().rules.single { it.pillId == pillId }
     return SeededPill(pillId = pillId, rule = rule)
 }
 
-/** Creates a dose at [scheduledAt] for a rule whose default time matches it. */
+/**
+ * Creates a dose at [scheduledAt] for a rule whose default time matches it.
+ *
+ * The rule starts on the dose's date. A new rule otherwise starts at its first
+ * upcoming occurrence, so a past or due dose would lie outside the rule and a
+ * policy pass would delete it as stale while it is still `PENDING`.
+ */
 internal suspend fun seedDose(
     name: String,
     scheduledAt: Instant,
@@ -100,7 +112,14 @@ internal suspend fun seedDose(
     active: Boolean = true,
 ): SeededDose {
     val at = scheduledAt.truncatedTo(ChronoUnit.MINUTES)
-    val seeded = seedPill(name = name, ruleTime = at.atZone(zone).toLocalTime(), active = active)
+    val local = at.atZone(zone)
+    val seeded =
+        seedPill(
+            name = name,
+            ruleTime = local.toLocalTime(),
+            active = active,
+            startDate = local.toLocalDate(),
+        )
     val dose =
         checkNotNull(targetApp.container.repository.ensureDose(seeded.rule, at, zone)) {
             "the rule disappeared while seeding $name"

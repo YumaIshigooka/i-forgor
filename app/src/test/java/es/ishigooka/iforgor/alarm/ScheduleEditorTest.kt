@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -48,12 +49,14 @@ class ScheduleEditorTest {
         db.close()
     }
 
-    private fun edit(name: String = "Aspirin") =
-        PillEdit(
-            name = name,
-            unitsPerDose = 1,
-            rules = listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
-        )
+    private fun edit(
+        name: String = "Aspirin",
+        startDate: LocalDate? = null,
+    ) = PillEdit(
+        name = name,
+        unitsPerDose = 1,
+        rules = listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = startDate)),
+    )
 
     @Test
     fun `R8 saving an edit commits the pill and reconciles exactly once`() =
@@ -93,12 +96,16 @@ class ScheduleEditorTest {
     fun `R8 deleting a pill with history removes terminal doses`() =
         runBlocking {
             val id =
-                (ScheduleEditor(repository, FakeReconciler()).savePill(edit()) as WriteOutcome.Saved)
-                    .pillId
+                (
+                    ScheduleEditor(
+                        repository,
+                        FakeReconciler(),
+                    ).savePill(edit(startDate = LocalDate.of(2026, 12, 7))) as WriteOutcome.Saved
+                ).pillId
             repository.refresh()
             val rule = repository.current().rules.single()
             val at = Instant.parse("2026-12-07T07:00:00Z")
-            val dose = requireNotNull(repository.ensureDose(rule, at, ZoneId.systemDefault()))
+            val dose = requireNotNull(repository.ensureDose(rule, at, ZoneId.of("Europe/Madrid")))
             repository.markTaken(dose.id, at)
             val reconciler = FakeReconciler()
 

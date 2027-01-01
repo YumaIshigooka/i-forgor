@@ -202,7 +202,7 @@ class BackupImportRuntimeTest {
         runBlocking {
             repository.savePill(
                 Pill(name = "Old"),
-                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = now.atZone(zone).toLocalDate())),
             )
             repository.refresh()
             val rule = repository.current().rules.single()

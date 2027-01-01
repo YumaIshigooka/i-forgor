@@ -43,12 +43,13 @@ class PillsRepositoryRetentionTest {
         db.close()
     }
 
+    /** The rule starts early enough to cover every dose date used here. */
     private fun pillWithRule(): Pair<Long, AlarmRule> =
         runBlocking {
             val id =
                 repo.savePill(
                     Pill(name = "Aspirin"),
-                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = today.minusDays(90))),
                 )
             repo.refresh()
             id to repo.current().rules.single()

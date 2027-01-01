@@ -111,7 +111,7 @@ class PillDraftSaveTest {
         runBlocking {
             val id = savedId(editor.savePill(PillDraft.blank().copy(name = "Aspirin").toEdit()))
             val rule = repository.current().rules.single()
-            repository.ensureDose(rule, Instant.parse("2026-12-10T07:00:00Z"), zone)
+            repository.ensureDose(rule, Instant.parse("2026-12-11T07:00:00Z"), zone)
             assertEquals(1, repository.current().doses.size)
 
             val draft =
@@ -351,7 +351,7 @@ class PillDraftSaveTest {
         runBlocking {
             savedId(editor.savePill(PillDraft.blank().copy(name = "Aspirin").toEdit()))
             val rule = repository.current().rules.single()
-            repository.ensureDose(rule, Instant.parse("2026-12-10T07:00:00Z"), zone)
+            repository.ensureDose(rule, Instant.parse("2026-12-11T07:00:00Z"), zone)
             assertEquals(1, repository.current().doses.size)
 
             val draft =

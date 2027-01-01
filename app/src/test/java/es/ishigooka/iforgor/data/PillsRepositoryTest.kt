@@ -70,7 +70,7 @@ class PillsRepositoryTest {
         )
 
     private fun savePillWithRule(
-        rule: AlarmRule = AlarmRule(defaultTime = LocalTime.of(8, 0)),
+        rule: AlarmRule = AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = at.atZone(zone).toLocalDate()),
     ): Pair<Long, AlarmRule> =
         runBlocking {
             val pillId = repo.savePill(pill(), listOf(rule))
@@ -460,8 +460,8 @@ class PillsRepositoryTest {
     @Test
     fun `P14 a range read sees terminal history outside the snapshot and its archived name`() =
         runBlocking {
-            val (pillId, rule) = savePillWithRule()
             val oldDate = at.atZone(zone).toLocalDate().minusDays(60)
+            val (pillId, rule) = savePillWithRule(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = oldDate))
             val oldDose =
                 requireNotNull(
                     repo.ensureDose(
@@ -852,7 +852,7 @@ class PillsRepositoryTest {
             repo.savePill(
                 pill(),
                 listOf(
-                    AlarmRule(defaultTime = LocalTime.of(8, 0)),
+                    AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = at.atZone(zone).toLocalDate()),
                     AlarmRule(defaultTime = LocalTime.of(9, 0)),
                 ),
             )
@@ -872,7 +872,7 @@ class PillsRepositoryTest {
                     repo.ensureDoses(
                         listOf(
                             EnsureDoseRequest(first, at),
-                            EnsureDoseRequest(second, at.plusSeconds(86_400)),
+                            EnsureDoseRequest(second, at.plusSeconds(86_400 + 3_600)),
                         ),
                         zone,
                     )

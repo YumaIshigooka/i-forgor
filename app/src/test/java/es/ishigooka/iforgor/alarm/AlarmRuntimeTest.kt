@@ -87,7 +87,10 @@ class AlarmRuntimeTest {
         return pill to doseId
     }
 
-    private fun saveNamedDose(name: String): Triple<Pill, AlarmRule, Long> =
+    private fun saveNamedDose(
+        name: String,
+        startDate: LocalDate = LocalDate.of(2026, 12, 7),
+    ): Triple<Pill, AlarmRule, Long> =
         runBlocking {
             val pill = Pill(name = name)
             val pillId =
@@ -96,7 +99,7 @@ class AlarmRuntimeTest {
                     listOf(
                         AlarmRule(
                             defaultTime = LocalTime.of(8, 0),
-                            startDate = LocalDate.of(2026, 12, 7),
+                            startDate = startDate,
                         ),
                     ),
                 )
@@ -147,14 +150,14 @@ class AlarmRuntimeTest {
     @Test
     fun `a runtime action on an aged missed dose advances generation while the snapshot stays equal`() =
         runBlocking {
+            val oldDate = now.atZone(zone).toLocalDate().minusDays(60)
             val pillId =
                 repository.savePill(
                     Pill(name = "Aspirin"),
-                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                    listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = oldDate)),
                 )
             repository.refresh()
             val rule = repository.current().rules.single { it.pillId == pillId }
-            val oldDate = now.atZone(zone).toLocalDate().minusDays(60)
             val oldDose =
                 requireNotNull(
                     repository.ensureDose(
@@ -359,10 +362,10 @@ class AlarmRuntimeTest {
             val (_, rule, _) = saveNamedDose("Aspirin")
             val futureDose =
                 requireNotNull(
-                    repository.ensureDose(rule, now.plusSeconds(26 * 60 * 60), zone),
+                    repository.ensureDose(rule, now.plusSeconds(24 * 60 * 60), zone),
                 )
 
-            runtime.onSnoozeUntil(longArrayOf(futureDose.id), now.plusSeconds(27 * 60 * 60))
+            runtime.onSnoozeUntil(longArrayOf(futureDose.id), now.plusSeconds(25 * 60 * 60))
 
             val dose = repository.current().doses.single { it.id == futureDose.id }
             assertEquals(DoseStatus.PENDING, dose.status)
@@ -450,8 +453,8 @@ class AlarmRuntimeTest {
     @Test
     fun `P13 an aged-out missed dose can still be taken late from its notification`() =
         runBlocking {
-            val (pill, rule, _) = saveNamedDose("Aspirin")
             val oldDate = now.atZone(zone).toLocalDate().minusDays(60)
+            val (pill, rule, _) = saveNamedDose("Aspirin", startDate = oldDate)
             val oldDose =
                 requireNotNull(
                     repository.ensureDose(

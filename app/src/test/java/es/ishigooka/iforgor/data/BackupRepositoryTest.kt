@@ -132,7 +132,7 @@ class BackupRepositoryTest {
         runBlocking {
             repository.savePill(
                 Pill(name = "Aspirin"),
-                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = LocalDate.of(2026, 10, 1))),
             )
             repository.refresh()
             val rule = repository.current().rules.single()
@@ -140,7 +140,7 @@ class BackupRepositoryTest {
                 requireNotNull(
                     repository.ensureDose(
                         rule,
-                        Instant.parse("2026-10-01T07:00:00Z"),
+                        Instant.parse("2026-10-01T06:00:00Z"),
                         zone,
                     ),
                 )
@@ -172,7 +172,7 @@ class BackupRepositoryTest {
         runBlocking {
             repository.savePill(
                 Pill(name = "Aspirin"),
-                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = LocalDate.of(2026, 12, 7))),
             )
             repository.refresh()
             val rule = repository.current().rules.single()
@@ -289,7 +289,7 @@ class BackupRepositoryTest {
         runBlocking {
             repository.savePill(
                 Pill(name = "Aspirin"),
-                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0))),
+                listOf(AlarmRule(defaultTime = LocalTime.of(8, 0), startDate = LocalDate.of(2026, 10, 1))),
             )
             repository.refresh()
             val rule = repository.current().rules.single()
@@ -297,7 +297,7 @@ class BackupRepositoryTest {
                 requireNotNull(
                     repository.ensureDose(
                         rule,
-                        Instant.parse("2026-10-01T07:00:00Z"),
+                        Instant.parse("2026-10-01T06:00:00Z"),
                         zone,
                     ),
                 )

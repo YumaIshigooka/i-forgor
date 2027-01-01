@@ -56,10 +56,11 @@ class NotificationLifetimeTest {
         name: String = "Aspirin",
         at: Instant = now,
     ): Pair<Pill, Dose> {
+        val local = at.atZone(zone)
         val pillId =
             repository.savePill(
                 Pill(name = name),
-                listOf(AlarmRule(defaultTime = at.atZone(zone).toLocalTime())),
+                listOf(AlarmRule(defaultTime = local.toLocalTime(), startDate = local.toLocalDate())),
             )
         repository.refresh()
         val pill = repository.current().pills.single { it.id == pillId }
