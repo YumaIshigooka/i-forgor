@@ -27,4 +27,13 @@ class CalendarGridTest {
         )
         assertEquals(us.start.plusDays(41), us.end)
     }
+
+    @Test
+    fun `the week start overload matches the locale grid`() {
+        val month = YearMonth.of(2026, 12)
+
+        assertEquals(calendarGrid(month, Locale.UK), calendarGrid(month, DayOfWeek.MONDAY))
+        assertEquals(calendarGrid(month, Locale.US), calendarGrid(month, DayOfWeek.SUNDAY))
+        assertEquals(LocalDate.of(2026, 12, 1), calendarGrid(month, DayOfWeek.TUESDAY).start)
+    }
 }

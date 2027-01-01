@@ -196,6 +196,14 @@ class CalendarSession(
 
     fun previousMonth() = goToMonth(visibleMonth.value.minusMonths(1))
 
+    /**
+     * Shows [month], as a settled month swipe does. Showing the month that is
+     * already visible changes nothing, so a pending confirmation survives.
+     */
+    fun showMonth(month: YearMonth) {
+        if (month != visibleMonth.value) goToMonth(month)
+    }
+
     fun nextMonth() = goToMonth(visibleMonth.value.plusMonths(1))
 
     fun retry() {

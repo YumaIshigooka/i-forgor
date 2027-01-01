@@ -177,19 +177,19 @@ target surface; APIs 26/33/34/37 are deferred.
 ## Calendar checks
 
 The calendar is not part of the H matrix. Unit tests in CI cover session
-navigation/rollover/invalidation and repository/runtime generation. The
-Compose/receiver calendar tests compile, but the API 35 instrumented run is
-blocked by the standard hosted runner; see the [case ledger](#case-ledger).
-The manual checks below remain open.
+navigation/rollover/invalidation and repository/runtime generation. The API 35
+instrumented run is blocked by the standard hosted runner; the Compose/receiver
+calendar tests passed on a local API 37 AVD on 2026-12-31 (see the
+[case ledger](#case-ledger)). The manual checks below remain open.
 
 | ID | Check | Automated coverage | Manual status |
 |---|---|---|---|
-| C1 | Month arrows, month-title date picker, Today, adjacent-month selection, fixed six-week grid | session navigation/selection tests (CI); Compose selection/month-refresh test (compiled) | open |
+| C1 | Month arrows, month pager (follows the finger, settles on the nearest month, fling, RTL mirrored, vertical list scroll and day taps unaffected), month-title date picker, Today, adjacent-month selection, fixed six-week grid | session navigation/selection/`showMonth` and page-mapping tests (CI); Compose selection/month-refresh, fling and slow-drag tests (passed, API 37) | open |
 | C2 | Future days read-only; past materialized history; deleted-pill archived labels; a month older than the 30-day snapshot | day read-model and range-read tests (CI) | open |
-| C3 | Non-today action dialog names the date and effect; cancel writes nothing; confirm updates the row and month | selected-day cancel and confirm/month-refresh Compose tests (compiled) | Skip/Snooze and full dialog copy open |
-| C4 | An aged MISSED row outside the snapshot is refreshed by a notification action | repository/runtime generation tests (CI) and aged notification instrumentation (compiled) | manual observation open |
-| C5 | Month failure/retry and the fixed-height loading/failure placeholder | fixed-height state review only | open |
-| C6 | TalkBack reads date/today/selected/status; rotation and process death preserve the selection | selected-prefix accessibility assertion in Compose tests (compiled) | open |
+| C3 | Non-today action dialog names the date and effect; cancel writes nothing; confirm updates the row and month | selected-day cancel and confirm/month-refresh Compose tests (passed, API 37) | Skip/Snooze and full dialog copy open |
+| C4 | An aged MISSED row outside the snapshot is refreshed by a notification action | repository/runtime generation tests (CI) and aged notification instrumentation (passed, API 37) | manual observation open |
+| C5 | Month failure/retry; a loading month shows its dates-only grid under a progress bar without flashing; loading and failure keep the fixed body height | fixed-height state review only | open |
+| C6 | TalkBack reads date/today/selected/status, and only the date (no "no doses") for a month that is not loaded; the progress bar is announced as loading; rotation and process death preserve the selection | selected-prefix accessibility assertion in Compose tests (passed, API 37) | open |
 
 ## Backup checks (step 7)
 
@@ -207,6 +207,8 @@ JVM suite. These rows stay unverified until recorded here.
 
 | Date | Case | Device / API | Result | Evidence | Limits / follow-up |
 |---|---|---|---|---|---|
+| 2027-01-01 | Instrumented suite | AVD `Pixel_10a` / 37 | pass | 38/38 on the calendar-pager branch merged with the seeding fix in #70, each case run alone after `pm clear`; includes the header/pager cases in `CalendarSectionTest`, two of which fail on the pager as first written (`da8216b`) | Needs #70: without it the two snooze cases below fail. Run through Windows `adb`, without the Orchestrator. |
+| 2026-12-31 | Instrumented suite | AVD `Pixel_10a` / 37 | partial | 33/35 on the calendar-pager branch, each case run alone after `pm clear` (the Orchestrator's `clearPackageData` equivalent); includes the calendar fling and slow-drag cases | `notificationSnoozeActionMovesDose` and `ringScreenSnoozesDose` time out waiting for the snooze; both fail the same way on `main` (`1deed98`), so not caused by the calendar change; needs investigation. The Orchestrator itself could not bind its service on this AVD. |
 | 2026-12-24 | Instrumented suite | GitHub-hosted `ubuntu-24.04` / API 35 emulator | blocked | AVD did not boot: no KVM; required userdata allocation (~7.4 GB) exceeded the runner's ~6 GB free | 29-case suite including the calendar tests not executed; run on a KVM/larger runner or a local AVD. |
 | 2026-12-18 | Instrumented suite | AVD `iforgor-33` (Google APIs, Android 13) / 33 | pass | 20/20; harness `66f74d8` | Pre-review harness; the API 26/35 reruns on `01cda2f` covered the harness changes. |
 | 2026-12-18 | Instrumented suite | AVD `iforgor-34` (Google APIs, Android 14) / 34 | pass | 20/20; harness `66f74d8` | Pre-review harness. |

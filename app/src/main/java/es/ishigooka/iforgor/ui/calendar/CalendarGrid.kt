@@ -38,9 +38,14 @@ data class CalendarGrid(
 fun calendarGrid(
     month: YearMonth,
     locale: Locale = Locale.getDefault(),
+): CalendarGrid = calendarGrid(month, WeekFields.of(locale).firstDayOfWeek)
+
+/** The six-week grid for [month], starting on [weekStart]. */
+fun calendarGrid(
+    month: YearMonth,
+    weekStart: DayOfWeek,
 ): CalendarGrid {
     val first = month.atDay(1)
-    val weekStart = WeekFields.of(locale).firstDayOfWeek
     val offset = (first.dayOfWeek.value - weekStart.value + 7) % 7
     val start = first.minusDays(offset.toLong())
     val weekdays = List(WEEKDAYS) { DayOfWeek.of((weekStart.value - 1 + it) % 7 + 1) }

@@ -4,19 +4,26 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import es.ishigooka.iforgor.R
 import es.ishigooka.iforgor.domain.DoseStatus
@@ -27,6 +34,7 @@ import es.ishigooka.iforgor.instrumented.seedDose
 import es.ishigooka.iforgor.instrumented.seedPill
 import es.ishigooka.iforgor.instrumented.targetApp
 import es.ishigooka.iforgor.read.SnapshotReads
+import es.ishigooka.iforgor.ui.calendar.CALENDAR_MONTH_BODY_TAG
 import es.ishigooka.iforgor.ui.common.formatDate
 import es.ishigooka.iforgor.ui.common.formatMonth
 import es.ishigooka.iforgor.ui.common.timeFormat
@@ -49,8 +57,11 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
+    // The agenda list, not the month pager nested inside it.
     private fun scrollTo(matcher: SemanticsMatcher) {
-        composeRule.onNode(hasScrollAction()).performScrollToNode(matcher)
+        composeRule
+            .onNode(hasScrollAction() and !hasAnyAncestor(hasScrollAction()))
+            .performScrollToNode(matcher)
     }
 
     private fun agenda(
@@ -318,6 +329,52 @@ class PillAgendaScreenTest : InstrumentedAppTest() {
                 .isNotEmpty()
         }
         composeRule.onNodeWithContentDescription(takenDescription).assertIsDisplayed()
+    }
+
+    @Test
+    fun flingingTheMonthBodyPagesBetweenMonths() {
+        agenda()
+        val thisMonth = YearMonth.now()
+
+        scrollTo(hasTestTag(CALENDAR_MONTH_BODY_TAG))
+        composeRule.onNodeWithText(formatMonth(thisMonth)).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(CALENDAR_MONTH_BODY_TAG).performTouchInput { swipeLeft() }
+        composeRule.onNodeWithText(formatMonth(thisMonth.plusMonths(1))).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(CALENDAR_MONTH_BODY_TAG).performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag(CALENDAR_MONTH_BODY_TAG).performTouchInput { swipeRight() }
+        composeRule.onNodeWithText(formatMonth(thisMonth.minusMonths(1))).assertIsDisplayed()
+    }
+
+    @Test
+    fun slowDragSettlesOnTheMonthNearestTheCentre() {
+        agenda()
+        val thisMonth = YearMonth.now()
+        scrollTo(hasTestTag(CALENDAR_MONTH_BODY_TAG))
+
+        // Less than half a page, slowly: the current month stays nearest the centre.
+        slowDrag(fractionOfWidth = -0.3f)
+        composeRule.onNodeWithText(formatMonth(thisMonth)).assertIsDisplayed()
+
+        // More than half a page, slowly: the next month is nearest the centre.
+        slowDrag(fractionOfWidth = -0.7f)
+        composeRule.onNodeWithText(formatMonth(thisMonth.plusMonths(1))).assertIsDisplayed()
+
+        slowDrag(fractionOfWidth = 0.7f)
+        composeRule.onNodeWithText(formatMonth(thisMonth)).assertIsDisplayed()
+    }
+
+    private fun slowDrag(fractionOfWidth: Float) {
+        composeRule.onNodeWithTag(CALENDAR_MONTH_BODY_TAG).performTouchInput {
+            val steps = 30
+            val step = Offset(width * fractionOfWidth / steps, 0f)
+            down(center)
+            repeat(steps) { moveBy(step, delayMillis = 50) }
+            // Hold still before lifting so the release carries no fling velocity.
+            moveBy(Offset.Zero, delayMillis = 200)
+            up()
+        }
     }
 
     @Test

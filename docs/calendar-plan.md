@@ -1,6 +1,7 @@
 # Calendar plan
 
-**Status:** implemented 2026-12-24; merged in #61
+**Status:** implemented 2026-12-24; merged in #61. Month paging by swipe added
+2026-12-31.
 
 The separate History screen was removed in #58. This plan replaces it with a
 full-month calendar above the daily agenda, so the main screen stays the one
@@ -77,15 +78,25 @@ on past calendar days.
 
 - The month is one item in the existing `LazyColumn`: a weekday header and
   fixed six week rows built from plain `Row`s, not a nested lazy grid.
-- Week start follows the locale. Month arrows navigate; tapping the month
-  header opens the existing `LocalDatePickerDialog` for a direct date jump.
+- Week start follows the locale. Month arrows navigate, and the month body is
+  a horizontal pager: neighbouring months follow the finger and, on release,
+  the month nearest the centre settles (a fling moves one month). Neighbouring
+  and still-loading months show dates only, with no status and no "no doses"
+  claim; the session loads only the settled month. The session stays the
+  source of truth: arrows, Today, the date picker and rollover move the pager,
+  and a settled swipe calls `showMonth`. The arrows stay the accessible path.
+  Tapping the month header opens the existing `LocalDatePickerDialog` for a
+  direct date jump.
 - A day cell shows the date number, a selected style, a today marker, and a
   compact status summary for its doses. Status is not conveyed by colour alone;
   each cell has a full accessible description.
 - Past/future selection shows a date heading and a **Today** action. Actions on
   non-today doses are confirmed with the date and the effect.
-- Loading and failure states belong to the month query, with a retry; an empty
-  day says so without suggesting that history was lost.
+- Loading and failure states belong to the month query, with a retry. While a
+  month loads, its dates-only grid shows under a thin progress bar announced as
+  loading, so a fast local read does not flash a spinner; failure replaces the
+  grid with the retry. An empty day says so without suggesting that history
+  was lost.
 
 ## Privacy and trust notes
 

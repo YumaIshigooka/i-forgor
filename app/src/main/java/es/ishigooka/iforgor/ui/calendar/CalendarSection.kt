@@ -15,23 +15,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,14 +53,21 @@ import es.ishigooka.iforgor.ui.common.formatDay
 import es.ishigooka.iforgor.ui.common.formatMonth
 import es.ishigooka.iforgor.ui.history.DayState
 import es.ishigooka.iforgor.ui.history.dayStateLabel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.abs
 
 /**
  * The month calendar at the top of the main screen.
  *
  * The header stays usable while the month loads; the body distinguishes
- * loading, failure and loaded data.
+ * loading, failure and loaded data. The header arrows change the month, and
+ * so does swiping the body: it pages like a carousel and settles on the month
+ * nearest the centre on release (or the next one on a fling), then reports it
+ * through [onShowMonth].
  */
 @Composable
 fun CalendarSection(
@@ -66,6 +79,7 @@ fun CalendarSection(
     onSelectDate: (LocalDate) -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
+    onShowMonth: (YearMonth) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -91,19 +105,41 @@ fun CalendarSection(
                 onPickMonth = { showDatePicker = true },
             )
             WeekdayHeader(grid)
-            Box(modifier = Modifier.fillMaxWidth().height(CALENDAR_GRID_BODY_HEIGHT)) {
+            MonthPager(
+                visibleMonth = grid.month,
+                onShowMonth = onShowMonth,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(CALENDAR_GRID_BODY_HEIGHT)
+                        .testTag(CALENDAR_MONTH_BODY_TAG),
+            ) { pageMonth ->
+                val pageGrid = if (pageMonth == grid.month) grid else calendarGrid(pageMonth, grid.weekdays.first())
                 when {
-                    failed -> CalendarLoadFailure(onRetry = onRetry)
-                    month == null -> CalendarLoading()
-                    else ->
+                    pageMonth == grid.month && failed -> CalendarLoadFailure(onRetry = onRetry)
+                    pageMonth == grid.month && month != null ->
                         MonthGrid(
                             month = month,
+                            loaded = true,
                             selectedDate = selectedDate,
                             today = today,
                             stateLabels = stateLabels,
                             colors = colors,
                             onSelectDate = onSelectDate,
                         )
+                    else ->
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            MonthGrid(
+                                month = remember(pageGrid) { previewMonth(pageGrid) },
+                                loaded = false,
+                                selectedDate = selectedDate,
+                                today = today,
+                                stateLabels = stateLabels,
+                                colors = colors,
+                                onSelectDate = onSelectDate,
+                            )
+                            if (pageMonth == grid.month) CalendarLoading()
+                        }
                 }
             }
             CalendarLegend(colors)
@@ -116,6 +152,64 @@ fun CalendarSection(
             onConfirm = onSelectDate,
             onDismiss = { showDatePicker = false },
         )
+    }
+}
+
+/**
+ * Pages months horizontally around [visibleMonth], the session's month.
+ *
+ * The session stays the source of truth: when it changes month (arrows, the
+ * date picker, Today, midnight rollover) the pager scrolls to it; when the
+ * pager comes to rest on another month, [onShowMonth] tells the session. Every
+ * rest is checked, even on the page it started from, so a touch that interrupts
+ * a scroll cannot leave the two on different months. Pages passed while the
+ * pager follows the session are not reported back.
+ */
+@Composable
+private fun MonthPager(
+    visibleMonth: YearMonth,
+    onShowMonth: (YearMonth) -> Unit,
+    modifier: Modifier = Modifier,
+    page: @Composable (YearMonth) -> Unit,
+) {
+    var pages by remember { mutableStateOf(CalendarPages(visibleMonth)) }
+    val pagerState = remember { PagerState(currentPage = CalendarPages.CENTER, pageCount = { CalendarPages.COUNT }) }
+    var following by remember { mutableStateOf(false) }
+    val currentVisibleMonth by rememberUpdatedState(visibleMonth)
+    val currentOnShowMonth by rememberUpdatedState(onShowMonth)
+
+    LaunchedEffect(pagerState) {
+        launch {
+            snapshotFlow { currentVisibleMonth }.collectLatest { month ->
+                val target = pages.pageOf(month)
+                // Always scroll: an interrupted scroll can stop between pages with
+                // the target already current. Scrolling to a centred page is a no-op.
+                following = true
+                try {
+                    if (target == null) {
+                        pages = CalendarPages(month)
+                        pagerState.scrollToPage(CalendarPages.CENTER)
+                    } else if (abs(target - pagerState.currentPage) <= 1) {
+                        pagerState.animateScrollToPage(target)
+                    } else {
+                        pagerState.scrollToPage(target)
+                    }
+                } finally {
+                    following = false
+                }
+            }
+        }
+        // Null while moving, so coming to rest always emits.
+        snapshotFlow { pagerState.currentPage.takeUnless { following || pagerState.isScrollInProgress } }
+            .filterNotNull()
+            .collect { settled ->
+                val month = pages.monthAt(settled)
+                if (month != currentVisibleMonth) currentOnShowMonth(month)
+            }
+    }
+
+    HorizontalPager(state = pagerState, modifier = modifier) { index ->
+        page(pages.monthAt(index))
     }
 }
 
@@ -160,17 +254,17 @@ private fun CalendarHeader(
     }
 }
 
+/** A thin bar over the dates-only grid, so a quick month load does not flash a spinner. */
 @Composable
 private fun CalendarLoading() {
     val label = stringResource(R.string.calendar_loading)
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        CircularProgressIndicator(
-            modifier = Modifier.semantics { contentDescription = label },
-        )
-    }
+    LinearProgressIndicator(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .semantics { contentDescription = label },
+    )
 }
 
 @Composable
@@ -210,6 +304,7 @@ private fun WeekdayHeader(grid: CalendarGrid) {
 @Composable
 private fun MonthGrid(
     month: CalendarMonth,
+    loaded: Boolean,
     selectedDate: LocalDate,
     today: LocalDate,
     stateLabels: Map<DayState, String>,
@@ -227,6 +322,7 @@ private fun MonthGrid(
                         description =
                             dayDescription(
                                 day = day,
+                                loaded = loaded,
                                 stateLabels = stateLabels,
                                 selected = day.date == selectedDate,
                                 today = day.date == today,
@@ -244,13 +340,17 @@ private fun MonthGrid(
 @Composable
 private fun dayDescription(
     day: CalendarDay,
+    loaded: Boolean,
     stateLabels: Map<DayState, String>,
     selected: Boolean,
     today: Boolean,
 ): String {
     val date = formatDate(day.date)
     val base =
-        if (day.states.isEmpty()) {
+        if (!loaded) {
+            // Unknown, not empty: do not claim "no doses" before the month loads.
+            date
+        } else if (day.states.isEmpty()) {
             stringResource(R.string.calendar_day_no_doses, date)
         } else {
             val states = day.states.joinToString(", ") { stateLabels.getValue(it) }
@@ -403,6 +503,9 @@ private data class CalendarColors(
 }
 
 private const val MAX_DAY_DOTS = 3
+
+/** The swipeable month body, for UI tests. */
+const val CALENDAR_MONTH_BODY_TAG = "calendar_month_body"
 
 // Six rows of day cells; loading and failure reserve the same body height.
 private val CALENDAR_DAY_HEIGHT = 44.dp

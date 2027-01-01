@@ -215,4 +215,58 @@ class CalendarSessionTest {
             assertEquals(2, source.reads)
             assertNull(updated.pendingAction)
         }
+
+    @Test
+    fun `showMonth navigates like the arrows and falls back to today in the current month`() =
+        runBlocking {
+            val session = newSession(FakeSource())
+            session.await { it.month != null }
+
+            session.showMonth(YearMonth.of(2027, 2))
+            assertEquals(YearMonth.of(2027, 2), session.selection.visibleMonth)
+            assertEquals(LocalDate.of(2027, 2, 1), session.selection.selectedDate)
+            assertEquals(false, session.selection.followToday)
+
+            session.showMonth(YearMonth.of(2026, 12))
+            assertEquals(YearMonth.of(2026, 12), session.selection.visibleMonth)
+            assertEquals(today, session.selection.selectedDate)
+            assertEquals(true, session.selection.followToday)
+        }
+
+    @Test
+    fun `showMonth to the visible month keeps the selection and a pending confirmation`() =
+        runBlocking {
+            val session = newSession(FakeSource(rangeWith(missedDose())))
+            session.await { it.month != null }
+            session.selectDate(yesterday)
+            val selected = session.await { it.selectedDay is SelectedDayState.Loaded }
+            val row = (selected.selectedDay as SelectedDayState.Loaded).rows.single().row
+            session.requestAction(row, DoseAction.TAKE)
+            session.await { it.pendingAction != null }
+
+            session.showMonth(YearMonth.from(yesterday))
+
+            assertEquals(yesterday, session.selection.selectedDate)
+            assertEquals(
+                row,
+                session.state.value.pendingAction
+                    ?.row,
+            )
+        }
+
+    @Test
+    fun `showMonth to another month clears a pending confirmation`() =
+        runBlocking {
+            val session = newSession(FakeSource(rangeWith(missedDose())))
+            session.await { it.month != null }
+            session.selectDate(yesterday)
+            val selected = session.await { it.selectedDay is SelectedDayState.Loaded }
+            val row = (selected.selectedDay as SelectedDayState.Loaded).rows.single().row
+            session.requestAction(row, DoseAction.TAKE)
+            session.await { it.pendingAction != null }
+
+            session.showMonth(YearMonth.from(yesterday).plusMonths(1))
+
+            assertNull(session.await { it.pendingAction == null }.pendingAction)
+        }
 }

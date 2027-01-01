@@ -22,10 +22,11 @@ on `main`, covered by unit and Robolectric tests:
   per-pill ring style and sound; delete with confirmation at the bottom of the
   editor, optionally removing the pill's dose history. Saves go through
   `ScheduleEditor`, so alarms are re-armed or cancelled immediately (R8),
-- a full month calendar above the agenda: choosing a day shows that day's
-  doses, with today's current-pill agenda, kept deleted-pill history on past
-  days, read-only future occurrences, on-demand history outside the snapshot,
-  and confirmation before editing a non-today dose,
+- a full month calendar above the agenda, paged by the arrows or by swiping
+  between months (it settles on the nearest month); choosing a day shows that
+  day's doses, with today's current-pill agenda, kept deleted-pill history on
+  past days, read-only future occurrences, on-demand history outside the
+  snapshot, and confirmation before editing a non-today dose,
 - snooze-until on the ring screen, warning when a later dose will supersede the
   chosen target (R4/R2),
 - a settings screen for the grace period, ring duration, snooze defaults and the

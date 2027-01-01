@@ -226,6 +226,7 @@ fun PillsScreen(
                 onSelectDate = calendarSession::selectDate,
                 onPreviousMonth = calendarSession::previousMonth,
                 onNextMonth = calendarSession::nextMonth,
+                onShowMonth = calendarSession::showMonth,
                 onRetry = calendarSession::retry,
             )
         }

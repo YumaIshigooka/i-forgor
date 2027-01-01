@@ -56,7 +56,7 @@ covers:
 
 - Compose semantics for the pill editor, settings and permission card;
 - the calendar: selected-day history, non-today confirmation, a successful
-  past-day action with month refresh, and an aged missed-notification action
+  past-day action with month refresh, flinging and slow-dragging between months, and an aged missed-notification action
   reaching the repository generation;
 - the ring screen, including the locked presentation and Taken/Snooze/Skip;
 - notification permission, ring/missed notification actions and per-dose
@@ -67,11 +67,13 @@ covers:
 
 The calendar state machine and source/runtime generation rules also have unit
 coverage in `CalendarSessionTest`, repository retention tests and
-`AlarmRuntimeTest`. The current instrumented suite has 33 cases. The manual API
-35 run is currently blocked on the standard GitHub-hosted runner; the
+`AlarmRuntimeTest`, and the month pager's page mapping in `CalendarPagesTest`.
+The current instrumented suite has 38 cases. The manual API 35 run is currently
+blocked on the standard GitHub-hosted runner. A local API 37 run on 2026-12-31
+passed 33/35; the two snooze cases also fail on `main`. With the harness fix in
+#70 merged in, a local API 37 run on 2027-01-01 passed 38/38. The
 [runtime-verification case ledger](runtime-verification.md#case-ledger)
-records the constraint. Earlier 20-case passes on API 26–37 predate the
-calendar tests.
+records both. Earlier 20-case passes on API 26–37 predate the calendar tests.
 
 The `POST_NOTIFICATIONS` grant rule is a no-op below API 33. Keep instrumented
 test method names space-free (camelCase): Kotlin backtick names can leak into
@@ -80,8 +82,8 @@ generated local-class names that D8 rejects below DEX version 040.
 This is not the H1–H8 matrix: system permission dialogs, the full-screen ring
 activity, audio/vibration, boot/force-start restrictions and timezone changes
 remain manual device work. Calendar date-picker/Today/month-arrow navigation,
-future read-only presentation, loading/failure/retry, TalkBack and rotation
-remain manual checks tracked under
+pager feel and RTL paging, future read-only presentation, loading/failure/retry,
+TalkBack and rotation remain manual checks tracked under
 [calendar checks](runtime-verification.md#calendar-checks).
 
 ## Determinism rules
